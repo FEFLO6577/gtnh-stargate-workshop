@@ -222,7 +222,6 @@ node tests/touch.cjs
 | **v1.6.0** | 概率副产物结算、多方块四段工作模式、铂族→稀土→硅岩→星门贯通测试 | [docs/1.6.0.md](docs/1.6.0.md) |
 | **v1.5.0** | GTNH 2.9.2 离线图鉴、递归合成队列、手动升压与多方块并行限制 | [docs/1.5.0.md](docs/1.5.0.md) |
 
-> 早期基线：本项目最初从用户保存的 `gtnh-stargate-v1.3.0.apk` 恢复并重建了 Android Studio 工程（详见 `docs/bytecode-reference/` 与 `docs/original-asset-hashes.json`），后续已完整演进为当前双端独立版本。
 
 ---
 
