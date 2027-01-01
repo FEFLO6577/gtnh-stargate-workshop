@@ -4,7 +4,7 @@
 > 采用 **Java 原生生产模拟引擎 + Web 前端界面**架构，无需联网、无需 Minecraft 环境，从蒸汽时代一路推进至星门终局。
 
 [![Latest Release](https://img.shields.io/github/v/release/FEFLO6577/gtnh-stargate-workshop?label=Release&color=ffea00&style=flat-square)](https://github.com/FEFLO6577/gtnh-stargate-workshop/releases/latest)
-![Version](https://img.shields.io/badge/Version-v1.14.0-141517?style=flat-square)
+![Version](https://img.shields.io/badge/Version-v1.14.1-141517?style=flat-square)
 ![Platforms](https://img.shields.io/badge/Platforms-Android%20%7C%20Windows%20x64%20(Qt)-32c37a?style=flat-square)
 ![Offline](https://img.shields.io/badge/Engine-Java%20Local%20Simulation-4a90b8?style=flat-square)
 
@@ -37,7 +37,7 @@
 
 ## 内容规模
 
-当前 **v1.14.0** 数据目录（`catalog.json`）：
+当前 **v1.14.1** 数据目录（`catalog.json`）：
 
 | 维度 | 数量 / 范围 |
 | --- | --- |
@@ -59,8 +59,8 @@
 
 | 平台 | 文件名 | 环境要求 | 安装 / 运行方式 |
 | --- | --- | --- | --- |
-| **Android** | `GTNH-Stargate-v1.14.0-debug.apk` | Android 7.0+（`minSdk 24` / `targetSdk 35`） | 直接安装 APK 即可离线运行（升级前请先备份存档码） |
-| **Windows x64** | `GTNH-Stargate-v1.14.0-Qt-Windows-x64.zip` | Windows 10/11 x64 | 完整解压至**可写目录**，双击 `GTNH-Stargate.exe` 启动 |
+| **Android** | `GTNH-Stargate-v1.14.1-debug.apk` | Android 7.0+（`minSdk 24` / `targetSdk 35`） | 直接安装 APK 即可离线运行（升级前请先备份存档码） |
+| **Windows x64** | `GTNH-Stargate-v1.14.1-Qt-Windows-x64.zip` | Windows 10/11 x64 | 完整解压至**可写目录**，双击 `GTNH-Stargate.exe` 启动 |
 
 > **提示**：Windows Qt 便携版包含 `engine/`（Java 模拟引擎）与 `_internal/`（PySide6 / Qt WebEngine 运行库），请保留同目录结构。若从旧版 WebUI 迁移，只需在关闭两边程序后将旧版 `saves/save.json` 复制到新版 `saves/` 目录即可。
 
@@ -141,7 +141,7 @@
 ```text
 gtnh-stargate-workshop/
 ├── app/
-│   ├── build.gradle                         # Android 应用配置（versionCode 15 / 1.14.0）
+│   ├── build.gradle                         # Android 应用配置（versionCode 16 / 1.14.1）
 │   └── src/main/
 │       ├── assets/
 │       │   ├── index.html                   # 主界面结构（双端共用）
@@ -211,6 +211,7 @@ node tests/touch.cjs
 
 | 版本 | 核心更新 | 说明文档 |
 | --- | --- | --- |
+| **v1.14.1** | 修复 PC 鼠标快速移动闪屏、修复建造/搬迁选中落点后选框跟随鼠标、修复双端激活配方卡对比度 | [docs/1.14.1.md](docs/1.14.1.md) |
 | **v1.14.0** | 正式推出 Windows Qt 桌面版、库存收藏（PIN）与工厂左上角常驻 I/O、PC 视图深度适配、悬停检查与碰撞预览、产线检索定位、焦炉/土高炉配色互换 | [docs/1.14.0.md](docs/1.14.0.md) |
 | **v1.13.0** | AE 共享库存批量补料工作台（`planBatch` / `submitBatch`），随后完成移动端工厂 UI 与紧凑 AE2 依赖树重绘（`ui/v1.13.0-redesign`） | [docs/1.13.0.md](docs/1.13.0.md) |
 | **v1.12.0** | 竖屏引导/滚动回弹/误触修复、画布 `ME` / `ME*` 接入徽标、升压部件对齐 GTNH 造价 | [docs/1.12.0.md](docs/1.12.0.md) |

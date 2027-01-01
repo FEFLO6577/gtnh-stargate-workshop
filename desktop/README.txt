@@ -1,4 +1,4 @@
-格雷星门工坊 1.14.0 · Windows x64 便携版
+格雷星门工坊 1.14.1 · Windows x64 便携版
 
 完整解压后运行 GTNH-Stargate.exe。请保留同目录的 app 和 runtime。
 使用 Windows 的 Microsoft Edge 或 Google Chrome 独立窗口，无需安装 Java 或 Minecraft。
