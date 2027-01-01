@@ -168,6 +168,10 @@ window.GTGrid = (() => {
     if (tx < 0 || ty < 0 || tx >= dim || ty >= dim) { onHover(null); return; }
     const gm = getActiveGhostMachine(st);
     if (gm) {
+      if (st.preview) {
+        onHover(null);
+        return;
+      }
       onHover({ sx: px, sy: py, tx, ty, valid: canPlaceAt(st, tx, ty, gm), brushName: gm.name });
       return;
     }
@@ -294,6 +298,7 @@ window.GTGrid = (() => {
     if (tx < 0 || ty < 0 || tx >= dim || ty >= dim) return;
 
     if (st.brushMachineId || st.movingNodeId) {
+      clearHover();
       onCellTap(tx, ty);
       return;
     }
@@ -571,19 +576,22 @@ window.GTGrid = (() => {
       ctx.fillStyle=color; ctx.fill(); ctx.restore();
     }
 
-    // Ghost placement preview with real-time collision check
-    const ghost = hoverTile || st.preview;
-    if ((st.brushMachineId || st.movingNodeId) && ghost) {
+    // Placement preview: lock tightly to st.preview once user clicks; only follow mouse before selection
+    if (st.brushMachineId || st.movingNodeId) {
       const gm = getActiveGhostMachine(st);
-      if (gm && ghost.tx >= 0 && ghost.ty >= 0 && ghost.tx < dim && ghost.ty < dim) {
-        const valid = canPlaceAt(st, ghost.tx, ghost.ty, gm);
-        const gx = camX + ghost.tx * tileSize;
-        const gy = camY + ghost.ty * tileSize;
+      const primary = st.preview || hoverTile;
+      if (gm && primary && primary.tx >= 0 && primary.ty >= 0 && primary.tx < dim && primary.ty < dim) {
+        const valid = canPlaceAt(st, primary.tx, primary.ty, gm);
+        const gx = camX + primary.tx * tileSize;
+        const gy = camY + primary.ty * tileSize;
         const gw = gm.w * tileSize, gh = gm.h * tileSize;
-        ctx.fillStyle = valid ? 'rgba(50, 195, 122, 0.24)' : 'rgba(239, 83, 80, 0.26)';
+        const locked = !!st.preview;
+        ctx.fillStyle = valid
+          ? (locked ? 'rgba(50, 195, 122, 0.30)' : 'rgba(50, 195, 122, 0.20)')
+          : (locked ? 'rgba(239, 83, 80, 0.32)' : 'rgba(239, 83, 80, 0.22)');
         ctx.fillRect(gx, gy, gw, gh);
         if (!valid) {
-          ctx.strokeStyle = 'rgba(239, 83, 80, 0.72)';
+          ctx.strokeStyle = 'rgba(239, 83, 80, 0.78)';
           ctx.lineWidth = 1.5;
           ctx.beginPath();
           ctx.moveTo(gx + 3, gy + 3); ctx.lineTo(gx + gw - 3, gy + gh - 3);
@@ -591,9 +599,37 @@ window.GTGrid = (() => {
           ctx.stroke();
         }
         const bCol = valid ? (st.isLight ? '#197843' : '#32c37a') : (st.isLight ? '#b8242a' : '#ef5350');
-        drawCornerBrackets(ctx, gx + 1, gy + 1, gw - 2, gh - 2, 10, bCol, 2.2);
+        if (locked) {
+          ctx.strokeStyle = bCol;
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(gx + 0.5, gy + 0.5, gw - 1, gh - 1);
+        }
+        drawCornerBrackets(ctx, gx + 1, gy + 1, gw - 2, gh - 2, 10, bCol, locked ? 2.6 : 2.0);
+        if (locked && tileSize >= 32) {
+          const tag = valid ? '已选' : '冲突';
+          ctx.font = '800 9px "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif';
+          const tw = ctx.measureText(tag).width + 8;
+          ctx.fillStyle = bCol;
+          ctx.fillRect(gx + 2, gy + 2, tw, 14);
+          ctx.fillStyle = '#ffffff';
+          ctx.textAlign = 'left';
+          ctx.fillText(tag, gx + 6, gy + 12);
+        }
       }
-    } else if (hoverTile && !st.brushMachineId && !st.movingNodeId &&
+      // Subtle dashed neutral outline only to indicate another tile can be clicked to re-select
+      if (st.preview && hoverTile &&
+          (hoverTile.tx !== st.preview.tx || hoverTile.ty !== st.preview.ty) &&
+          hoverTile.tx >= 0 && hoverTile.ty >= 0 && hoverTile.tx < dim && hoverTile.ty < dim) {
+        const hx = camX + hoverTile.tx * tileSize;
+        const hy = camY + hoverTile.ty * tileSize;
+        ctx.save();
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = st.isLight ? 'rgba(20, 21, 23, 0.32)' : 'rgba(236, 236, 230, 0.32)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(hx + 0.5, hy + 0.5, tileSize - 1, tileSize - 1);
+        ctx.restore();
+      }
+    } else if (hoverTile &&
                hoverTile.tx >= 0 && hoverTile.ty >= 0 && hoverTile.tx < dim && hoverTile.ty < dim) {
       const hx = camX + hoverTile.tx * tileSize;
       const hy = camY + hoverTile.ty * tileSize;
