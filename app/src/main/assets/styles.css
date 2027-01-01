@@ -702,3 +702,330 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .brush-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 select.search-input { min-height: 40px; }
 [data-source] { min-height: 42px; color: var(--fg); }
+
+/* =====================================================================
+   v1.7.0 Endfield Briefing, Recipe Slots, AE2 Crafting Plan & Landscape
+   ===================================================================== */
+
+/* Quest ready card highlight (Endfield yellow bar) */
+.bq-card.ready {
+  background: var(--surface);
+  border: 1px solid #141517;
+  border-left: 5px solid var(--accent);
+}
+.bq-card.ready .card-title { color: var(--fg); }
+
+/* Endfield-style recipe card (input icons -> >>> secs -> output icons) */
+.ef-rec {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 9px 10px;
+  background: #181a1f; color: #ecece6;
+  border: 1px solid rgba(236, 236, 230, 0.14);
+  border-left: 3px solid rgba(236, 236, 230, 0.24);
+  text-align: left;
+}
+.ef-rec .sub { color: #9aa0aa; }
+.ef-rec.active {
+  background: #202329;
+  border-color: rgba(232, 220, 0, 0.55);
+  border-left: 4px solid var(--accent);
+}
+.ef-rec-title { font-weight: 700; font-size: 12px; color: #f4f4f0; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.ef-run-tag {
+  font-size: 9.5px; font-weight: 800; letter-spacing: 0.04em;
+  padding: 1px 5px; background: var(--accent); color: #141517;
+}
+.ef-rec-flow {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  flex-wrap: wrap;
+}
+.ef-rec-slots { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.rc-slot {
+  position: relative; width: 34px; height: 34px;
+  background: #282c34; border: 1px solid rgba(236, 236, 230, 0.16);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.rc-slot.out { border-bottom: 2px solid var(--accent); }
+.rc-slot.chance { border: 1px dashed #e59f1a; background: rgba(229, 159, 26, 0.12); }
+.rc-slot.empty { color: #848992; font-size: 12px; }
+.rc-slot img { width: 22px; height: 22px; image-rendering: pixelated; }
+.rc-slot b {
+  position: absolute; right: 1px; bottom: 0;
+  font-family: var(--mono); font-size: 9px; font-weight: 800; line-height: 1;
+  color: #f4f4f0; background: rgba(14, 15, 17, 0.86); padding: 0 2px;
+}
+.rc-slot em {
+  position: absolute; left: 0; top: 0; font-style: normal;
+  font-family: var(--mono); font-size: 7.5px; font-weight: 800; line-height: 1.05;
+  color: #141517; background: #e59f1a; padding: 0 2px;
+}
+.ef-rec-mid {
+  display: flex; flex-direction: column; align-items: center; gap: 1px;
+  color: #9aa0aa; font-size: 10px; line-height: 1; min-width: 34px;
+}
+.ef-rec-mid span { color: var(--accent); letter-spacing: -1px; font-size: 11px; }
+
+/* Endfield ME Briefing Row (prod vs cons bar + dual rates) */
+.me-row.ef-brief {
+  display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(56px, 0.7fr) auto;
+  align-items: center; gap: 8px;
+  padding: 7px 9px;
+}
+.ef-brief-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ef-brief-name { font-weight: 700; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ef-brief-meter { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ef-flow-bar {
+  display: flex; height: 8px; width: 100%;
+  background: var(--surface-3); border: 1px solid var(--line); overflow: hidden;
+}
+.ef-flow-bar .p { display: block; height: 100%; background: var(--accent); }
+.ef-flow-bar .c { display: block; height: 100%; background: #4a90b8; }
+.ef-brief-rates {
+  display: flex; flex-direction: column; align-items: flex-end; gap: 1px;
+  font-size: 10px; font-weight: 700; white-space: nowrap;
+}
+
+/* AE2 Crafting Plan Terminal — Endfield Unified Styling */
+.ae-shell {
+  display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0;
+}
+.ae-cpu-rail {
+  display: flex; flex-direction: column; gap: 6px;
+  background: var(--surface-2); border: 1px solid var(--line-strong);
+  padding: 8px;
+}
+.ae-rail-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.ae-mini-btn {
+  min-width: 30px; height: 26px; padding: 0 6px;
+  font-family: var(--mono); font-size: 10.5px; font-weight: 800;
+  background: var(--surface); border: 1px solid var(--line-strong); color: var(--fg);
+}
+.ae-cpu-card {
+  width: 100%; text-align: left; padding: 8px 9px;
+  background: var(--surface); border: 1px solid var(--line-strong);
+  display: flex; flex-direction: column; gap: 3px;
+}
+.ae-cpu-card.active {
+  background: #141517; color: #f4f4f0;
+  border-color: #141517; border-left: 4px solid var(--accent);
+}
+.ae-cpu-title {
+  display: flex; align-items: center; justify-content: space-between;
+  font-weight: 800; font-size: 12.5px;
+}
+.ae-cpu-title span {
+  font-size: 9.5px; font-weight: 800; padding: 1px 5px;
+  background: var(--accent); color: #141517;
+}
+.ae-cpu-meta {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 10px; opacity: 0.84;
+}
+.ae-rail-note { font-size: 10.5px; color: var(--muted); line-height: 1.35; }
+
+.ae-main {
+  display: flex; flex-direction: column; gap: 7px; min-width: 0; flex: 1; min-height: 0;
+  background: var(--surface); border: 1px solid var(--line-strong);
+  padding: 9px; overflow: hidden;
+}
+.ae-topbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding-bottom: 6px; border-bottom: 1px solid var(--line);
+}
+.ae-title { font-size: 13.5px; font-weight: 800; color: var(--fg); }
+.ae-tools { display: flex; align-items: center; gap: 4px; }
+.ae-icon-btn {
+  width: 30px; height: 30px;
+  background: var(--surface-2); border: 1px solid var(--line-strong);
+  color: var(--fg); display: inline-flex; align-items: center; justify-content: center;
+}
+.ae-icon-btn.active { background: var(--accent); color: #141517; border-color: #141517; }
+.ae-query-row {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+}
+.ae-qty { min-width: 0; }
+.ae-plan-area {
+  flex: 1; min-height: 110px; overflow-y: auto;
+  background: var(--surface-2); border: 1px solid var(--line);
+  padding: 8px;
+}
+.sheet[data-kind="cpu"] {
+  height: min(88vh, 760px);
+}
+.sheet[data-kind="cpu"] .sheet-body {
+  display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden;
+  padding: 8px 10px 10px;
+}
+.ae-empty {
+  text-align: center; padding: 28px 12px; font-size: 12px; color: var(--muted); line-height: 1.6;
+}
+.ae-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px;
+}
+.ae-cell {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding: 7px 8px; text-align: left;
+  background: var(--surface); border: 1px solid var(--line-strong);
+  border-left: 3px solid var(--muted);
+  color: var(--fg);
+}
+.ae-cell.craft { border-left-color: var(--accent); }
+.ae-cell.held { border-left-color: #4a90b8; }
+.ae-cell.miss { border-left-color: var(--err); background: var(--err-dim); }
+.ae-cell-text { min-width: 0; font-size: 10px; line-height: 1.35; color: var(--fg-2); }
+.ae-cell-name { font-weight: 800; font-size: 11px; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ae-cell-sub { color: var(--muted); }
+.ae-cell.held .ae-cell-sub { color: #2b7aa6; font-weight: 700; }
+.ae-cell.miss .ae-cell-sub { color: var(--err); font-weight: 700; }
+.ae-summary {
+  margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line);
+  display: flex; flex-direction: column; gap: 5px;
+}
+.ae-step-row {
+  padding: 5px 8px; background: var(--surface); border: 1px solid var(--line);
+  font-size: 11px; color: var(--fg);
+}
+
+/* AE2 Recursive Dependency Tree Canvas */
+.ae-tree-canvas {
+  background: #14161a;
+  background-image: radial-gradient(rgba(236, 236, 230, 0.12) 1px, transparent 1px);
+  background-size: 14px 14px;
+  border: 1px solid #2b2f36;
+  padding: 14px 10px;
+  overflow: auto; min-height: 180px;
+}
+.ae-tree-root { display: inline-flex; justify-content: center; min-width: 100%; }
+.ae-tree-col {
+  display: flex; flex-direction: column; align-items: center; position: relative;
+}
+.ae-branch {
+  display: flex; flex-direction: column; align-items: center; position: relative;
+  padding-top: 12px;
+}
+.ae-branch::before {
+  content: ""; position: absolute; top: 0; left: 50%; width: 2px; height: 12px;
+  background: var(--accent); transform: translateX(-50%);
+}
+.ae-tree-children {
+  display: flex; gap: 10px; padding-top: 12px; position: relative;
+  border-top: 2px solid rgba(232, 220, 0, 0.72);
+  margin-top: 6px;
+}
+.ae-tree-children > .ae-tree-col::before {
+  content: ""; position: absolute; top: -12px; left: 50%; width: 2px; height: 12px;
+  background: rgba(232, 220, 0, 0.72); transform: translateX(-50%);
+}
+.ae-tree-node {
+  min-width: 56px; padding: 5px 6px;
+  background: #23262d; border: 1px solid rgba(236, 236, 230, 0.25);
+  color: #f4f4f0;
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  font-family: var(--mono); font-size: 10px;
+}
+.ae-tree-node img { width: 22px; height: 22px; image-rendering: pixelated; }
+.ae-tree-node span { font-weight: 800; line-height: 1; }
+.ae-tree-node small { font-size: 9px; color: #9aa0aa; line-height: 1; white-space: nowrap; }
+.ae-tree-node.mach { background: #1c2026; border-color: var(--accent); }
+.ae-tree-node.stock { background: #192b24; border-color: #32c37a; color: #32c37a; }
+.ae-tree-node.miss, .ae-tree-node.is-miss { background: #2c181a; border-color: #ef5350; color: #ef5350; }
+
+.ae-footer {
+  display: flex; flex-direction: column; gap: 6px;
+  padding-top: 6px; border-top: 1px solid var(--line);
+}
+.ae-cpu-strip {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 5px 8px; background: #141517; color: var(--accent);
+  font-size: 10.5px; font-weight: 700;
+}
+.ae-actions {
+  display: grid; grid-template-columns: 0.8fr 0.9fr 1.3fr; gap: 6px;
+}
+
+/* =====================================================================
+   Landscape Mode — Full Tactical Workstation Layout
+   ===================================================================== */
+@media (orientation: landscape) and (min-width: 640px) {
+  #app {
+    max-width: none; border: 0;
+    display: grid;
+    grid-template-columns: 68px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas:
+      "hud hud"
+      "nav view";
+  }
+  .hud {
+    grid-area: hud;
+    display: grid;
+    grid-template-columns: auto minmax(220px, 1fr) auto;
+    align-items: center;
+    padding: 5px 12px 4px; gap: 14px;
+  }
+  .hud-accent-strip {
+    position: absolute; top: 0; left: 0; right: 0; margin: 0;
+  }
+  .hud-row { display: contents; }
+  .hud-brand { grid-column: 1; grid-row: 1; }
+  .hud-actions { grid-column: 3; grid-row: 1; }
+  .hud-sub { display: none; }
+  .power-bar-wrap {
+    grid-column: 2; grid-row: 1; justify-self: center;
+    width: 100%; max-width: 440px; border-top: 0; padding-top: 0;
+    grid-template-columns: 1fr 1px 1fr; gap: 10px;
+  }
+  .viewport { grid-area: view; }
+  .nav {
+    grid-area: nav;
+    display: flex; flex-direction: column; align-items: stretch;
+    height: auto; overflow-y: auto;
+    border-top: 0; border-right: 1px solid var(--line-strong);
+    padding: 6px 0; justify-content: flex-start; gap: 2px;
+  }
+  .nav-btn {
+    flex: 0 0 auto; width: 100%; min-height: 52px; padding: 6px 4px;
+  }
+  .nav-btn.active::before {
+    top: 4px; bottom: 4px; left: 0; right: auto; width: 3px; height: auto;
+  }
+  .nav-dot { top: 8px; right: 10px; }
+  .toast-layer { bottom: 18px; left: calc(50% + 34px); }
+
+  /* Centered wide workstation modal in landscape */
+  .sheet-scrim { align-items: center; padding: 10px; }
+  .sheet {
+    max-width: min(88vw, 760px);
+    max-height: 94vh;
+    border: 1px solid var(--line-strong);
+    border-top: 3px solid var(--accent);
+  }
+  .sheet[data-kind="cpu"] {
+    max-width: min(95vw, 1020px);
+    width: min(95vw, 1020px);
+    height: 94vh;
+  }
+  .sheet[data-kind="cpu"] .sheet-head { padding: 6px 12px; }
+  .sheet[data-kind="build"],
+  .sheet[data-kind="registry"] {
+    max-width: min(94vw, 1020px);
+    width: min(94vw, 1020px);
+  }
+  .ae-shell {
+    display: grid; grid-template-columns: 184px minmax(0, 1fr); gap: 8px;
+    flex: 1; min-height: 0; height: 100%; align-items: stretch;
+  }
+  .ae-cpu-rail { overflow-y: auto; }
+  .ae-main { padding: 7px 9px; gap: 5px; height: 100%; }
+  .ae-topbar { padding-bottom: 4px; }
+  .ae-query-row { grid-template-columns: 1fr 1.15fr 0.55fr auto; gap: 5px; }
+  .ae-query-row .search-input, .ae-query-row .btn { min-height: 34px; padding-top: 4px; padding-bottom: 4px; }
+  .ae-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ae-plan-area { flex: 1; min-height: 0; max-height: none; }
+  .ae-footer { padding-top: 4px; gap: 4px; }
+  .ae-cpu-strip { padding: 3px 8px; font-size: 10px; }
+  .ae-actions .btn { min-height: 32px; padding: 4px 8px; }
+  #buildList.build-grid {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+  }
+}

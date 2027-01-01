@@ -119,9 +119,21 @@ const assert=require('node:assert/strict'), path=require('node:path');
    await el('#pattern').selectOption('iron_screw');await el('#count').fill('10');
    await tap('#preview');await el('#submitJob').waitFor();
    await page.waitForTimeout(350);await page.screenshot({path:'build/plan.png'});
+   // v1.7.0: toggle AE recursive dependency tree view & landscape checks
+   await tap('#aeViewToggle');
+   await el('.ae-tree-canvas').waitFor();
+   await page.waitForTimeout(200);await page.screenshot({path:'build/ae-tree.png'});
+   await page.setViewportSize({width:844,height:390});
+   await page.waitForTimeout(250);await page.screenshot({path:'build/landscape-ae-tree.png'});
+   await tap('#aeViewToggle');
+   await el('.ae-grid').waitFor();
+   await page.waitForTimeout(200);await page.screenshot({path:'build/landscape-ae-grid.png'});
    await tap('#submitJob');await el('#step1').waitFor();
    await tap('[data-cancel]');await tap('[data-cancel]');
    await el('#tasks').getByText('当前没有未完成的订单').waitFor();
+   await tap('#sheetCloseBtn');
+   await tap('[data-tab=me]');await page.waitForTimeout(200);await page.screenshot({path:'build/landscape-me.png'});
+   await tap('[data-tab=grid]');await page.waitForTimeout(250);await page.screenshot({path:'build/landscape-grid.png'});
  }
  assert.deepEqual(errors,[]);
  console.log('touch UI OK');
