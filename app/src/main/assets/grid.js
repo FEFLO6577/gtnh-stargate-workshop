@@ -262,6 +262,17 @@ window.GTGrid = (() => {
     const dim = st.snap.zSz[st.zone] || 12;
     const boardW = dim * tileSize, boardH = dim * tileSize;
 
+    // Survey marks outside the active construction area.
+    ctx.fillStyle=gridCoord;
+    const pitch=Math.max(16,Math.round(tileSize/2));
+    for(let x=camX%pitch;x<width;x+=pitch)for(let y=camY%pitch;y<height;y+=pitch){
+      if(x>=camX && x<=camX+boardW && y>=camY && y<=camY+boardH)continue;
+      ctx.fillRect(x,y,1.5,1.5);
+    }
+    ctx.fillStyle='rgba(23,25,27,.12)';
+    ctx.fillRect(camX+5,camY+6,boardW,boardH);
+    ctx.fillStyle=accentCol;
+    ctx.fillRect(camX+4,camY-5,Math.min(boardW/3,110),4);
     // Architectural concrete floor plate
     ctx.fillStyle = gridFloor;
     ctx.fillRect(camX, camY, boardW, boardH);

@@ -119,7 +119,7 @@
       <!-- TAB 2: 产线总览 & 瓶颈诊断 -->
       <section id="view-lines" class="view hidden">
         <div class="scroll-view">
-          <div id="lineFilters" class="filter-strip"></div>
+          <div class="ops-head"><strong>产线监控</strong><span id="lineSummary"></span></div><div id="lineFilters" class="filter-strip"></div>
           <div id="linesList" class="stack-list"></div>
         </div>
       </section>
@@ -132,9 +132,9 @@
             <button class="btn" id="jobs">任务队列</button>
             <button class="btn" id="registry">整合包图鉴</button>
           </div>
-          <input id="meSearch" class="search-input" placeholder="检索 全部物品 / 零件 / 流体（如 铁板、齿轮、Pt、PE）" />
+          <div class="ops-head"><strong>ME 仓储</strong><span id="meSummary"></span><button id="meLayout" aria-pressed="true">切换列表</button></div><input id="meSearch" class="search-input" placeholder="检索 全部物品 / 零件 / 流体（如 铁板、齿轮、Pt、PE）" />
           <div id="meFilters" class="filter-strip"></div>
-          <div id="meList" class="stack-list tight"></div>
+          <div id="meList" class="stack-list tight tiles"></div>
         </div>
       </section>
 

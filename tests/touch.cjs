@@ -156,6 +156,12 @@ const assert=require('node:assert/strict'), path=require('node:path');
    await page.waitForTimeout(200);await page.screenshot({path:'build/ae-tree.png'});
    await page.setViewportSize({width:844,height:390});
    await page.waitForTimeout(250);await page.screenshot({path:'build/landscape-ae-tree.png'});
+   const canvas=el('.ae-tree-canvas');
+   const height=await canvas.evaluate(e=>e.clientHeight);
+   assert(await canvas.evaluate(e=>e.scrollHeight<=e.clientHeight),'three-step tree fits landscape');
+   await tap('#aeExpand');
+   assert(await canvas.evaluate(e=>e.clientHeight)>height);
+   await tap('#aeExpand');
    await tap('#aeViewToggle');
    await el('.ae-grid').waitFor();
    await page.waitForTimeout(200);await page.screenshot({path:'build/landscape-ae-grid.png'});
@@ -165,7 +171,21 @@ const assert=require('node:assert/strict'), path=require('node:path');
    await el('#tasks').getByText('当前没有未完成的订单').waitFor();
    await tap('#sheetCloseBtn');
    await tap('[data-tab=me]');await page.waitForTimeout(200);await page.screenshot({path:'build/landscape-me.png'});
+   await tap('#meLayout');assert(!await el('#meList').evaluate(e=>e.classList.contains('tiles')));
+   await tap('#meLayout');
+   for(const tab of ['lines','special','quests']){
+     await tap('[data-tab='+tab+']');await page.waitForTimeout(350);
+     await page.screenshot({path:'build/'+tab+'.png'});
+   }
    await tap('[data-tab=grid]');await page.waitForTimeout(250);await page.screenshot({path:'build/landscape-grid.png'});
+   await tap('#openBuildBtn');await page.waitForTimeout(350);await page.screenshot({path:'build/build.png'});
+   const directory=el('#buildList');
+   assert(await directory.evaluate(e=>e.scrollHeight>e.clientHeight));
+   await directory.evaluate(e=>e.scrollTop=400);
+   await el('#buildSearchInput').fill('蒸汽');
+   assert.equal(await directory.evaluate(e=>e.scrollTop),0);
+   await tap('#sheetCloseBtn');
+
  }
  assert.deepEqual(errors,[]);
  console.log('touch UI OK');

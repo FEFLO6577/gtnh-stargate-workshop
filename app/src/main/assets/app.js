@@ -708,6 +708,7 @@
 
   function renderBuildSheet() {
     const body = document.getElementById('buildList');
+    body.scrollTop=0;
     const q = buildQuery.trim().toLowerCase();
     const tierOf = m => build.tier === '' ? m.minTier : Number(build.tier);
     const list = catalog.machines.filter(m => {
@@ -725,7 +726,7 @@
       const thumb = GTSprites.getMachineThumbUrl(m, tObj.color);
       const modTag = m.mod !== 'GTNH' ? `<span class="tag mod-${m.mod}">${m.mod}</span>` : '';
       const repTag = m.replaces ? `<span class="tag">替换 ${esc(catalog.machineById[m.replaces].name)}</span>` : '';
-      return `<div class="card" style="${ok ? '' : 'opacity:0.68;'}">
+      return `<div class="card model-card" style="--model:${tObj.color};${ok ? '' : 'opacity:0.68;'}">
         <div class="card-row" style="align-items:flex-start;">
           <img class="machine-thumb" src="${thumb}" alt="" />
           <div style="flex:1;min-width:0;">
@@ -1325,6 +1326,7 @@
     });
 
     const box = document.getElementById('linesList');
+    document.getElementById('lineSummary').textContent=`共 ${all.length} 台　运行 ${all.filter(n=>n.status===1).length}　异常 ${all.filter(n=>n.en&&n.status>=2&&n.status<=6).length}`;
     if (all.length === 0) {
       box.innerHTML = `<div class="card"><div class="sub" style="text-align:center;padding:18px;">当前筛选下无机器记录</div></div>`;
       return;
@@ -1452,7 +1454,7 @@
       const tc = catalog.tiers[it.tier]?.color;
       const miss = missMap.get(idx) || 0;
       const held = heldMap.get(idx) || 0;
-      const step = depth < 6 ? stepByOut.get(idx) : null;
+      const step = depth < 32 ? stepByOut.get(idx) : null;
       let children = '';
       if (step && !usedSteps.has(step.nid + ':' + step.r.id)) {
         usedSteps.add(step.nid + ':' + step.r.id);
@@ -1463,8 +1465,8 @@
         children = `<div class="ae-branch">
           <div class="ae-tree-node mach" data-ae-node="${step.nid}" title="${esc(m?.name||'')} · ${esc(step.r.name)}">
             ${mThumb ? `<img src="${mThumb}" alt="">` : ''}
-            <span>${fmt(step.rounds)}</span>
-            <small>#${step.nid}</small>
+            <span>${esc(m?.name||step.r.name)}</span>
+            <small>#${step.nid} · ${fmt(step.rounds)} 次${step.r.circuit!=null?" · C"+step.r.circuit:""}</small>
           </div>
           ${ins ? `<div class="ae-tree-children">${ins}</div>` : ''}
         </div>`;
@@ -1476,8 +1478,8 @@
       return `<div class="ae-tree-col">
         <button class="ae-tree-node item ${miss > 0 ? 'is-miss' : ''}" data-part="${idx}" title="${esc(it.name)} × ${fmt(qty)}">
           <img src="${GTSprites.getItemIconUrl(it, tc)}" alt="">
-          <span>${fmt(qty)}</span>
-          <small>${esc(it.name.slice(0, 4))}</small>
+          <span>${esc(it.name)}</span>
+          <small>× ${fmt(qty)}${it.fluid?" L":""} · ${esc(catalog.tiers[it.tier]?.code||"")}</small>
         </button>
         ${children}
       </div>`;
@@ -1656,7 +1658,8 @@
       <section class="ae-main">
         <div class="ae-topbar">
           <div class="ae-title mono tnum" id="aePlanTitle">合成计划 · CPU #${aeSelectedCpu+1} · ${estKb} KB</div>
-          <div class="ae-tools">
+          <div id="aeStats" class="mono"></div><div class="ae-tools">
+            <button class="ae-icon-btn" id="aeExpand" aria-pressed="false" aria-label="展开合成计划">展开</button>
             <button class="ae-icon-btn" id="aeViewToggle" title="切换网格/树状图" aria-label="切换树状图">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="5"/><rect x="3" y="16" width="6" height="5"/><rect x="15" y="16" width="6" height="5"/><path d="M12 8v4M6 16v-4h12v4"/></svg>
             </button>
@@ -1702,6 +1705,14 @@
     el('aeCpuCycle').onclick=()=>{ aeSelectedCpu=(aeSelectedCpu+1)%numCpus; syncCpuUi(); };
     el('queue').onclick=showJobs;
     el('aeCancelBtn').onclick=closeSheet;
+    const shell=body.querySelector('.ae-shell');
+    const expand=el('aeExpand');
+    expand.onclick=()=>{
+      const wide=shell.classList.toggle('expanded');
+      expand.textContent=wide?'收起':'展开';
+      expand.setAttribute('aria-pressed',String(wide));
+      expand.setAttribute('aria-label',expand.textContent+'合成计划');
+    };
     el('aeOptBtn').onclick=openPatternManager;
     const dest=el('previewBody'),select=el('pattern');
     const products=new Set(catalog.recipes.filter(r=>!(r.eu<0||r.steam<0)).flatMap(r=>Object.keys(r.out)));
@@ -1713,18 +1724,22 @@
         .map(x=>`<option value="${x.id}">${esc(x.name)} · ${x.fluid?'L':'件'}</option>`).join('');
       el('preview').disabled=!select.value;
     };
-    el('patternQuery').oninput=filter;filter();
+    el('patternQuery').oninput=()=>{filter();select.onchange();};filter();
     if(it&&products.has(it.id))select.value=it.id;
     if(initialQty && Number.isFinite(Number(initialQty)) && Number(initialQty) >= 1) {
       el('count').value = String(Math.max(1, Math.ceil(Number(initialQty))));
     }
     select.onchange=el('count').oninput=()=>{
+      el('aeStats').textContent='';
+      el('aePlanTitle').textContent='合成计划 · CPU #'+(aeSelectedCpu+1);
       lastResult=null;
       el('submitJob').disabled=el('submitDirect').disabled=true;
       dest.innerHTML='<div class="ae-empty">参数已变更，请重新点击「预览追加生产」。</div>';
     };
 
     function renderPlan(){
+      el('aeViewToggle').classList.toggle('active',viewMode==='tree');
+      el('aeViewToggle').setAttribute('aria-pressed',String(viewMode==='tree'));
       if(!lastResult){
         dest.innerHTML='<div class="ae-empty">请先点击「预览追加生产」生成合成计划。</div>';
         return;
@@ -1732,7 +1747,8 @@
       const r=lastResult, p=r.plan;
       const stepBytes=p.steps.length*240 + p.held.length*96;
       const kb=(Math.max(64,stepBytes)/1024).toFixed(2);
-      el('aePlanTitle').textContent=`合成计划 · ${kb} KB`;
+      el('aePlanTitle').textContent=`CPU #${aeSelectedCpu+1} · ${kb} KB`;
+      el('aeStats').textContent=`${p.steps.length} 步 · 预留 ${p.held.length} 种 · 缺料 ${r.missing.length} 种`;
       el('aeViewToggle').classList.toggle('active',viewMode==='tree');
       el('submitJob').disabled=el('submitDirect').disabled=!r.ok;
 
@@ -1791,6 +1807,11 @@
             <div class="stack-list tight">${p.steps.map(([id,rId,q])=>`<div class="ae-step-row">#${id} · ${esc(catalog.recipeById[rId].name)} × ${fmt(q)}${catalog.recipeById[rId].outChance?'<span class="sub"> · 概率副产按期望计入</span>':''}</div>`).join('')}</div>
           </div>`:''}`;
       }
+      dest.scrollTop=0;
+      requestAnimationFrame(()=>{
+        const tree=dest.querySelector('.ae-tree-canvas');
+        if(tree)tree.scrollLeft=(tree.scrollWidth-tree.clientWidth)/2;
+      });
       dest.querySelectorAll('[data-part]').forEach(b=>b.onclick=()=>openItemSheet(catalog.items[+b.dataset.part].id));
       dest.querySelectorAll('[data-ae-node]').forEach(b=>b.onclick=()=>openNodeSheet(+b.dataset.aeNode));
     }
@@ -1803,10 +1824,10 @@
       if(submit&&result.ok){
         pollSnapshot();
         if(track) showJobs();
-        else { toast(`已提交至 CPU #${aeSelectedCpu+1} 队列`,'ok'); lastResult=null; renderPlan(); syncCpuUi(); }
+        else { toast(`已提交至 CPU #${aeSelectedCpu+1} 队列`,'ok'); select.onchange(); renderPlan(); syncCpuUi(); }
         return;
       }
-      if(!result.plan){dest.innerHTML=`<div class="card alert-err">${esc(result.msg||'规划失败')}</div>`;return;}
+      if(!result.plan){select.onchange();dest.innerHTML=`<div class="card alert-err">${esc(result.msg||'规划失败')}</div>`;return;}
       lastResult=result; lastTargetId=select.value; lastQty=qty;
       renderPlan();
     }
@@ -1839,6 +1860,7 @@
     });
 
     const box = document.getElementById('meList');
+    document.getElementById('meSummary').textContent=`${list.length} 种　净消耗 ${list.filter(x=>itemStateByIdx.get(x.idx)?.[2]<-1e-4).length} 种`;
     if (list.length === 0) {
       box.innerHTML = `<div class="card"><div class="sub" style="text-align:center;padding:16px;">无匹配物品（切换「全部」可浏览 全部物品与零件）</div></div>`;
       return;
@@ -1853,7 +1875,8 @@
       const consPct = cons > 0 ? Math.min(100, (cons / totalFlow) * 100) : 0;
       const tc = catalog.tiers[it.tier]?.color;
       const rowCls = net < -1e-4 ? 'short' : (vf ? 'voiding' : '');
-      return `<div class="me-row ef-brief ${rowCls}" data-open-item="${it.id}">
+      return `<div class="me-row ef-brief ${rowCls}" style="--material:${tc}" data-open-item="${it.id}">
+        <div class="stock-top mono"><span>${esc(catalog.tiers[it.tier]?.code)}</span><b>${net>0?'+':''}${fmt(net)}/s</b></div>
         <div class="ef-brief-left">
           <img class="item-icon" src="${GTSprites.getItemIconUrl(it, tc)}" alt="" />
           <div style="min-width:0;">
@@ -1862,7 +1885,7 @@
               <span class="sub mono" style="font-size:9.5px;">${esc(it.formula)}</span>
               ${vf ? '<span class="tag warn mono">VOID</span>' : ''}
             </div>
-            <div class="sub mono tnum" style="font-size:10px;">仓储 ${fmt(st)}${it.fluid ? 'L' : ''} · ${pct.toFixed(0)}%</div>
+            <div class="sub mono tnum" style="font-size:10px;"><span class="storage-label">仓储 </span>${fmt(st)}${it.fluid ? 'L' : ''} · ${pct.toFixed(0)}%</div>
           </div>
         </div>
         <div class="ef-brief-meter" title="产耗对比">
@@ -1889,7 +1912,7 @@
     const sgHave = stockOf(catalog.itemById.stargate.idx);
     const box = document.getElementById('specialList');
 
-    box.innerHTML = `
+    box.innerHTML = `<div class="ops-head"><strong>专项升级</strong><span>线圈 ×${curCoil.bonusSpeed}　蜂群 Lv.${snap.bee}　作物基因 ${snap.crop}/31</span></div>
       <div class="card">
         <div class="card-row">
           <div style="min-width:0;">
@@ -2326,7 +2349,7 @@
       ${selCardHtml}
     </div>`;
 
-    box.innerHTML = summaryHtml + saveCard + chStripHtml + chHeadHtml + qTreeHtml;
+    box.innerHTML = '<div class="quest-index">'+summaryHtml+saveCard+chStripHtml+'</div><div class="quest-map">'+chHeadHtml+qTreeHtml+'</div>';
 
     const newCanvas = box.querySelector('.bqt-canvas');
     const savedPos = __questScrollByCh.get(questChapterId);
@@ -2869,6 +2892,17 @@
       backdropPointer = null;
     };
 
+    const layout=document.getElementById('meLayout');
+    const setTiles=tiles=>{
+      document.getElementById('meList').classList.toggle('tiles',tiles);
+      layout.textContent=tiles?'切换列表':'切换网格';
+      layout.setAttribute('aria-pressed',String(tiles));
+    };
+    setTiles(localStorage.getItem('meDisplay')!=='list');
+    layout.onclick=()=>{
+      const tiles=layout.getAttribute('aria-pressed')!=='true';
+      setTiles(tiles);localStorage.setItem('meDisplay',tiles?'grid':'list');
+    };
     document.getElementById('terminal').onclick=()=>terminal();
     document.getElementById('jobs').onclick=showJobs;
     document.getElementById('registry').onclick = () => openRegistry(openSheet, catalog, esc, {
