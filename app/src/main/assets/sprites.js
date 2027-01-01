@@ -55,7 +55,7 @@ window.GTSprites = (() => {
     c.width = 32; c.height = 32;
     const ctx = c.getContext('2d');
     ctx.imageSmoothingEnabled = false;
-    if (itemAtlas && typeof item.idx === 'number') {
+    if (itemAtlas && !item.procedural && typeof item.idx === 'number') {
       const sx = (item.idx % 16) * 32;
       const sy = Math.floor(item.idx / 16) * 32;
       ctx.drawImage(itemAtlas, sx, sy, 32, 32, 0, 0, 32, 32);
@@ -411,7 +411,7 @@ window.GTSprites = (() => {
 
   function drawItemIcon(ctx, item, dx, dy, size) {
     if (!item || !ctx) return false;
-    if (itemAtlas && typeof item.idx === 'number') {
+    if (itemAtlas && !item.procedural && typeof item.idx === 'number') {
       const prev = ctx.imageSmoothingEnabled;
       ctx.imageSmoothingEnabled = false;
       const sx = (item.idx % 16) * 32;

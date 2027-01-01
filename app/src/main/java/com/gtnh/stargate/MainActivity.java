@@ -164,29 +164,18 @@ public class MainActivity extends Activity {
     }
 
     /* JADX INFO: Access modifiers changed from: private */
-    public void saveToDisk() {
+    public synchronized void saveToDisk() {
+        File file = new File(getFilesDir(), SAVE_FILE);
+        File temp = new File(getFilesDir(), SAVE_FILE + ".tmp");
         try {
-            String strExportSaveJson = this.engine.exportSaveJson();
-            File file = new File(getFilesDir(), "gtnh_stargate_save_v1.json.tmp");
-            File file2 = new File(getFilesDir(), SAVE_FILE);
-            FileOutputStream fileOutputStream = new FileOutputStream(file);
-            try {
-                fileOutputStream.write(strExportSaveJson.getBytes(StandardCharsets.UTF_8));
-                fileOutputStream.getFD().sync();
-                fileOutputStream.close();
-                if (file.renameTo(file2)) {
-                    return;
-                }
-                fileOutputStream = new FileOutputStream(file2);
-                try {
-                    fileOutputStream.write(strExportSaveJson.getBytes(StandardCharsets.UTF_8));
-                    fileOutputStream.close();
-                    file.delete();
-                } finally {
-                }
-            } finally {
+            byte[] data = engine.exportSaveJson().getBytes(StandardCharsets.UTF_8);
+            try (FileOutputStream output = new FileOutputStream(temp)) {
+                output.write(data);
+                output.getFD().sync();
             }
-        } catch (Throwable unused) {
+            if (!temp.renameTo(file)) android.util.Log.e("Stargate", "Save rename failed");
+        } catch (IOException error) {
+            android.util.Log.e("Stargate", "Could not save factory", error);
         }
     }
 
@@ -401,10 +390,17 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public String upgradeVoltage(int i) {
-            String strUpgradeVoltage = MainActivity.this.engine.upgradeVoltage(i);
+        public String program(int id, int circuit, String inputJson) {
+            String result = MainActivity.this.engine.program(id, circuit, inputJson);
             MainActivity.this.saveToDisk();
-            return strUpgradeVoltage;
+            return result;
+        }
+
+        @JavascriptInterface
+        public String setOrder(int id, String item, double target, boolean batch) {
+            String result = MainActivity.this.engine.setOrder(id, item, target, batch);
+            MainActivity.this.saveToDisk();
+            return result;
         }
 
         @JavascriptInterface

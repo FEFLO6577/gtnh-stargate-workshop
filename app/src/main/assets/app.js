@@ -8,7 +8,7 @@
 
   const ZONE_NAMES = ['主工业区', '石化铂系', '魔法生态', '聚变巨构'];
   const STATUS_TEXT = {
-    0: '待机（未选配方）',
+    0: '待机', 8: '订单已满足',
     1: '满载运行',
     2: '缺料停滞',
     3: '副产满仓堵线',
@@ -18,7 +18,7 @@
     7: '已手动暂停',
   };
   const LINE_LABELS = {
-    all: '全部', alert: '仅看瓶颈', steam: '蒸汽', mine: '采矿', power: '发电',
+    all: '全部', orders: '订单', alert: '仅看瓶颈', steam: '蒸汽', mine: '采矿', power: '发电',
     metal: '冶金', petro: '石化', chem: '化工', plat: '铂系', rare: '独居石',
     water: '超纯水', naq: '硅岩', fusion: '聚变', circuit: '电路',
     endgame: '终局巨构', stargate: '星门', magic: '魔法', bio: '养蜂杂交',
@@ -28,11 +28,26 @@
     plat: '铂系', rare: '稀土', chem: '化工', water: '超纯水', naq: '硅岩聚变',
     circuit: '电路', comp: '部件星门', magic: '魔法', bee: '养蜂', crop: '杂交',
   };
-  const BUILD_CATS = [
-    ['all', '全部'], ['GTNL', 'GTNL'], ['TST', 'TST'], ['MAGIC', '魔法'],
-    ['BEE', '养蜂'], ['CROP', '杂交'], ['power', '发电'], ['mine', '采矿'],
-    ['metal', '冶金'], ['chem', '化工'], ['circuit', '电路'], ['endgame', '巨构'],
-  ];
+  const build = {tier:'', cat:'', mod:'', kind:'', ready:false};
+  let brushTier = 0;
+  let preview = null;
+  let touchActive = false;
+  window.addEventListener('blur', () => { touchActive = false; });
+  document.addEventListener('pointerdown', () => { touchActive = true; }, true);
+  for (const type of ['pointerup','pointercancel']) {
+    document.addEventListener(type, () => { touchActive = false; }, true);
+  }
+  function modelCost(m, tier) {
+    const cost = {...m.cost};
+    if (tier > m.minTier) {
+      const id = 'circ_' + catalog.tiers[Math.max(2,tier)].code.toLowerCase();
+      cost[id] = (cost[id] || 0) + 2;
+    }
+    return cost;
+  }
+  function supports(r, tier) {
+    return r.tier <= tier || (tier < 2 && r.steam > 0 && r.eu >= 0);
+  }
 
   let catalog = null;
   let snap = null;
@@ -45,11 +60,11 @@
   let movingNodeId = null;
   let brushMachineId = null;
   let brushRecipeId = null;
-  let pendingBuildTile = null;
+
   let lineFilter = 'all';
   let meFilter = 'active';
   let meQuery = '';
-  let buildFilter = 'all';
+
   let buildQuery = '';
   let questChapterId = 'ch_steam';
   let showSavePanel = false;
@@ -57,6 +72,7 @@
   let tutActive = false;
   let tutStep = 0;
   let tutAutoChecked = false;
+  let refreshUpgrade = null;
   let sheetKind = null; // 'build' | 'node' | 'item' | 'save' | 'victory' | 'manual'
   let sheetItemId = null;
   let stargateAlertShown = false;
@@ -125,6 +141,22 @@
       const nid = mockState.nodes.length + 10;
       mockState.nodes.push([nid, z, x, y, m.idx, r ? r.idx : -1, Math.max(m.minTier, vt || 0), 0, 1, 1, 1, -1, 0.5, 0, 0, 0]);
       return { ok: true, msg: `已部署 ${m.name}`, id: nid };
+    }
+    if (fn === 'program') {
+      const n = mockState.nodes.find(n=>n[0]===args[0]);
+      const slots = JSON.parse(args[2]);
+      const matches = catalog.recipes.filter(r=>r.machines.includes(catalog.machines[n[4]].id) &&
+        supports(r,n[6]) && matchesPattern(r,args[1],slots));
+      if (matches.length !== 1) return {ok:false,msg:'请检查电路和原料'};
+      return mockCall('setRecipe',args[0],matches[0].id);
+    }
+    if (fn === 'setOrder' || fn === 'setRecipe') {
+      const n = mockState.nodes.find(n => n[0] === args[0]);
+      if (fn === 'setRecipe') n[5] = catalog.recipeById[args[1]].idx;
+      n[16] = fn === 'setOrder' && args[2] ? catalog.itemById[args[1]].idx : -1;
+      n[17] = args[2] || 0;
+      n[19] = args[3] ? 1 : 0;
+      return {ok:true, msg:'预览已更新'};
     }
     if (fn === 'remove') {
       const nid = args[0];
@@ -287,7 +319,7 @@
     return {
       id: arr[0], zone: arr[1], x: arr[2], y: arr[3], mIdx: arr[4], rIdx: arr[5],
       vTier: arr[6], pCores: arr[7], stack: arr[8], en: arr[9] === 1,
-      status: arr[10], bItem: arr[11], cps: arr[12], euFlow: arr[13], ws: arr[14] === 1, prog: arr[15],
+      status: arr[10], bItem: arr[11], cps: arr[12], euFlow: arr[13], ws: arr[14] === 1, prog: arr[15], order: arr[16] ?? -1, target: arr[17] || 0, steam: arr[18] || 0, batch: arr[19] === 1,
     };
   }
 
@@ -309,16 +341,45 @@
       toast(`离线结算 ${fmtDur(snap.offSec)} · 累计产出 ${fmt(snap.offGain)} 单位`, 'ok');
       bridgeCall('clearOffline');
     }
-    if (snap.sg && !stargateAlertShown) {
+    if (!snap.sg) stargateAlertShown=false;
+    if (snap.sg && !stargateAlertShown && !sheetKind) {
       stargateAlertShown = true;
       openVictorySheet();
     }
     renderHUD();
+    if (touchActive) return;
+    if (sheetKind === 'build') {
+      for (const b of document.querySelectorAll('[data-pick-m]')) {
+        const m = catalog.machineById[b.dataset.pickM];
+        const cost = modelCost(m,build.tier === '' ? m.minTier : Number(build.tier));
+        const ready = canAffordMap(cost);
+        if (ready !== b.disabled) continue;
+        b.disabled = !ready;
+        b.classList.toggle('primary', ready);
+        b.closest('.card').style.opacity = ready ? '' : '.68';
+        b.previousElementSibling.innerHTML = renderCostPills(cost);
+      }
+    }
+    if (sheetKind === 'upgrade' && refreshUpgrade) refreshUpgrade();
+    if (sheetKind === 'node' && selectedNodeId) {
+      const n = nodesById.get(selectedNodeId);
+      const body = document.getElementById('sheetBody');
+      if (!n) closeSheet();
+      else if (body.dataset.nodeKey !== nodeKey(n)) renderNodeSheet(n.id);
+      else {
+        if (body.dataset.alertKey !== alertKey(n) && !confirmRemoveNodeId) refreshAlert(n);
+        document.getElementById('liveRate').textContent = rateLabel(n);
+        document.getElementById('liveOrder').textContent = orderLabel(n);
+        document.getElementById('liveStatus').textContent = STATUS_TEXT[n.status];
+        document.getElementById('liveDot').className = 'dot dot-' + n.status;
+      }
+    }
+    if (sheetKind) return;
     if (currentTab === 'lines') renderLines();
     else if (currentTab === 'me') renderME();
     else if (currentTab === 'special') renderSpecial();
     else if (currentTab === 'quests') renderQuests();
-    if (sheetKind === 'node' && selectedNodeId) renderNodeSheet(selectedNodeId);
+
   }
 
   /* ---------- HUD & Zone Controls ---------- */
@@ -346,7 +407,7 @@
     euFill.style.background = snap.euScale < 0.98 ? 'var(--err)' : (euPct > 85 ? 'var(--warn)' : 'var(--ok)');
 
     const stPct = snap.stDem <= 0 ? 0 : Math.min(100, (snap.stDem / Math.max(1, snap.stSup)) * 100);
-    document.getElementById('hudStText').textContent = `${fmt(snap.stSup)}/${fmt(snap.stDem)} mB/s`;
+    document.getElementById('hudStText').textContent = `${fmt(snap.stSup)}/${fmt(snap.stDem)} L/s`;
     const stFill = document.getElementById('hudStFill');
     stFill.style.width = `${snap.stDem > snap.stSup ? 100 : stPct}%`;
     stFill.style.background = snap.stScale < 0.98 ? 'var(--warn)' : 'var(--accent-ink)';
@@ -407,7 +468,13 @@
     return { done, unlocked: depsOk, ready: !done && depsOk && itemsOk && machOk && specOk, depsOk, itemsOk, machOk, specOk, missingDeps, tunedW, eohSum };
   }
 
+  function clearBrush() {
+    brushMachineId = brushRecipeId = movingNodeId = preview = null;
+    syncBrushBanner();
+  }
+
   function syncBrushBanner() {
+    document.getElementById('confirmTile').classList.toggle('hidden', !preview);
     const banner = document.getElementById('brushBanner');
     const quick = document.getElementById('gridQuickBuild');
     const modeTag = document.getElementById('brushModeTag');
@@ -415,9 +482,9 @@
       const m = catalog.machineById[brushMachineId];
       banner.classList.remove('hidden');
       quick.classList.add('hidden');
-      if (modeTag) modeTag.textContent = 'DEPLOY // CONTINUOUS';
-      document.getElementById('brushTitle').textContent = `${m.name} (${m.w}x${m.h})`;
-      document.getElementById('brushSub').textContent = '点击空地连续放置，双指缩放';
+      if (modeTag) modeTag.textContent = 'DEPLOY';
+      document.getElementById('brushTitle').textContent = `${catalog.tiers[brushTier].code} · ${m.name} (${m.w}×${m.h})`;
+      document.getElementById('brushSub').textContent = '选位置后点确认';
     } else if (movingNodeId) {
       const n = nodesById.get(movingNodeId);
       const m = n ? catalog.machines[n.mIdx] : null;
@@ -425,7 +492,7 @@
       quick.classList.add('hidden');
       if (modeTag) modeTag.textContent = 'RELOCATE // UNIT';
       document.getElementById('brushTitle').textContent = `搬迁: ${m ? m.name : ''}`;
-      document.getElementById('brushSub').textContent = '点击目标网格完成搬迁';
+      document.getElementById('brushSub').textContent = '选位置后点确认';
     } else {
       banner.classList.add('hidden');
       quick.classList.remove('hidden');
@@ -442,7 +509,9 @@
     manual: 'OPS // MANUAL',
   };
   function openSheet(title, kind) {
+    refreshUpgrade = null;
     sheetKind = kind;
+    document.getElementById('sheetBody').scrollTop = 0;
     const codeEl = document.getElementById('sheetCode');
     if (codeEl) codeEl.textContent = SHEET_CODES[kind] || 'PANEL';
     document.getElementById('sheetTitle').textContent = title;
@@ -450,6 +519,7 @@
     if (tutActive) renderTutorial();
   }
   function closeSheet() {
+    refreshUpgrade = null;
     sheetKind = null;
     sheetItemId = null;
     confirmRemoveNodeId = null;
@@ -458,31 +528,56 @@
   }
 
   /* ---------- Build Picker Sheet ---------- */
-  function openBuildSheet(tx, ty) {
-    pendingBuildTile = (typeof tx === 'number') ? { x: tx, y: ty } : null;
-    openSheet(pendingBuildTile ? `在 (${tx}, ${ty}) 部署机器` : '机器建造目录', 'build');
+  function openBuildSheet() {
+    clearBrush();
+    openSheet('机器建造目录', 'build');
+    const body = document.getElementById('sheetBody');
+    const picker = (key,label,entries) => `<select class="search-input" aria-label="${label}" data-filter="${key}">
+      <option value="">全部${label}</option>${entries.map(([v,t]) => `<option value="${v}" ${String(v)===build[key]?'selected':''}>${esc(t)}</option>`).join('')}</select>`;
+    const values = key => [...new Set(catalog.machines.map(m => m[key]))];
+    body.innerHTML = `<div class="card build-options">
+      <input id="buildSearchInput" class="search-input" placeholder="机器、配方或产物" value="${esc(buildQuery)}">
+      <div class="grid-2">
+        ${picker('tier','电压',catalog.tiers.map(t=>[t.id,t.code]))}
+        ${picker('cat','用途',values('cat').map(v=>[v,LINE_LABELS[v] || (v==='basic'?'基础加工':v)]))}
+        ${picker('mod','模组',values('mod').map(v=>[v,v]))}
+        ${picker('kind','结构',[['single','单方块'],['multi','多方块']])}
+      </div>
+      <div class="card-row"><label><input type="checkbox" id="buildReady" ${build.ready?'checked':''}> 仅材料足够</label>
+      <span class="sub" id="buildCount"></span><button class="btn sm" id="clearBuild">重置</button></div>
+      <div class="sub">默认列出基础型号。选电压可查看该档型号和完整造价。</div>
+    </div><div id="buildList"></div>`;
+    body.querySelector('#buildSearchInput').oninput = e => { buildQuery = e.target.value; renderBuildSheet(); };
+    body.querySelectorAll('[data-filter]').forEach(el => el.onchange = () => {
+      build[el.dataset.filter] = el.value;
+      renderBuildSheet();
+    });
+    body.querySelector('#buildReady').onchange = e => { build.ready = e.target.checked; renderBuildSheet(); };
+    body.querySelector('#clearBuild').onclick = () => { resetBuild(); openBuildSheet(); };
     renderBuildSheet();
   }
 
+  function resetBuild() {
+    Object.assign(build,{tier:'',cat:'',mod:'',kind:'',ready:false});
+    buildQuery = '';
+  }
+
   function renderBuildSheet() {
-    const body = document.getElementById('sheetBody');
-    const filterHtml = `<input id="buildSearchInput" class="search-input" placeholder="检索机器（电高炉 / GTNL / TST / 铂 / 蜂）" value="${esc(buildQuery)}" />
-      <div class="filter-strip">${BUILD_CATS.map(([k, lbl]) => `<button data-bf="${k}" class="chip ${buildFilter === k ? 'active' : ''}">${lbl}</button>`).join('')}</div>`;
-
+    const body = document.getElementById('buildList');
     const q = buildQuery.trim().toLowerCase();
+    const tierOf = m => build.tier === '' ? m.minTier : Number(build.tier);
     const list = catalog.machines.filter(m => {
-      if (buildFilter !== 'all') {
-        if (['GTNL','TST','MAGIC','BEE','CROP'].includes(buildFilter)) {
-          if (m.mod !== buildFilter) return false;
-        } else if (m.cat !== buildFilter) return false;
-      }
-      if (q && !(m.name.toLowerCase().includes(q) || m.desc.toLowerCase().includes(q) || m.mod.toLowerCase().includes(q))) return false;
-      return true;
-    }).sort((a, b) => a.minTier - b.minTier);
-
+      const tier = tierOf(m);
+      if (tier < m.minTier || tier > m.maxTier) return false;
+      if (['cat','mod','kind'].some(k=>build[k] && m[k] !== build[k])) return false;
+      if (build.ready && !canAffordMap(modelCost(m,tier))) return false;
+      return !q || m.search.includes(q);
+    }).sort((a,b)=>a.minTier-b.minTier);
+    document.getElementById('buildCount').textContent = list.length + ' 种';
     const cards = list.map(m => {
-      const tObj = catalog.tiers[Math.min(m.minTier, catalog.tiers.length - 1)];
-      const ok = canAffordMap(m.cost);
+      const tObj = catalog.tiers[tierOf(m)];
+      const cost = modelCost(m,tierOf(m));
+      const ok = canAffordMap(cost);
       const thumb = GTSprites.getMachineThumbUrl(m, tObj.color);
       const modTag = m.mod !== 'GTNH' ? `<span class="tag mod-${m.mod}">${m.mod}</span>` : '';
       const repTag = m.replaces ? `<span class="tag">替换 ${esc(catalog.machineById[m.replaces].name)}</span>` : '';
@@ -493,7 +588,7 @@
             <div style="display:flex;align-items:center;flex-wrap:wrap;gap:4px;">
               <span class="card-title" style="font-size:13px;">${esc(m.name)}</span>
               <span class="tier-chip" style="color:${tObj.color};">${tObj.code}</span>
-              <span class="tag mono">${m.w}x${m.h}</span>
+              <span class="tag mono">${m.w}×${m.h} · ${m.parallelBase} 并行</span>
               ${modTag}${repTag}
             </div>
             <div class="sub" style="margin-top:2px;">${esc(m.desc)}</div>
@@ -501,35 +596,99 @@
         </div>
         <div class="card-divider"></div>
         <div class="card-row">
-          <div class="io-pills" style="flex:1;">${renderCostPills(m.cost)}</div>
-          <button data-pick-m="${m.id}" class="btn ${ok ? 'primary' : ''}" ${ok ? '' : 'disabled'}>${pendingBuildTile ? '部署' : '选用'}</button>
+          <div class="io-pills" style="flex:1;">${renderCostPills(cost)}</div>
+          <button data-pick-m="${m.id}" class="btn ${ok ? 'primary' : ''}" ${ok ? '' : 'disabled'}>选用</button>
         </div>
       </div>`;
     }).join('');
 
-    body.innerHTML = filterHtml + (cards || '<div class="sub" style="text-align:center;padding:24px;">无匹配机器</div>');
-
-    const inp = document.getElementById('buildSearchInput');
-    inp.oninput = () => { buildQuery = inp.value; renderBuildSheet(); document.getElementById('buildSearchInput').focus(); };
-    body.querySelectorAll('[data-bf]').forEach(b => b.onclick = () => { buildFilter = b.dataset.bf; renderBuildSheet(); });
+    body.innerHTML = cards || '<div class="sub">无匹配机器，请调整筛选。</div>';
     body.querySelectorAll('[data-pick-m]').forEach(b => b.onclick = () => {
-      const mId = b.dataset.pickM;
-      if (pendingBuildTile) {
-        const res = bridgeCall('place', currentZone, pendingBuildTile.x, pendingBuildTile.y, mId, '', snap.tier);
-        toast(res.msg, res.ok ? 'ok' : 'err');
-        if (res.ok) { haptic(12); closeSheet(); notifyTutorialAction('place_machine'); pollSnapshot(); }
-      } else {
-        brushMachineId = mId;
-        brushRecipeId = null;
-        movingNodeId = null;
-        syncBrushBanner();
-        closeSheet();
-        toast('点击空地可连续部署', 'accent');
-      }
+      brushMachineId = b.dataset.pickM;
+      brushTier = tierOf(catalog.machineById[brushMachineId]);
+      brushRecipeId = movingNodeId = preview = null;
+      syncBrushBanner();
+      closeSheet();
     });
   }
 
-  /* ---------- Machine Node Inspector Sheet ---------- */
+  function orderLabel(n) {
+    if (n.order < 0) return '连续生产';
+    const it = catalog.items[n.order];
+    const qty = n.batch ? Math.ceil(n.target) : n.target;
+    return `${n.batch ? (qty ? '订单剩余' : '订单完成') : '补货至'} · ${it.name} × ${fmt(qty)}${it.fluid?' L':''}`;
+  }
+
+  function matchesPattern(r,circuit,slots) {
+    return (r.circuit ?? -1) === circuit && Object.keys(slots).length === Object.keys(r.in).length &&
+      Object.entries(r.in).every(([id,q])=>Number.isFinite(slots[id]) && slots[id]>=q);
+  }
+
+  function openProgram(n,allowed,current) {
+    openSheet('编程电路与输入槽','program');
+    const body = document.getElementById('sheetBody');
+    const inputs = [...new Set(allowed.flatMap(r=>Object.keys(r.in)))];
+    const slots = {...current?.in};
+    const options = [...new Set(allowed.map(r=>r.circuit ?? -1))].sort((a,b)=>a-b);
+    body.innerHTML = `<div class="card">
+      <div class="sub">设置虚拟输入槽，数量表示每批可用上限。电路不消耗，实际生产从 ME 取料。</div>
+      <select id="circuit" class="search-input" aria-label="编程电路">
+        ${options.map(v=>`<option value="${v}" ${v===(current?.circuit??-1)?'selected':''}>${v===-1?'无电路':'编程电路 '+v}</option>`).join('')}
+      </select>
+      <div id="slots"></div>
+      <div class="card-row"><select id="ingredient" class="search-input" aria-label="添加输入">
+        <option value="">＋ 添加输入物品或流体</option>
+        ${inputs.map(id=>`<option value="${id}">${esc(catalog.itemById[id].name)}</option>`).join('')}
+      </select><button class="btn sm" id="clearSlots">清空</button></div>
+      <div id="patternResult"></div>
+      <button class="btn" id="returnMachine">返回机器</button>
+    </div>`;
+    const circuit = body.querySelector('#circuit');
+    const result = body.querySelector('#patternResult');
+    function evaluate() {
+      const matches = allowed.filter(r=>matchesPattern(r, Number(circuit.value), slots));
+      const labels = obj=>Object.entries(obj).map(([id,q])=>esc(catalog.itemById[id].name)+' × '+q).join(' + ');
+      result.innerHTML = `<div class="sub">${matches.length===1?'已识别配方':matches.length?'多个结果，请明确选择':'无匹配。检查电路、输入种类、每批数量与机器电压。'}</div>` +
+        matches.map(r=>`<button class="rec-btn" data-apply="${r.id}">
+        <strong>${esc(r.name)}</strong><div class="sub">${labels(r.in)||'无需输入'} → ${labels(r.out)||'发电 '+(-r.eu)+' EU/t'}</div>
+        <div class="sub">${r.coilReq>snap.coil?'线圈不足 · ':''}${canAffordMap(r.in)?'原料充足':'待补原料'} · 点击应用${n.order>=0&&r.idx!==n.rIdx?'并取消旧订单':''}</div></button>`).join('');
+      result.querySelectorAll('[data-apply]').forEach(b=>b.onclick=()=>{
+        const res = matches.length===1 ? bridgeCall('program',n.id,Number(circuit.value),JSON.stringify(slots)) :
+          bridgeCall('setRecipe',n.id,b.dataset.apply);
+        toast(res.msg,res.ok?'ok':'err');
+        if (res.ok) { pollSnapshot(); openNodeSheet(n.id); }
+      });
+    }
+    function drawSlots() {
+      const box = body.querySelector('#slots');
+      box.innerHTML = Object.entries(slots).map(([id,q])=>`<div class="card-row">
+        <label for="slot-${id}">${esc(catalog.itemById[id].name)}</label>
+        <input type="number" min="0" inputmode="decimal" class="search-input" style="width:32%" id="slot-${id}" data-slot="${id}" value="${q}">
+        <button class="btn sm" data-drop="${id}">移除</button>
+      </div>`).join('');
+      box.querySelectorAll('[data-slot]').forEach(el=>el.oninput=()=>{slots[el.dataset.slot]=Number(el.value); evaluate();});
+      box.querySelectorAll('[data-drop]').forEach(el=>el.onclick=()=>{delete slots[el.dataset.drop];drawSlots();});
+      evaluate();
+    }
+    body.querySelector('#ingredient').onchange = e=>{
+      const id=e.target.value;
+      if (id) slots[id] = Math.max(...allowed.map(r=>r.in[id]||0));
+      e.target.value='';drawSlots();
+    };
+    body.querySelector('#clearSlots').onclick=()=>{for(const id of Object.keys(slots))delete slots[id];drawSlots();};
+    body.querySelector('#returnMachine').onclick=()=>openNodeSheet(n.id);
+    circuit.onchange=evaluate;
+    drawSlots();
+  }
+
+  function nodeKey(n) {
+    return [n.id,n.mIdx,n.rIdx,n.en,n.pCores,n.stack,n.vTier,n.order,n.batch].join('/');
+  }
+
+  function rateLabel(n) {
+    return `${fmt(n.cps)} 次/秒 · ${fmt(n.euFlow)} EU/t · ${fmt(n.steam)} L/s`;
+  }
+
   function openNodeSheet(nodeId) {
     selectedNodeId = nodeId;
     confirmRemoveNodeId = null;
@@ -540,16 +699,13 @@
     renderNodeSheet(nodeId);
   }
 
-  function renderNodeSheet(nodeId) {
-    const n = nodesById.get(nodeId);
-    if (!n) { closeSheet(); return; }
-    const m = catalog.machines[n.mIdx];
-    const r = n.rIdx >= 0 ? catalog.recipes[n.rIdx] : null;
-    const tObj = catalog.tiers[Math.min(n.vTier, catalog.tiers.length - 1)];
-    const thumb = GTSprites.getMachineThumbUrl(m, tObj.color);
+  function alertKey(n) {
+    return [n.status,n.bItem].join('/');
+  }
 
-    const replacers = catalog.machines.filter(cand => cand.replaces === m.id);
-
+  function refreshAlert(n) {
+    const body = document.getElementById('liveAlert');
+    document.getElementById('sheetBody').dataset.alertKey = alertKey(n);
     let alertHtml = '';
     if (n.status === 2 && n.bItem >= 0) {
       const bi = catalog.items[n.bItem];
@@ -580,6 +736,29 @@
       </div>`;
     }
 
+    body.innerHTML = alertHtml;
+    const gcb = document.getElementById('goCoilBtn');
+    if (gcb) gcb.onclick = () => { closeSheet(); switchTab('special'); };
+
+    body.querySelectorAll('[data-void-item]').forEach(b => b.onclick = () => {
+      const res = bridgeCall('toggleVoid', b.dataset.voidItem);
+      toast(res.msg, 'warn');
+      pollSnapshot();
+    });
+    body.querySelectorAll('[data-jump-item]').forEach(b => b.onclick = () => openItemSheet(b.dataset.jumpItem));
+  }
+
+  function renderNodeSheet(nodeId) {
+    const n = nodesById.get(nodeId);
+    if (!n) { closeSheet(); return; }
+    const m = catalog.machines[n.mIdx];
+    const r = n.rIdx >= 0 ? catalog.recipes[n.rIdx] : null;
+    const tObj = catalog.tiers[Math.min(n.vTier, catalog.tiers.length - 1)];
+    const thumb = GTSprites.getMachineThumbUrl(m, tObj.color);
+
+    document.getElementById('sheetTitle').textContent = `${m.name} #${n.id}`;
+    const replacers = catalog.machines.filter(cand => cand.replaces === m.id);
+
     const repHtml = replacers.map(rep => {
       return `<div class="card accent-panel">
         <div class="card-row">
@@ -590,11 +769,12 @@
           </div>
           <button data-replace-to="${rep.id}" class="btn primary">替换</button>
         </div>
-        <div class="io-pills">${renderCostPills(rep.cost)}</div>
+        <div class="io-pills">${renderCostPills(Object.fromEntries(Object.entries(rep.cost).map(([id,qty])=>[id,qty*n.stack])))}</div>
       </div>`;
     }).join('');
 
-    const allowed = catalog.recipes.filter(rec => rec.machines.includes(m.id));
+    const allowed = catalog.recipes.filter(rec => rec.machines.includes(m.id) && supports(rec,n.vTier));
+    allowed.sort((a,b)=>Number(b.idx===n.rIdx)-Number(a.idx===n.rIdx));
     const recHtml = allowed.map(rec => {
       const cur = rec.idx === n.rIdx;
       const inP = Object.entries(rec.in).map(([id, q]) => `${catalog.itemById[id].name}×${fmt(q)}`).join(' + ') || '无原料';
@@ -602,37 +782,37 @@
       const rt = catalog.tiers[Math.min(rec.tier, catalog.tiers.length - 1)];
       return `<button data-set-rec="${rec.id}" class="rec-btn ${cur ? 'active' : ''}">
         <div class="card-row">
-          <span style="font-weight:700;font-size:12.5px;color:var(--fg);">${esc(rec.name)}</span>
-          <span class="tier-chip" style="color:${rt.color};">${rt.code}${rec.eu > 0 ? ' · ' + fmt(rec.eu) + 'EU/t' : ''}</span>
+          <span style="font-weight:700;font-size:12.5px;color:var(--fg);">${rec.circuit!=null?'[电路 '+rec.circuit+'] ':''}${esc(rec.name)}</span>
+          <span class="tier-chip" style="color:${rt.color};">${n.vTier < 2 && rec.steam > 0 ? '蒸汽 ' + rec.steam + ' L/s' : rt.code}${rec.eu > 0 && !(n.vTier < 2 && rec.steam > 0) ? ' · ' + fmt(rec.eu) + 'EU/t' : ''}</span>
         </div>
-        <div class="sub tnum">${esc(inP)} → ${esc(outP)} (${rec.dur}s)</div>
+        <div class="sub tnum">${rec.amps ? rec.amps + " A · " : ""}${esc(inP)} → ${esc(outP)} (${rec.dur}s)</div>
       </button>`;
     }).join('');
 
     const parallelTotal = Math.round(m.parallelBase * (1 + n.pCores * 2) * n.stack);
     const body = document.getElementById('sheetBody');
+    body.dataset.nodeKey = nodeKey(n);
     body.innerHTML = `
       <div class="card">
         <div class="card-row" style="align-items:flex-start;">
           <img class="machine-thumb" src="${thumb}" alt="" />
           <div style="flex:1;min-width:0;">
             <div style="display:flex;align-items:center;flex-wrap:wrap;gap:5px;">
-              <span class="dot dot-${n.status}"></span>
-              <span class="card-title" style="font-size:13px;">${STATUS_TEXT[n.status]}</span>
+              <span id="liveDot" class="dot dot-${n.status}"></span>
+              <span id="liveStatus" class="card-title" style="font-size:13px;">${STATUS_TEXT[n.status]}</span>
               <span class="tier-chip" style="color:${tObj.color};">${tObj.code}</span>
               ${n.ws ? '<span class="tag active mono">WS +15%</span>' : ''}
             </div>
             <div class="sub tnum" style="margin-top:3px;">
-              并行 ${parallelTotal} (叠放x${n.stack} / 核心${n.pCores}/16) · ${m.perfectOC ? '4/4 无损超频' : '2/4 标准超频'}
+              并行 ${parallelTotal} (叠放x${n.stack} / 核心${n.pCores}/16) · ${m.steamOnly?'固定蒸汽型号':m.perfectOC ? '4/4 无损超频' : '2/4 标准超频'}
             </div>
-            <div class="sub tnum">
-              实效 ${fmt(n.cps)} 次/秒 · ${n.euFlow >= 0 ? '发电 +' + fmt(n.euFlow) : '耗电 ' + fmt(n.euFlow)} EU/t
-            </div>
+            <div class="sub tnum" id="liveRate">${rateLabel(n)}</div>
+            <div class="sub" id="liveOrder">${esc(orderLabel(n))}</div>
           </div>
         </div>
         <div class="card-divider"></div>
         <div class="grid-3">
-          <button id="actVoltBtn" class="btn primary" ${n.vTier >= m.maxTier ? 'disabled' : ''}>${ic('bolt', 11)}升压</button>
+          <button id="orderBtn" class="btn primary" ${!r || !Object.keys(r.out).length?'disabled':''}>库存订单</button>
           <button id="actCoreBtn" class="btn">${ic('plus', 11)}并行核心</button>
           <button id="actStackBtn" class="btn">${ic('plus', 11)}堆叠x${n.stack + 1}</button>
           <button id="actCloneBtn" class="btn">${ic('copy', 11)}克隆</button>
@@ -649,17 +829,47 @@
             </div>`
           : `<button id="actRemoveBtn" class="btn danger" style="width:100%;">拆除机器（100% 返还建材）</button>`}
       </div>
-      ${alertHtml}
+      <button class="btn primary" id="programBtn">电路与输入槽 · ${r?.circuit != null ? '电路 '+r.circuit : '无电路'} · ${r ? esc(r.name) : '未设置'}</button>
+      <div id="liveAlert"></div>
       ${repHtml}
       <div class="micro-code mono" style="padding-top:4px;">RECIPES // ${allowed.length} AVAILABLE</div>
       ${recHtml}
     `;
 
-    document.getElementById('actVoltBtn').onclick = () => { const res = bridgeCall('upgradeVoltage', n.id); toast(res.msg, res.ok ? 'ok' : 'err'); if (res.ok) { haptic(12); pollSnapshot(); } };
+    refreshAlert(n);
+    document.getElementById('programBtn').onclick = () => openProgram(n,allowed,r);
+    document.getElementById('orderBtn').onclick = () => {
+      const latest=nodesById.get(n.id);
+      openSheet('绑定 ME 库存订单','order');
+      body.innerHTML = `<div class="card">
+        <div class="sub">一次性订单只计算本机新增产量，完成后停机。常备库存按 ME 余量自动补货。新订单覆盖旧订单，切换配方解除绑定。</div>
+        <select class="search-input" id="orderItem">${Object.keys(r.out).map(id=>{
+          const it=catalog.itemById[id];
+          return `<option value="${id}" ${it.idx===n.order?'selected':''}>${esc(it.name)} · 现有 ${fmt(stockOf(it.idx))}</option>`;
+        }).join('')}</select>
+        <input class="search-input" id="orderQty" type="number" inputmode="numeric" min="1" value="${Math.ceil(latest.target)||64}" aria-label="订单数量或目标库存">
+        <button class="btn primary" id="batchOrder">下单 · 仅生产本次数量</button>
+        <button class="btn" id="bindOrder">常备 · 自动补至目标库存</button>
+        <button class="btn" id="unbindOrder">恢复连续生产</button>
+        <button class="btn" id="backNode">返回机器</button></div>`;
+      const submit = (clear,batch=false) => {
+        const qty = Number(body.querySelector('#orderQty').value);
+        if (!clear && (!Number.isSafeInteger(qty) || qty < 1)) return toast('请填写正整数','err');
+        const res = bridgeCall('setOrder',n.id,body.querySelector('#orderItem').value,clear ? 0 : qty,batch);
+        toast(res.msg,res.ok?'ok':'err');
+        if (res.ok) { pollSnapshot(); openNodeSheet(n.id); }
+      };
+      body.querySelector('#batchOrder').onclick = () => submit(false,true);
+      body.querySelector('#bindOrder').onclick = () => submit(false);
+      body.querySelector('#unbindOrder').onclick = () => submit(true);
+      body.querySelector('#backNode').onclick = () => openNodeSheet(n.id);
+    };
     document.getElementById('actCoreBtn').onclick = () => { const res = bridgeCall('addCore', n.id); toast(res.msg, res.ok ? 'accent' : 'err'); if (res.ok) { haptic(10); pollSnapshot(); } };
     document.getElementById('actStackBtn').onclick = () => { const res = bridgeCall('addStack', n.id); toast(res.msg, res.ok ? 'ok' : 'err'); if (res.ok) { haptic(10); pollSnapshot(); } };
     document.getElementById('actToggleBtn').onclick = () => { const res = bridgeCall('toggleNode', n.id); toast(res.msg); pollSnapshot(); };
     document.getElementById('actCloneBtn').onclick = () => {
+      preview = null;
+      brushTier = n.vTier;
       brushMachineId = m.id;
       brushRecipeId = r ? r.id : null;
       movingNodeId = null;
@@ -668,11 +878,12 @@
       toast(`已载入 ${m.name} 蓝图`, 'accent');
     };
     document.getElementById('actMoveBtn').onclick = () => {
+      preview = null;
       movingNodeId = n.id;
       brushMachineId = null;
       closeSheet();
       syncBrushBanner();
-      toast('点击目标位置完成搬迁', 'accent');
+      toast('选择位置，再确认搬迁', 'accent');
     };
     const remBtn = document.getElementById('actRemoveBtn');
     if (remBtn) remBtn.onclick = () => {
@@ -693,25 +904,27 @@
       closeSheet();
       pollSnapshot();
     };
-    const gcb = document.getElementById('goCoilBtn');
-    if (gcb) gcb.onclick = () => { closeSheet(); switchTab('special'); };
-
     body.querySelectorAll('[data-set-rec]').forEach(b => b.onclick = () => {
+      if (n.order >= 0 && catalog.recipeById[b.dataset.setRec].idx !== n.rIdx && !b.dataset.warned) {
+        b.dataset.warned='1';
+        b.textContent = '切换将取消当前订单，再点确认 · ' + catalog.recipeById[b.dataset.setRec].name;
+        return;
+      }
       const res = bridgeCall('setRecipe', n.id, b.dataset.setRec);
       toast(res.msg, 'accent');
       pollSnapshot();
     });
     body.querySelectorAll('[data-replace-to]').forEach(b => b.onclick = () => {
+      if (!b.dataset.confirmed) {
+        b.dataset.confirmed='yes';
+        b.textContent='确认整组替换 ×'+n.stack;
+        return;
+      }
       const res = bridgeCall('replaceNode', n.id, b.dataset.replaceTo);
       toast(res.msg, res.ok ? 'ok' : 'err');
       if (res.ok) { haptic(18); pollSnapshot(); }
     });
-    body.querySelectorAll('[data-void-item]').forEach(b => b.onclick = () => {
-      const res = bridgeCall('toggleVoid', b.dataset.voidItem);
-      toast(res.msg, 'warn');
-      pollSnapshot();
-    });
-    body.querySelectorAll('[data-jump-item]').forEach(b => b.onclick = () => openItemSheet(b.dataset.jumpItem));
+
   }
 
   /* ---------- Item Recipe Lookup Sheet ---------- */
@@ -724,17 +937,22 @@
     const st = row ? row[1] : 0, net = row ? row[2] : 0, vf = row ? row[6] === 1 : false;
     const producers = catalog.recipes.filter(r => r.out[itemId] !== undefined);
     const consumers = catalog.recipes.filter(r => r.in[itemId] !== undefined);
+    const orderMachines = [...nodesById.values()].filter(n=>catalog.recipes[n.rIdx]?.out[itemId]);
     const tc = catalog.tiers[it.tier]?.color;
 
     const renderRecList = (arr, isProd) => arr.map(r => {
       const ms = r.machines.map(mid => catalog.machineById[mid].name).join(' / ');
-      const firstM = r.machines[0];
+      const firstM = r.machines.find(id => {
+        const m=catalog.machineById[id];
+        const tier=supports(r,m.minTier)?m.minTier:r.tier;
+        return canAffordMap(modelCost(m,tier));
+      }) || r.machines[0];
       return `<div class="card">
         <div class="card-row">
           <span style="font-weight:700;font-size:12.5px;">${esc(r.name)}</span>
           ${isProd ? `<button data-quick-brush="${firstM}|${r.id}" class="btn sm primary">部署产线</button>` : ''}
         </div>
-        <div class="sub">机器: ${esc(ms)}</div>
+        <div class="sub">${r.circuit!=null?'电路 '+r.circuit+' · ':''}${esc(ms)}</div>
         <div class="io-pills" style="margin-top:2px;">
           ${Object.entries(r.in).map(([id,q]) => `<span class="io-pill">${esc(catalog.itemById[id].name)}×${fmt(q)}</span>`).join('') || '<span class="io-pill">无原料</span>'}
           <span class="sub">→</span>
@@ -757,12 +975,22 @@
           <button id="itemVoidBtn" class="btn ${vf ? 'warn' : ''}">${vf ? '溢流阀: 开' : '溢流阀: 关'}</button>
         </div>
       </div>
+      <div class="micro-code mono">ME 下单 · 已设好配方的机器</div>
+      ${orderMachines.map(n=>`<button class="btn" data-order-machine="${n.id}">#${n.id} ${esc(catalog.machines[n.mIdx].name)} · ${n.en?esc(orderLabel(n)):'已暂停'}</button>`).join('') || '<div class="sub">请先部署下方产线或设置已有机器的配方。</div>'}
       <div class="micro-code mono" style="padding-top:2px;">PRODUCERS // ${producers.length}</div>
       ${renderRecList(producers, true)}
       <div class="micro-code mono" style="padding-top:4px;">CONSUMERS // ${consumers.length}</div>
       ${renderRecList(consumers, false)}
+      <div class="micro-code mono">建造用途 · 基础型号</div>
+      ${catalog.machines.filter(m=>m.cost[itemId]).map(m=>`<div class="card">${esc(m.name)} × ${fmt(m.cost[itemId])}</div>`).join('') || '<div class="sub">无基础型号消耗</div>'}
+      ${itemId==='steel'?'<div class="sub">ME 扩容消耗钢锭，详见特殊升级。</div>':''}
     `;
 
+    body.querySelectorAll('[data-order-machine]').forEach(b=>b.onclick=()=>{
+      openNodeSheet(Number(b.dataset.orderMachine));
+      document.getElementById('orderBtn').click();
+      document.getElementById('orderItem').value=itemId;
+    });
     document.getElementById('itemVoidBtn').onclick = () => {
       const res = bridgeCall('toggleVoid', itemId);
       toast(res.msg, 'warn');
@@ -771,13 +999,21 @@
     };
     body.querySelectorAll('[data-quick-brush]').forEach(b => b.onclick = () => {
       const [mId, rId] = b.dataset.quickBrush.split('|');
+      const m = catalog.machineById[mId], r = catalog.recipeById[rId];
+      brushTier = supports(r,m.minTier) ? m.minTier : r.tier;
+      const cost=modelCost(m,brushTier);
+      if (!canAffordMap(cost)) {
+        const missing=Object.entries(cost).filter(([id,qty])=>stockOf(catalog.itemById[id].idx)<qty);
+        return toast('缺少 '+missing.map(([id])=>catalog.itemById[id].name).join('、'),'warn');
+      }
+      preview = null;
       brushMachineId = mId;
       brushRecipeId = rId;
       movingNodeId = null;
       closeSheet();
       switchTab('grid');
       syncBrushBanner();
-      toast(`已选 ${catalog.machineById[mId].name}，点击空地部署`, 'accent');
+      toast(`已选 ${catalog.machineById[mId].name}，选址后点确认`, 'accent');
     });
   }
 
@@ -792,6 +1028,7 @@
 
     const all = [...nodesById.values()].filter(n => {
       if (lineFilter === 'all') return true;
+      if (lineFilter === 'orders') return n.order >= 0;
       if (lineFilter === 'alert') return n.en && n.status >= 2 && n.status <= 6;
       const r = n.rIdx >= 0 ? catalog.recipes[n.rIdx] : null;
       return r && r.line === lineFilter;
@@ -820,11 +1057,12 @@
                 <span class="tier-chip" style="color:${tObj.color};">${tObj.code}</span>
               </div>
               <div class="sub">${r ? esc(r.name) : '未选配方'} · ${ZONE_NAMES[n.zone]}</div>
+              ${n.order>=0?`<div class="sub">${esc(orderLabel(n))}</div>`:''}
             </div>
           </div>
           <div style="text-align:right;flex-shrink:0;" class="tnum">
             <div style="font-size:11px;font-weight:800;color:${stCol};">${STATUS_TEXT[n.status].slice(0,4)}</div>
-            <div class="sub mono" style="font-size:10.5px;">${bItem ? '缺:' + esc(bItem.name) : fmt(n.cps) + '/s'}</div>
+            <div class="sub mono" style="font-size:10.5px;">${bItem && [2,3].includes(n.status) ? (n.status===2?'缺 ':'满 ') + esc(bItem.name) : fmt(n.cps) + '/s'}</div>
           </div>
         </div>
       </div>`;
@@ -853,16 +1091,16 @@
     const q = meQuery.trim().toLowerCase();
     const list = catalog.items.filter(it => {
       const row = itemStateByIdx.get(it.idx);
-      if (meFilter === 'active' && !row) return false;
+      if (meFilter === 'active' && !row && !q) return false;
       if (meFilter === 'short' && (!row || row[2] >= -1e-4)) return false;
       if (!['all','active','short'].includes(meFilter) && it.cat !== meFilter) return false;
       if (q && !(it.name.toLowerCase().includes(q) || it.formula.toLowerCase().includes(q) || it.id.toLowerCase().includes(q))) return false;
       return true;
-    }).slice(0, 260);
+    });
 
     const box = document.getElementById('meList');
     if (list.length === 0) {
-      box.innerHTML = `<div class="card"><div class="sub" style="text-align:center;padding:16px;">无匹配物品（切换「全部」可浏览 253 种物品与零件）</div></div>`;
+      box.innerHTML = `<div class="card"><div class="sub" style="text-align:center;padding:16px;">无匹配物品（切换「全部」可浏览 全部物品与零件）</div></div>`;
       return;
     }
 
@@ -996,9 +1234,43 @@
 
     box.querySelectorAll('[data-spec]').forEach(b => b.onclick = () => {
       const [k, p] = b.dataset.spec.split('|');
-      const res = bridgeCall('upgradeSpecial', k, parseInt(p, 10));
-      toast(res.msg, res.ok ? 'ok' : 'err');
-      if (res.ok) { haptic(14); pollSnapshot(); }
+      const index = Number(p);
+      const costs = {
+        coil: nextCoil?.cost,
+        water: {['water_g' + (index+1)]:400},
+        bee: {honey:16*2**snap.bee, ...(snap.bee ? {frenzy_frame:snap.bee*2} : {})},
+        crop: {seed_oil:200+80*snap.crop},
+        godforge: {graviton_shard:16*2**snap.gf},
+        eoh_comp:{spacetime:300*snap.eoh[0]}, eoh_dil:{spacetime:300*snap.eoh[1]},
+        eoh_stab:{spacetime:300*snap.eoh[2]}, astral:{universium:300*(snap.eoh[3]+1)},
+        storage:{steel:30*snap.storMult},
+      };
+      const cost = costs[k];
+      openSheet(k==='storage' ? 'ME 驱动器扩容 ×4' : b.textContent.trim() + ' · 升级需求','upgrade');
+      const body = document.getElementById('sheetBody');
+      body.innerHTML = `<div class="card">${Object.entries(cost).map(([id,qty])=>{
+        const it=catalog.itemById[id];
+        return `<button class="card-row" data-source="${id}"><strong>${esc(it.name)}</strong>
+          <span data-have="${id}" class="tnum"></span></button>`;
+      }).join('')}<div class="sub">点击材料查看来源。确认后扣除所需物品。</div>
+      <button id="doUpgrade" class="btn primary">确认升级</button></div>`;
+      const update = () => {
+        for (const [id,qty] of Object.entries(cost)) {
+          const it = catalog.itemById[id], have = stockOf(it.idx);
+          const el=body.querySelector(`[data-have="${id}"]`);
+          el.textContent = `现有 ${fmt(have)} / 需要 ${fmt(qty)}${it.fluid?' L':''} · ${have<qty?'缺 '+fmt(qty-have):'足够'}`;
+          el.style.color = have < qty ? 'var(--err)' : 'var(--ok)';
+        }
+        body.querySelector('#doUpgrade').disabled = !canAffordMap(cost);
+      };
+      update();
+      refreshUpgrade = update;
+      body.querySelectorAll('[data-source]').forEach(el=>el.onclick=()=>openItemSheet(el.dataset.source));
+      body.querySelector('#doUpgrade').onclick = () => {
+        const res = bridgeCall('upgradeSpecial', k, index);
+        toast(res.msg, res.ok ? 'ok' : 'err');
+        if (res.ok) { closeSheet(); haptic(14); pollSnapshot(); }
+      };
     });
   }
 
@@ -1251,9 +1523,9 @@
     box.querySelectorAll('[data-jump-build]').forEach(b => b.onclick = () => {
       const m = catalog.machineById[b.dataset.jumpBuild];
       switchTab('grid');
-      buildFilter = 'all';
+      resetBuild();
       buildQuery = m ? m.name.slice(0, 6) : '';
-      openBuildSheet(null, null);
+      openBuildSheet();
     });
 
     box.querySelectorAll('[data-jump-spec]').forEach(b => b.onclick = () => switchTab('special'));
@@ -1345,7 +1617,7 @@
           <div class="manual-kv">
             <span class="manual-k">单指拖动</span><span>平移画布；双指捏合或右下角 +/- 缩放，准星按钮居中。</span>
             <span class="manual-k">建造机器</span><span>仅点击左下角「+ 建造机器」后进入部署模式；点「退出」后点击空地不会再误触新建。</span>
-            <span class="manual-k">点击机器</span><span>切换配方、升压、装并行核心、克隆、搬迁或拆除（需二次确认）。</span>
+            <span class="manual-k">点击机器</span><span>切换配方、绑定订单、装并行核心、克隆、搬迁或拆除（需二次确认）。</span>
             <span class="manual-k">搬迁机器</span><span>仅可通过点击机器弹出的菜单内「搬迁」按钮进入，放置后自动退出。</span>
             <span class="manual-k">拆除返还</span><span>确认拆除后 <strong>100% 返还建材</strong>，便于调整布局。</span>
           </div>
@@ -1375,7 +1647,7 @@
         <div class="manual-card">
           <h4><span class="micro-code mono">02</span>超频与并行机制</h4>
           <ul>
-            <li>机器详情页点击「升压」提升电压等级，每高出配方 1 级耗电 x4。</li>
+            <li>在建造目录选择固定电压型号。蒸汽设备不会转为电力设备。高于 LV 或配方档位后，每超频一档耗电 ×4。</li>
             <li><strong>2/4 标准超频</strong>: 耗电 x4，速度 x2。</li>
             <li><strong>4/4 无损超频</strong>（LCR / 巨型高炉 / 终局巨构）: 耗电 x4，速度 x4。</li>
             <li><strong>并行核心 / 堆叠</strong>: 每颗 GTNL 并行控制核心增加 200% 基础并行；同格堆叠可提升单位占地吞吐。</li>
@@ -1400,6 +1672,9 @@
         <div class="manual-card">
           <h4><span class="micro-code mono">02</span>副产满仓排查</h4>
           <ul>
+            <li>物流线显示同区最近的运行中供料机。跨区共享 ME 库存，线条只提示可能的上下游。</li>
+            <li>点击机器的「电路与输入槽」设置原料和电路号。例如蒸馏机输入原油 100 L，电路 3 产含硫石脑油，电路 2 产含硫轻燃油。</li>
+            <li>机器与 ME 物品详情都可下单。一次性订单按本机新增产量结算，常备订单自动补货。可到「产线 → 订单」查看进度。</li>
             <li>化工、电解与铂系配方常伴随多副产物。任一产物触及 ME 上限，机器即停止运行。</li>
             <li><strong>方式一</strong>: 点开堵机详情或进入「ME 仓储」打开对应物品，启用<strong>溢流阀</strong>自动销毁溢出部分。</li>
             <li><strong>方式二</strong>: 在「巨构特化」中执行「ME 驱动器容量 x4」。</li>
@@ -1412,8 +1687,8 @@
         <div class="manual-card">
           <h4><span class="micro-code mono">01</span>GTNL 拓展与结构替换</h4>
           <ul>
-            <li><strong>蒸汽阶段多方块</strong>: 可建造大型蒸汽破碎机、大型蒸汽熔炉、大型蒸汽电路组装机与大型蒸汽压缩机，以 32 并行加速前期生产。</li>
-            <li><strong>原地结构替换</strong>: 点开可升级的旧机器（如蒸汽炉、EBF、真空冷冻机、蒸馏塔、LCR、装配线、虚空矿机、LNR、神秘祭坛、精灵门、杂交农田等），详情页顶部会出现黄条提示 <strong>UPGRADE // GTNL / TST</strong>，点击即可保留位置与配方完成升级。</li>
+            <li><strong>蒸汽阶段多方块</strong>: 可建造大型蒸汽破碎机、大型蒸汽熔炉、大型蒸汽电路组装机与大型蒸汽压缩机，以 16 或 32 并行加速前期生产。</li>
+            <li><strong>原地结构替换</strong>: 点开可升级的旧机器（如蒸汽炉、EBF、真空冷冻机、蒸馏塔、LCR、装配线、虚空矿机、LNR、神秘祭坛、精灵门、杂交农田等），详情页顶部会出现黄条提示 <strong>UPGRADE // GTNL / TST</strong>，点击即可替换整组机器，不兼容的配方需要重新选择。</li>
             <li><strong>专属巨构</strong>: 坠星采矿场、化工复合体、真·湮灭发电机、鸿蒙之眼注入器、克尔·纽曼均质仪、“伊甸”生态奇点、工业奥术装配室、精灵传送法阵。</li>
           </ul>
         </div>
@@ -1433,7 +1708,7 @@
             <li><strong>电高炉线圈</strong>: 铜镍(1800K) → 铁铬铝(2700K) → 钨钢(4500K) → 硅岩合金(7200K) → 超维度永恒(13500K)，解锁高温配方并加速 EBF。</li>
             <li><strong>超纯水线 (G1-G8)</strong>: 每级累计产出 400L 后可调谐参数，对应等级产出 x3。</li>
             <li><strong>养蜂与杂交</strong>: 养蜂基因最高 Lv.5；杂交基因从 1/1/1 选育至 31/31/31，可补充铂系与稀土产线。</li>
-            <li><strong>神之锻炉</strong>: 消耗引力子碎片升级至 Lv.5 (END)，解锁 QGP 与磁物质。</li>
+            <li><strong>神之锻炉</strong>: 消耗引力子碎片升级至 Lv.5 (END)，加速锻炉生产。</li>
             <li><strong>鸿蒙之眼</strong>: 三重力场升至 9/9/9 并扩建星辰阵列，量产白矮/黑矮星物质与宇宙素。</li>
           </ul>
         </div>
@@ -1469,14 +1744,14 @@
     },
     {
       title: '检视已部署机器',
-      body: '主工业区已预置基础蒸汽产线（水泵、锅炉、矿机、蒸汽炉、焦炉、杂交农田）。<strong>点击网格上的「焦炉」或任意机器</strong>，可切换配方、升压、搬迁，或在条件满足时执行结构替换。',
+      body: '主工业区已预置基础蒸汽产线（水泵、锅炉、原料供应站、蒸汽炉、焦炉、杂交农田）。<strong>点击网格上的「焦炉」或任意机器</strong>，可切换配方、绑定订单、搬迁，或在条件满足时执行结构替换。',
       target: '#factoryCanvas',
       pos: 'bottom',
       waitAct: 'inspect_node',
       cta: '下一步',
     },
     {
-      title: '建造与连续部署',
+      title: '选址与确认',
       body: '点击左下角黄色<strong>「建造机器」</strong>按钮打开目录，可按 GTNH / GTNL / TST / 魔法 / 养蜂筛选并部署新设备；点击「退出」后点空地不会误触新建。',
       target: '#openBuildBtn',
       pos: 'top',
@@ -1485,7 +1760,7 @@
     },
     {
       title: '产线诊断与 ME 仓储',
-      body: '切换底部<strong>「产线」</strong>可筛选缺料或降频瓶颈；<strong>「ME仓储」</strong>收录 253 种物品、零件与流体。若副产满仓导致停机，点开对应物品开启<strong>溢流阀</strong>即可恢复运转。',
+      body: '切换底部<strong>「产线」</strong>可筛选缺料或降频瓶颈；<strong>「ME仓储」</strong>收录 全部物品、零件与流体。若副产满仓导致停机，点开对应物品开启<strong>溢流阀</strong>即可恢复运转。',
       target: '.nav-btn[data-tab="me"]',
       pos: 'top',
       waitAct: 'visit_me',
@@ -1602,7 +1877,7 @@
       <div class="card stargate-panel" style="text-align:center;padding:18px 14px;">
         <div class="micro-code mono" style="color:var(--accent-ink);">STATUS // COMPLETED</div>
         <div class="mono" style="font-size:18px;font-weight:800;letter-spacing:0.06em;margin-top:4px;">STARGATE ACTIVATED</div>
-        <div class="sub" style="margin-top:6px;">已完成 15 阶电压、石化/铂系/独居石/超纯水/硅岩/聚变/魔法/养蜂/杂交、神之锻炉与鸿蒙之眼全部主线并总装星门。</div>
+        <div class="sub" style="margin-top:6px;">工坊已完成星门总装。可继续优化各条产线，并在任务书检查尚未完成的章节。</div>
         <div class="card-title mono tnum" style="margin-top:10px;">TOTAL TIME: ${fmtDur(snap.playSec)}</div>
       </div>
       <button id="contPlayBtn" class="btn primary">继续运行工坊</button>
@@ -1612,13 +1887,14 @@
 
   /* ---------- Navigation & Events ---------- */
   function switchTab(tab, fromTut) {
+    if (tab !== 'grid') clearBrush();
     currentTab = tab;
     ['grid','lines','me','special','quests'].forEach(t => {
       document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tab);
     });
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
     if (tab === 'grid') GTGrid.resize();
-    if (tab === 'lines') { renderLines(); if (!fromTut) notifyTutorialAction('visit_me'); }
+    if (tab === 'lines') renderLines();
     if (tab === 'me') { renderME(); if (!fromTut) notifyTutorialAction('visit_me'); }
     if (tab === 'special') renderSpecial();
     if (tab === 'quests') { renderQuests(); if (!fromTut) notifyTutorialAction('visit_quests'); }
@@ -1630,7 +1906,7 @@
 
   window.__handleBack = () => {
     if (sheetKind) { closeSheet(); renderTutorial(); return true; }
-    if (brushMachineId || movingNodeId) { brushMachineId = null; movingNodeId = null; syncBrushBanner(); return true; }
+    if (brushMachineId || movingNodeId) { clearBrush(); return true; }
     if (currentTab !== 'grid') { switchTab('grid'); return true; }
     return false;
   };
@@ -1649,6 +1925,11 @@
     catalog.machines.forEach((m, i) => { m.idx = i; catalog.machineById[m.id] = m; });
     catalog.recipeById = {};
     catalog.recipes.forEach((r, i) => { r.idx = i; catalog.recipeById[r.id] = r; });
+    for (const m of catalog.machines) {
+      const terms = catalog.recipes.filter(r=>r.machines.includes(m.id))
+        .flatMap(r=>[r.name,...Object.keys(r.out).map(id=>catalog.itemById[id].name)]);
+      m.search = [m.id,m.name,m.desc,m.mod,...terms].join(' ').toLowerCase();
+    }
     catalog.questById = {};
     catalog.quests.forEach((q, i) => { q.idx = i; catalog.questById[q.id] = q; });
 
@@ -1656,20 +1937,14 @@
 
     GTGrid.init(document.getElementById('factoryCanvas'), {
       getState: () => ({
-        catalog, snap, zone: currentZone, selectedNodeId, movingNodeId, brushMachineId, isLight: themeLight,
+        catalog, snap, zone: currentZone, selectedNodeId, movingNodeId, brushMachineId, preview, isLight: themeLight,
         zoneNodes: [...nodesById.values()].filter(n => n.zone === currentZone),
       }),
       onCellTap: (tx, ty) => {
-        if (brushMachineId) {
-          const r = bridgeCall('place', currentZone, tx, ty, brushMachineId, brushRecipeId || '', snap ? snap.tier : 0);
-          toast(r.msg, r.ok ? 'ok' : 'err');
-          if (r.ok) { haptic(10); notifyTutorialAction('place_machine'); pollSnapshot(); }
-          return;
-        }
-        if (movingNodeId) {
-          const r = bridgeCall('move', movingNodeId, tx, ty);
-          toast(r.msg, r.ok ? 'ok' : 'err');
-          if (r.ok) { movingNodeId = null; syncBrushBanner(); haptic(10); pollSnapshot(); }
+        if (brushMachineId || movingNodeId) {
+          preview = {tx, ty};
+          syncBrushBanner();
+          document.getElementById('brushSub').textContent = `目标 (${tx}, ${ty}) · 点击改选`;
           return;
         }
         // Browse mode: tapping empty grid clears selection only (never opens build/move!)
@@ -1684,6 +1959,7 @@
 
     document.querySelectorAll('.nav-btn').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
     document.querySelectorAll('.zone-chip').forEach(b => b.onclick = () => {
+      clearBrush();
       currentZone = parseInt(b.dataset.zone, 10);
       syncZoneTabs();
       GTGrid.centerView(snap ? snap.zSz[currentZone] : 12);
@@ -1697,10 +1973,24 @@
     document.getElementById('flowToggleBtn').onclick = () => {
       const next = !GTGrid.getShowFlows();
       GTGrid.setShowFlows(next);
-      document.getElementById('flowToggleBtn').textContent = next ? '物流线: 开' : '物流线: 关';
+      document.getElementById('flowToggleBtn').textContent = next ? '物流示意: 开' : '物流示意: 关';
     };
-    document.getElementById('openBuildBtn').onclick = () => openBuildSheet(null, null);
-    document.getElementById('cancelBrushBtn').onclick = () => { brushMachineId = null; brushRecipeId = null; movingNodeId = null; selectedNodeId = null; syncBrushBanner(); };
+    document.getElementById('openBuildBtn').onclick = () => openBuildSheet();
+    document.getElementById('cancelBrushBtn').onclick = clearBrush;
+    document.getElementById('confirmTile').onclick = () => {
+      if (!preview || sheetKind || currentTab !== 'grid') return;
+      const {tx,ty} = preview;
+      const placing = !!brushMachineId;
+      const res = placing ? bridgeCall('place',currentZone,tx,ty,brushMachineId,brushRecipeId || '',brushTier)
+        : bridgeCall('move',movingNodeId,tx,ty);
+      toast(res.msg, res.ok ? 'ok' : 'err');
+      if (res.ok) {
+        clearBrush();
+        haptic(10);
+        if (placing) notifyTutorialAction('place_machine');
+        pollSnapshot();
+      }
+    };
     document.getElementById('zoomInBtn').onclick = () => GTGrid.zoomBy(1.18);
     document.getElementById('zoomOutBtn').onclick = () => GTGrid.zoomBy(0.84);
     document.getElementById('centerBtn').onclick = () => GTGrid.centerView(snap ? snap.zSz[currentZone] : 12);
@@ -1708,7 +1998,15 @@
     document.getElementById('pauseBtn').onclick = () => { bridgeCall('togglePause'); pollSnapshot(); };
     document.getElementById('themeBtn').onclick = () => { themeLight = !themeLight; applyTheme(); renderHUD(); };
     document.getElementById('sheetCloseBtn').onclick = () => { closeSheet(); renderTutorial(); };
-    document.getElementById('sheetScrim').onclick = (e) => { if (e.target.id === 'sheetScrim') { closeSheet(); renderTutorial(); } };
+    const scrim = document.getElementById('sheetScrim');
+    let backdropPointer = null;
+    scrim.onpointerdown = e => { backdropPointer = e.target === scrim ? e.pointerId : null; };
+    scrim.onpointercancel = () => { backdropPointer = null; };
+    scrim.onpointerup = e => {
+      if (e.target === scrim && e.pointerId === backdropPointer) { closeSheet(); renderTutorial(); }
+      backdropPointer = null;
+    };
+
     document.getElementById('meSearch').oninput = (e) => { meQuery = e.target.value; renderME(); };
 
     window.addEventListener('resize', () => GTGrid.resize());
@@ -1721,9 +2019,13 @@
       startTutorial(false);
     }
 
-    setInterval(pollSnapshot, 220);
+    setInterval(() => { if (!document.hidden) pollSnapshot(); }, 350);
+    let lastDraw = 0;
     const raf = (now) => {
-      if (currentTab === 'grid') GTGrid.draw(now);
+      if (currentTab === 'grid' && !sheetKind && (touchActive || now-lastDraw >= 32)) {
+        lastDraw = now;
+        GTGrid.draw(now);
+      }
       requestAnimationFrame(raf);
     };
     requestAnimationFrame(raf);

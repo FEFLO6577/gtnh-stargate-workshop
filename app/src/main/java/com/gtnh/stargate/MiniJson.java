@@ -21,7 +21,10 @@ public final class MiniJson {
         }
         MiniJson miniJson = new MiniJson(str);
         miniJson.skipWs();
-        return miniJson.readValue();
+        Object result = miniJson.readValue();
+        miniJson.skipWs();
+        if (miniJson.pos != str.length()) throw new IllegalArgumentException("Trailing JSON content");
+        return result;
     }
 
     private void skipWs() {
@@ -43,7 +46,7 @@ public final class MiniJson {
     private Object readValue() {
         skipWs();
         if (this.pos >= this.s.length()) {
-            return null;
+            throw new IllegalArgumentException("Missing JSON value");
         }
         char cCharAt = this.s.charAt(this.pos);
         if (cCharAt == '{') {
@@ -55,69 +58,52 @@ public final class MiniJson {
         if (cCharAt == '\"') {
             return readString();
         }
-        if (cCharAt == 't') {
+        if (s.startsWith("true", pos)) {
             this.pos += 4;
             return Boolean.TRUE;
         }
-        if (cCharAt == 'f') {
+        if (s.startsWith("false", pos)) {
             this.pos += 5;
             return Boolean.FALSE;
         }
-        if (cCharAt == 'n') {
+        if (s.startsWith("null", pos)) {
             this.pos += 4;
             return null;
         }
         return readNumber();
     }
 
-    private Map<String, Object> readObject() {
-        LinkedHashMap linkedHashMap = new LinkedHashMap();
-        this.pos++;
+    private boolean take(char expected) {
         skipWs();
-        if (this.pos < this.s.length() && this.s.charAt(this.pos) == '}') {
-            this.pos++;
-            return linkedHashMap;
-        }
-        while (this.pos < this.s.length()) {
+        if (pos >= s.length() || s.charAt(pos) != expected) return false;
+        pos++;
+        return true;
+    }
+
+    private Map<String, Object> readObject() {
+        Map<String,Object> map = new LinkedHashMap<>();
+        pos++;
+        if (take('}')) return map;
+        do {
             skipWs();
-            String string = readString();
-            skipWs();
-            if (this.pos < this.s.length() && this.s.charAt(this.pos) == ':') {
-                this.pos++;
-            }
-            linkedHashMap.put(string, readValue());
-            skipWs();
-            if (this.pos >= this.s.length() || this.s.charAt(this.pos) != ',') {
-                if (this.pos < this.s.length() && this.s.charAt(this.pos) == '}') {
-                    this.pos++;
-                }
-                return linkedHashMap;
-            }
-            this.pos++;
-        }
-        return linkedHashMap;
+            if (pos == s.length() || s.charAt(pos) != '"') throw new IllegalArgumentException("Missing key");
+            String key = readString();
+            if (!take(':')) throw new IllegalArgumentException("Missing colon");
+            map.put(key, readValue());
+        } while (take(','));
+        if (!take('}')) throw new IllegalArgumentException("Unclosed object");
+        return map;
     }
 
     private List<Object> readArray() {
-        ArrayList arrayList = new ArrayList();
-        this.pos++;
-        skipWs();
-        if (this.pos < this.s.length() && this.s.charAt(this.pos) == ']') {
-            this.pos++;
-            return arrayList;
-        }
-        while (this.pos < this.s.length()) {
-            arrayList.add(readValue());
-            skipWs();
-            if (this.pos >= this.s.length() || this.s.charAt(this.pos) != ',') {
-                if (this.pos < this.s.length() && this.s.charAt(this.pos) == ']') {
-                    this.pos++;
-                }
-                return arrayList;
-            }
-            this.pos++;
-        }
-        return arrayList;
+        List<Object> list = new ArrayList<>();
+        pos++;
+        if (take(']')) return list;
+        do {
+            list.add(readValue());
+        } while (take(','));
+        if (!take(']')) throw new IllegalArgumentException("Unclosed array");
+        return list;
     }
 
     private String readString() {
@@ -128,7 +114,7 @@ public final class MiniJson {
         while (true) {
             int i2 = this.pos;
             if (i2 >= length) {
-                break;
+                throw new IllegalArgumentException("Unclosed string");
             }
             String str = this.s;
             this.pos = i2 + 1;
@@ -181,7 +167,7 @@ public final class MiniJson {
         }
         String strSubstring = this.s.substring(i, this.pos);
         if (strSubstring.indexOf(46) >= 0 || strSubstring.indexOf(101) >= 0 || strSubstring.indexOf(69) >= 0) {
-            return Double.valueOf(Double.parseDouble(strSubstring));
+            return finiteNumber(strSubstring);
         }
         try {
             long j = Long.parseLong(strSubstring);
@@ -190,8 +176,14 @@ public final class MiniJson {
             }
             return Long.valueOf(j);
         } catch (NumberFormatException unused) {
-            return Double.valueOf(Double.parseDouble(strSubstring));
+            return finiteNumber(strSubstring);
         }
+    }
+
+    private static double finiteNumber(String value) {
+        double number = Double.parseDouble(value);
+        if (!Double.isFinite(number)) throw new NumberFormatException("Non-finite number");
+        return number;
     }
 
     public static String escape(String str) {

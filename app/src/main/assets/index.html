@@ -79,16 +79,17 @@
 
           <div class="grid-float-top">
             <span id="zoneInfoBadge" class="grid-badge mono tnum">12x12 / 6 UNIT</span>
-            <button id="flowToggleBtn" class="grid-badge toggle-btn">物流线: 开</button>
+            <button id="flowToggleBtn" class="grid-badge toggle-btn">物流示意: 开</button>
           </div>
 
           <div class="grid-float-bottom">
             <div id="brushBanner" class="hidden brush-banner">
               <div style="min-width:0;">
                 <div class="micro-code mono" id="brushModeTag">DEPLOY // MODE</div>
-                <div id="brushTitle" class="brush-title">连续建造模式</div>
+                <div id="brushTitle" class="brush-title">确认选址</div>
                 <div id="brushSub" class="sub">点击空地放置</div>
               </div>
+              <button id="confirmTile" class="btn primary hidden">确认</button>
               <button id="cancelBrushBtn" class="btn danger">退出</button>
             </div>
             <div id="gridQuickBuild" class="fab-group">
@@ -123,7 +124,7 @@
       <!-- TAB 3: ME 仓储物流网络 -->
       <section id="view-me" class="view hidden">
         <div class="scroll-view">
-          <input id="meSearch" class="search-input" placeholder="检索 253 种物品 / 零件 / 流体（如 铁板、齿轮、Pt、PE）" />
+          <input id="meSearch" class="search-input" placeholder="检索 全部物品 / 零件 / 流体（如 铁板、齿轮、Pt、PE）" />
           <div id="meFilters" class="filter-strip"></div>
           <div id="meList" class="stack-list tight"></div>
         </div>

@@ -123,6 +123,8 @@ window.GTGrid = (() => {
 
   function bindEvents() {
     canvas.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
       canvas.setPointerCapture(e.pointerId);
       const rect = canvas.getBoundingClientRect();
       const px = e.clientX - rect.left, py = e.clientY - rect.top;
@@ -171,14 +173,25 @@ window.GTGrid = (() => {
     const endPtr = (e) => {
       const rect = canvas.getBoundingClientRect();
       const px = e.clientX - rect.left, py = e.clientY - rect.top;
-      const wasTap = activePointers.size === 1 && dragStart && movedDist <= 6;
+      if (!activePointers.has(e.pointerId)) return;
+      const wasTap = e.type === 'pointerup' && activePointers.size === 1 && dragStart &&
+        movedDist <= 6 && Math.hypot(px - dragStart.x, py - dragStart.y) <= 6;
+      const start = dragStart;
+      hoverTile = null;
       activePointers.delete(e.pointerId);
       if (activePointers.size < 2) pinchStartDist = 0;
       if (activePointers.size === 0) dragStart = null;
-      if (wasTap) handleTap(px, py);
+      if (wasTap) handleTap(start.x, start.y);
     };
     canvas.addEventListener('pointerup', endPtr);
     canvas.addEventListener('pointercancel', endPtr);
+    canvas.addEventListener('lostpointercapture', endPtr);
+    canvas.addEventListener('contextmenu', e => e.preventDefault());
+    window.addEventListener('blur', () => {
+      activePointers.clear();
+      dragStart = hoverTile = null;
+      pinchStartDist = 0;
+    });
 
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
@@ -299,8 +312,9 @@ window.GTGrid = (() => {
     const zoneNodes = st.zoneNodes;
 
     // Orthogonal material routing traces
+    const arrows = [];
     if (showFlows && zoneNodes.length > 1) {
-      drawFlowLines(ctx, zoneNodes, st.catalog, timeSec, flowCol, st.isLight);
+      drawFlowLines(ctx, zoneNodes, st.catalog, timeSec, flowCol, st.isLight, arrows);
     }
 
     // Draw all deployed units
@@ -313,7 +327,7 @@ window.GTGrid = (() => {
       const y = camY + n.y * tileSize;
       const wPx = m.w * tileSize;
       const hPx = m.h * tileSize;
-      const active = n.status === 1 || n.status === 4;
+      const active = n.cps > 0;
 
       if (m.kind === 'single') {
         GTSprites.drawSingleMachine(ctx, x, y, tileSize, m, tObj.color, active, timeSec, n.vTier);
@@ -434,17 +448,27 @@ window.GTGrid = (() => {
       }
     }
 
+    // Adjacent machines hide most of the line. Keep the direction visible at the input edge.
+    for (const [x,y,angle,color] of arrows) {
+      ctx.save();
+      ctx.translate(x,y); ctx.rotate(angle);
+      ctx.beginPath(); ctx.moveTo(4,0); ctx.lineTo(-3,-4); ctx.lineTo(-3,4); ctx.closePath();
+      ctx.lineWidth=2; ctx.strokeStyle=st.isLight?'#fff':'#111'; ctx.stroke();
+      ctx.fillStyle=color; ctx.fill(); ctx.restore();
+    }
+
     // Ghost placement preview
-    if ((st.brushMachineId || st.movingNodeId) && hoverTile) {
+    const ghost = hoverTile || st.preview;
+    if ((st.brushMachineId || st.movingNodeId) && ghost) {
       let gm = null;
       if (st.brushMachineId) gm = st.catalog.machineById[st.brushMachineId];
       else {
         const mn = zoneNodes.find(x => x.id === st.movingNodeId);
         if (mn) gm = st.catalog.machines[mn.mIdx];
       }
-      if (gm && hoverTile.tx >= 0 && hoverTile.ty >= 0 && hoverTile.tx + gm.w <= dim && hoverTile.ty + gm.h <= dim) {
-        const gx = camX + hoverTile.tx * tileSize;
-        const gy = camY + hoverTile.ty * tileSize;
+      if (gm && ghost.tx >= 0 && ghost.ty >= 0 && ghost.tx + gm.w <= dim && ghost.ty + gm.h <= dim) {
+        const gx = camX + ghost.tx * tileSize;
+        const gy = camY + ghost.ty * tileSize;
         const gw = gm.w * tileSize, gh = gm.h * tileSize;
         ctx.fillStyle = 'rgba(236, 224, 0, 0.20)';
         ctx.fillRect(gx, gy, gw, gh);
@@ -453,28 +477,42 @@ window.GTGrid = (() => {
     }
   }
 
-  function drawFlowLines(ctx, zoneNodes, catalog, timeSec, flowCol, isLight) {
+  function drawFlowLines(ctx, zoneNodes, catalog, timeSec, flowCol, isLight, arrows) {
     const prodMap = new Map();
     for (let i = 0; i < zoneNodes.length; i++) {
       const n = zoneNodes[i];
-      if (n.rIdx < 0) continue;
+      if (n.rIdx < 0 || !n.en || n.cps <= 0) continue;
       const r = catalog.recipes[n.rIdx];
       for (const outId of Object.keys(r.out)) {
-        if (!prodMap.has(outId)) prodMap.set(outId, n);
+        if (!prodMap.has(outId)) prodMap.set(outId, []);
+        prodMap.get(outId).push(n);
       }
     }
     let drawn = 0;
     for (let i = 0; i < zoneNodes.length && drawn < 48; i++) {
       const dst = zoneNodes[i];
-      if (dst.rIdx < 0) continue;
+      if (dst.rIdx < 0 || !dst.en || (dst.cps <= 0 && dst.status !== 2 && dst.status !== 4)) continue;
       const r = catalog.recipes[dst.rIdx];
       const dm = catalog.machines[dst.mIdx];
       const x2 = camX + (dst.x + dm.w * 0.5) * tileSize;
       const y2 = camY + (dst.y + dm.h * 0.5) * tileSize;
 
-      for (const inId of Object.keys(r.in)) {
-        const src = prodMap.get(inId);
-        if (!src || src.id === dst.id) continue;
+      const inputs = new Set(Object.keys(r.in));
+      if (dst.vTier < 2 && r.steam > 0) inputs.add('steam');
+      const linked = new Set();
+      const ordered = [...inputs].sort((a,b)=>Number(catalog.itemById[b].idx===dst.bItem)-Number(catalog.itemById[a].idx===dst.bItem));
+      for (const inId of ordered) {
+        if (drawn >= 48) break;
+        const sources = prodMap.get(inId);
+        if (!sources) continue;
+        let src = null, distance = Infinity;
+        for (const candidate of sources) {
+          if (candidate.id === dst.id) continue;
+          const d = Math.abs(candidate.x - dst.x) + Math.abs(candidate.y - dst.y);
+          if (d < distance) { distance = d; src = candidate; }
+        }
+        if (!src || linked.has(src.id)) continue;
+        linked.add(src.id);
         const sm = catalog.machines[src.mIdx];
         const x1 = camX + (src.x + sm.w * 0.5) * tileSize;
         const y1 = camY + (src.y + sm.h * 0.5) * tileSize;
@@ -482,6 +520,10 @@ window.GTGrid = (() => {
         const jammed = dst.status === 2 && dst.bItem === item.idx;
         const col = jammed ? (isLight ? 'rgba(184,36,42,0.78)' : 'rgba(239,83,80,0.78)') : flowCol;
 
+        const fromSide = Math.abs(y2-y1) < dm.h*tileSize/2;
+        const dx = fromSide ? Math.sign(x2-x1) : 0;
+        const dy = fromSide ? 0 : Math.sign(y2-y1);
+        arrows.push([x2-dx*dm.w*tileSize/2,fromSide?y1:y2-dy*dm.h*tileSize/2,Math.atan2(dy,dx),col]);
         ctx.save();
         ctx.beginPath();
         ctx.moveTo(x1, y1);
@@ -493,7 +535,7 @@ window.GTGrid = (() => {
         ctx.stroke();
 
         // Crisp square moving signal packet
-        if (!jammed) {
+        if (!jammed && dst.cps > 0) {
           const seg1 = Math.abs(x2 - x1);
           const seg2 = Math.abs(y2 - y1);
           const total = seg1 + seg2;

@@ -677,3 +677,13 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 }
 .manual-k { font-weight: 800; color: var(--fg); white-space: nowrap; font-size: 11px; }
 .legend-sq { display: inline-block; width: 7px; height: 7px; margin-right: 4px; vertical-align: 1px; }
+
+#buildList { display: flex; flex-direction: column; gap: 8px; }
+.build-options select, .build-options input { min-width: 0; }
+#sheetBody > *, #buildList > * { flex-shrink: 0; }
+#liveAlert:empty { display: none; }
+#confirmTile, #cancelBrushBtn { min-height: 44px; padding: 0 10px; }
+.brush-banner > div { min-width: 0; }
+.brush-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+select.search-input { min-height: 40px; }
+[data-source] { min-height: 42px; color: var(--fg); }
