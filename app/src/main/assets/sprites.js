@@ -386,7 +386,7 @@ window.GTSprites = (() => {
     ctx.fillStyle = rightC; ctx.fill(); ctx.stroke();
   }
 
-  const COIL_COLORS = ['#b45309', '#e8dc00', '#94a3b8', '#32c37a', '#d97706'];
+  const COIL_COLORS = ['#b45309', '#eab308', '#94a3b8', '#d97706', '#84cc16', '#dc2626', '#22c55e', '#10b981', '#a78bfa', '#fde047', '#fb923c', '#f472b6', '#ea580c', '#6366f1'];
 
   function drawMultiMachine(ctx, x, y, wPx, hPx, machine, tierColor, active, timeSec, extra) {
     const cx = x + wPx * 0.5;

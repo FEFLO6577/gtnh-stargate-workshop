@@ -200,7 +200,7 @@ public final class FactoryTest {
         };
         String[] chainTargets={"platinum","sm_magnet","naq_fuel_3","stargate"};
         for(int seg=0;seg<chain.length;seg++){
-            clear();s.currentTier=15;s.coilTier=4;Arrays.fill(s.stock,1e7);
+            clear();s.currentTier=15;s.coilTier=s.coils.length-1;Arrays.fill(s.stock,1e7);
             s.stock[id(chainTargets[seg])]=0;
             node("gtnl_artificial_star","r_gen_star");
             for(String rid:chain[seg]){
@@ -224,7 +224,7 @@ public final class FactoryTest {
         int checked=0;
         for(var m:s.machines) for(int idx:m.allowedRecipes){
             var r=s.recipes[idx];
-            clear();s.currentTier=15;s.coilTier=4;
+            clear();s.currentTier=15;s.coilTier=s.coils.length-1;
             Arrays.fill(s.stock,1000000);
             int tier=m.minTier<2 && r.steam>0 ? m.minTier : Math.max(m.minTier,r.tier);
             ok(s.placeMachine(0,0,0,m.id,r.id,tier));
