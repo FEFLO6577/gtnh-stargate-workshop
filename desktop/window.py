@@ -58,7 +58,7 @@ class Window(QWidget):
         row.addWidget(logo)
         row.addWidget(QLabel('格雷星门工坊',objectName='brand'))
         row.addSpacing(6)
-        row.addWidget(QLabel('STARGATE   /   1.15.0',objectName='edition'))
+        row.addWidget(QLabel('STARGATE   /   1.16.0',objectName='edition'))
         row.addStretch()
         self.state=QLabel('●  BOOT',objectName='signal')
         row.addWidget(self.state)
