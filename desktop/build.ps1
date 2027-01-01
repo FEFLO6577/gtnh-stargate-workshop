@@ -24,7 +24,7 @@ $writer.Write([int]$png.Length)
 $writer.Write([int]22)
 $writer.Write($png)
 $writer.Dispose()
-jpackage --type app-image --name $name --app-version 1.13.0 --icon "$dest/game.ico" --dest $dest --input "$dest/input" --main-jar game.jar --main-class com.gtnh.stargate.Desktop --add-modules java.desktop,jdk.httpserver,jdk.charsets --java-options "-Xmx512m" --java-options "-Dstargate.web=$Web"
+jpackage --type app-image --name $name --app-version 1.14.0 --icon "$dest/game.ico" --dest $dest --input "$dest/input" --main-jar game.jar --main-class com.gtnh.stargate.Desktop --add-modules java.desktop,jdk.httpserver,jdk.charsets --java-options "-Xmx512m" --java-options "-Dstargate.web=$Web"
 if($LASTEXITCODE){throw 'jpackage failed'}
 if($Web){
  New-Item -ItemType Directory "$dest/$name/saves" |Out-Null
