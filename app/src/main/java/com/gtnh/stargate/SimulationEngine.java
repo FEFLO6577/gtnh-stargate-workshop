@@ -70,6 +70,7 @@ public final class SimulationEngine {
     public double lastOfflineSeconds = 0.0d;
     public int lastOfflineItemsGained = 0;
     public boolean paused = false;
+    private final CraftingCPU processor = new CraftingCPU(this);
     public final Object lock = new Object();
 
     public static final class CoilDef {
@@ -115,6 +116,8 @@ public final class SimulationEngine {
         public int paidVariants;
         public int legacyCount;
         public boolean batchOrder;
+        public boolean cpu;
+        public int parallelLimit;
         public int x;
         public int y;
         public int zone;
@@ -149,7 +152,6 @@ public final class SimulationEngine {
     public static final class RecipeDef {
         public int coilReq;
         public int circuit;
-        public int amps;
         public double dur;
         public double eu;
         public String id;
@@ -283,7 +285,6 @@ public final class SimulationEngine {
             recipeDef.eu = MiniJson.asDouble(mapAsMap5.get("eu"), 0.0d);
             recipeDef.steam = MiniJson.asDouble(mapAsMap5.get("steam"), 0.0d);
             recipeDef.dur = Math.max(0.2d, MiniJson.asDouble(mapAsMap5.get("dur"), 2.0d));
-            recipeDef.amps = MiniJson.asInt(mapAsMap5.get("amps"), 1);
             recipeDef.circuit = MiniJson.asInt(mapAsMap5.get("circuit"), -1);
             recipeDef.coilReq = MiniJson.asInt(mapAsMap5.get("coilReq"), 0);
             Map<String, Object> mapAsMap6 = MiniJson.asMap(mapAsMap5.get("in"));
@@ -431,6 +432,7 @@ public final class SimulationEngine {
             Arrays.fill(this.consRate, 0.0d);
             Arrays.fill(this.netRate, 0.0d);
             Arrays.fill(this.voidOverflow, false);
+            processor.reset();
             this.nodes.clear();
             this.nextNodeId = 1;
             this.zoneSize = new int[]{12, 12, 12, 12};
@@ -594,7 +596,7 @@ public final class SimulationEngine {
     private double getSpecialMult(MachineDef machineDef, RecipeDef recipeDef) {
         double d;
         int iCharAt;
-        if ("ebf".equals(machineDef.id) || "gtnl_mega_ebf".equals(machineDef.id)) {
+        if (recipeDef.coilReq > 0 || "ebf".equals(machineDef.id) || "gtnl_mega_ebf".equals(machineDef.id)) {
             d = this.coils[Math.min(this.coilTier, this.coils.length - 1)].bonusSpeed * 1.0d;
         } else {
             d = 1.0d;
@@ -620,15 +622,15 @@ public final class SimulationEngine {
     
     
     
-    private boolean compatible(MachineDef m, int recipe) {
+    boolean compatible(MachineDef m, int recipe) {
         for (int candidate : m.allowedRecipes) if (candidate == recipe) return true;
         return false;
     }
 
-    private boolean supports(MachineDef m, int tier, RecipeDef r) {
+    boolean supports(MachineDef m, int tier, RecipeDef r) {
         if (tier < m.minTier || tier > m.maxTier) return false;
         if (tier < 2 && r.steam > 0 && r.eu >= 0) return true;
-        return r.tier <= tier && r.eu <= tierVoltages[tier] * r.amps;
+        return r.tier <= tier;
     }
 
     private int defaultRecipe(MachineDef m, int tier) {
@@ -666,10 +668,60 @@ public final class SimulationEngine {
         }
     }
 
+    public String craft(String action, String item, int value) {
+        synchronized (lock) {
+            switch (action) {
+                case "plan": return processor.request(item,value,false);
+                case "submit": return processor.request(item,value,true);
+                case "cancel": return processor.cancel(value);
+                case "parallel": {
+                    PlacedNode n=findNode(value);
+                    if(n==null || !machines[n.machineIdx].isMulti)return err("需要多方块控制器");
+                    int cap;
+                    try { cap=Integer.parseInt(item); } catch(NumberFormatException ex){return err("并行上限无效");}
+                    if(cap!=0 && cap!=1 && cap!=4 && cap!=16)return err("并行上限无效");
+                    n.parallelLimit=cap;
+                    return ok("已调整并行",value);
+                }
+                case "upgrade": {
+                    PlacedNode n=findNode(value);
+                    if(n==null || processor.busy(n))return err("机器不存在或正在执行订单");
+                    MachineDef m=machines[n.machineIdx];
+                    int tier=n.voltageTier+1;
+                    if(m.steamOnly || tier>m.maxTier || tier>currentTier)return err("请先解锁下一电压或更换机器");
+                    if(n.recipeIdx>=0 && !supports(m,tier,recipes[n.recipeIdx]))return err("请先切换兼容配方");
+                    int part=variantPart(m,tier), old=variantPart(m,n.voltageTier);
+                    if(stock[part]<2*n.stackCount)return err("升级电路不足");
+                    stock[part]-=2*n.stackCount;
+                    if(old>=0)stock[old]+=2*n.paidVariants;
+                    n.voltageTier=tier;
+                    n.paidVariants=n.stackCount;
+                    return ok("已升压",value);
+                }
+                case "link": {
+                    PlacedNode n=findNode(value);
+                    if (n==null) return err("机器不存在");
+                    if (processor.busy(n)) return err("机器有待执行的订单");
+                    if (n.orderItem>=0) return err("请先解除本机库存订单");
+                    boolean usable=false;
+                    for(int idx:machines[n.machineIdx].allowedRecipes) {
+                        RecipeDef r=recipes[idx];
+                        if(r.eu>=0 && r.steam>=0 && supports(machines[n.machineIdx],n.voltageTier,r)) usable=true;
+                    }
+                    if(!usable) return err("发电机与锅炉由全厂调度");
+                    n.cpu=!n.cpu;
+                    return ok(n.cpu?"已接入 ME，等待下单":"已恢复独立生产",value);
+                }
+                default: return err("无效操作");
+            }
+        }
+    }
+
     public String setOrder(int id, String item, double target, boolean batch) {
         synchronized (lock) {
             PlacedNode n = findNode(id);
             if (n == null || n.recipeIdx < 0) return err("请选择机器与配方");
+            if (n.cpu) return err("请先断开 ME 自动合成");
             if (target == 0) {
                 n.orderItem = -1;
                 n.target = 0;
@@ -718,7 +770,7 @@ public final class SimulationEngine {
             boolean bound = n.orderItem == item;
             if (!bound && voidOverflow[item]) continue;
             double cap = bound && !n.batchOrder ? n.target : getStorageCap(item);
-            double room = Math.max(0, cap - occupied[item]);
+            double room = Math.max(0, cap - occupied[item] - processor.reserved(item));
             boolean targetLimited = bound && (!n.batchOrder || n.target <= room);
             if (bound && n.batchOrder) room = Math.min(room, n.target);
             if (r.outQtys[k] > 0 && room < allowed * r.outQtys[k]) {
@@ -747,6 +799,8 @@ public final class SimulationEngine {
             Arrays.fill(tempProd, 0.0);
             Arrays.fill(tempCons, 0.0);
             int size = nodes.size();
+            CraftingCPU.Step step = processor.active();
+            RecipeDef[] work = new RecipeDef[size];
             double[] rates = new double[size], euNeed = new double[size], steamNeed = new double[size];
             double[] generation = new double[size];
             int steamItem = itemMap.get("steam");
@@ -756,10 +810,11 @@ public final class SimulationEngine {
                 n.cyclesPerSec = n.euFlow = n.steamFlow = 0.0;
                 n.bottleneckItem = -1;
                 if (!n.enabled) { n.status = ST_PAUSED; continue; }
-                if (n.recipeIdx < 0 || n.recipeIdx >= recipes.length) { n.status = ST_IDLE; continue; }
+                if (n.cpu && (step==null || step.node!=n)) { n.status=ST_IDLE; continue; }
+                if (!n.cpu && (n.recipeIdx < 0 || n.recipeIdx >= recipes.length)) { n.status = ST_IDLE; continue; }
                 MachineDef m = machines[n.machineIdx];
-                RecipeDef r = recipes[n.recipeIdx];
-                if (r.coilReq > coilTier && ("ebf".equals(m.id) || "gtnl_mega_ebf".equals(m.id))) {
+                RecipeDef r = work[j] = n.cpu ? step.r : recipes[n.recipeIdx];
+                if (r.coilReq > coilTier) {
                     n.status = ST_LOW_COIL; continue;
                 }
                 if (!supports(m, n.voltageTier, r)) { n.status = ST_LOW_VOLT; continue; }
@@ -771,7 +826,10 @@ public final class SimulationEngine {
                 double speedOC = Math.pow(m.perfectOC ? 4.0 : 2.0, oc);
                 double euOC = Math.pow(4.0, oc);
                 double parallel = m.parallelBase * (n.parallelCores * 2.0 + 1.0) * n.stackCount;
-                double cps = m.speedMult * parallel * speedOC * n.wallshareSpeed * getSpecialMult(m,r) / r.dur;
+                double ratio = n.parallelLimit>0 ? Math.min(1,n.parallelLimit/parallel) : 1;
+                parallel *= ratio;
+                double seconds = r.eu < 0 || r.steam < 0 ? r.dur : Math.min(r.dur,Math.sqrt(2*r.dur));
+                double cps = m.speedMult * parallel * speedOC * n.wallshareSpeed * getSpecialMult(m,r) / seconds;
                 n.status = ST_RUNNING;
                 if (r.steam < 0) {
                     // Boiler output enters the tank exactly once, through the recipe.
@@ -791,7 +849,7 @@ public final class SimulationEngine {
                     steamNeed[j] = r.steam * Math.sqrt(parallel) * m.energyDiscount;
                 } else if (r.eu > 0) {
                     euNeed[j] = ("water_plant".equals(m.id) && r.id.startsWith("r_water_g") ? .7 : 1)
-                        * r.eu * euOC * (n.parallelCores * .65 + 1) * n.stackCount * m.energyDiscount * n.wallshareEnergy;
+                        * ratio * r.eu * euOC * (n.parallelCores * .65 + 1) * n.stackCount * m.energyDiscount * n.wallshareEnergy;
                 }
             }
             // Reserve inputs and output space. Steam in a turbine or chemical recipe
@@ -802,13 +860,13 @@ public final class SimulationEngine {
             for (int j = 0; j < size; j++) {
                 if (rates[j] <= 0) continue;
                 PlacedNode n = nodes.get(j);
-                RecipeDef r = recipes[n.recipeIdx];
-                double fraction = limitBatch(n, r, rates[j] * dt, available, occupied, true) / (rates[j] * dt);
+                RecipeDef r = work[j];
+                double fraction = n.cpu ? Math.min(1,step.left/(rates[j]*dt)) : limitBatch(n, r, rates[j] * dt, available, occupied, true) / (rates[j] * dt);
                 rates[j] *= fraction;
                 generation[j] *= fraction;
                 euNeed[j] *= fraction;
                 steamNeed[j] *= fraction;
-                for (int k = 0; k < r.inItems.length; k++) if (r.inItems[k] == steamItem) {
+                for (int k = 0; !n.cpu && k < r.inItems.length; k++) if (r.inItems[k] == steamItem) {
                     materialSteam[j] = true;
                     steamNeed[j] = rates[j] * r.inQtys[k];
                 }
@@ -841,7 +899,7 @@ public final class SimulationEngine {
             for (int j = 0; j < size; j++) {
                 if (rates[j] <= 0) continue;
                 PlacedNode n = nodes.get(j);
-                RecipeDef r = recipes[n.recipeIdx];
+                RecipeDef r = work[j];
                 double grid = steamNeed[j] > 0 ? steamScale : 1;
                 if (euNeed[j] > 0) grid = Math.min(grid, euScale);
                 // Co-production (e.g. Dyson photons) must work on an idle grid.
@@ -851,7 +909,8 @@ public final class SimulationEngine {
                 }
                 double actual = grid * rates[j];
                 if (n.status == ST_TARGET && grid < 1) n.status = ST_LOW_POWER;
-                if (actual > 0) produce(n, r, actual, dt);
+                if (actual>0 && n.cpu) processor.run(actual,dt);
+                else if (actual > 0) produce(n, r, actual, dt);
                 n.steamFlow = -steamNeed[j] * grid;
                 if (!materialSteam[j] && steamNeed[j] > 0) {
                     stock[steamItem] = Math.max(0, stock[steamItem] + n.steamFlow * dt);
@@ -884,7 +943,7 @@ public final class SimulationEngine {
         for (int k = 0; k < r.outItems.length; k++) {
             int item = r.outItems[k];
             double rate = r.outQtys[k] * actual, amount = rate * dt;
-            stock[item] = Math.min(getStorageCap(item),stock[item] + amount);
+            stock[item] += Math.min(Math.max(0,getStorageCap(item)-stock[item]-processor.reserved(item)),amount);
             totalProduced[item] += amount;
             tempProd[item] += rate;
         }
@@ -988,6 +1047,7 @@ public final class SimulationEngine {
 
     public String removeNode(int i) {
         synchronized (this.lock) {
+            if (processor.busy(findNode(i))) return err("请先完成或取消相关 ME 订单");
             PlacedNode placedNodeFindNode = findNode(i);
             if (placedNodeFindNode == null) {
                 return err("机器不存在");
@@ -1008,6 +1068,7 @@ public final class SimulationEngine {
 
     public String setRecipe(int i, String str) {
         synchronized (this.lock) {
+            if (processor.busy(findNode(i))) return err("请先完成或取消相关 ME 订单");
             PlacedNode placedNodeFindNode = findNode(i);
             if (placedNodeFindNode == null) {
                 return err("机器不存在");
@@ -1082,6 +1143,7 @@ public final class SimulationEngine {
     public String replaceMachine(int i, String str) {
         int i2;
         synchronized (this.lock) {
+            if (processor.busy(findNode(i))) return err("请先完成或取消相关 ME 订单");
             PlacedNode placedNodeFindNode = findNode(i);
             if (placedNodeFindNode == null) {
                 return err("机器不存在");
@@ -1125,7 +1187,7 @@ public final class SimulationEngine {
             n.x = i3;
             n.y = i2;
             n.voltageTier = machineDef2.minTier;
-            n.paidVariants = n.legacyCount = 0;
+            n.parallelLimit = n.paidVariants = n.legacyCount = 0;
             if (!compatible(machineDef2, n.recipeIdx) || !supports(machineDef2,n.voltageTier,recipes[n.recipeIdx])) {
                 n.recipeIdx = defaultRecipe(machineDef2, n.voltageTier);
                 n.batchOrder = false;
@@ -1383,7 +1445,7 @@ public final class SimulationEngine {
         }
     }
 
-    private PlacedNode findNode(int i) {
+    PlacedNode findNode(int i) {
         for (int i2 = 0; i2 < this.nodes.size(); i2++) {
             if (this.nodes.get(i2).id == i) {
                 return this.nodes.get(i2);
@@ -1553,9 +1615,11 @@ public final class SimulationEngine {
                 sb.append(',').append(placedNode.orderItem).append(',').append(placedNode.target);
                 sb.append(',').append(round2(placedNode.steamFlow));
                 sb.append(',').append(placedNode.batchOrder ? 1 : 0);
+                sb.append(',').append(placedNode.cpu ? 1 : 0);
+                sb.append(',').append(placedNode.parallelLimit);
                 sb.append(']');
             }
-            sb.append("]}");
+            sb.append("],\"jobs\":").append(processor.json(false)).append('}');
             string = sb.toString();
         }
         return string;
@@ -1573,7 +1637,7 @@ public final class SimulationEngine {
         synchronized (this.lock) {
             this.lastSaveEpochMs = System.currentTimeMillis();
             StringBuilder sb = new StringBuilder(8192);
-            sb.append("{\"v\":3,\"paused\":").append(paused).append(",\"ts\":");
+            sb.append("{\"v\":4,\"paused\":").append(paused).append(",\"ts\":");
             sb.append(this.lastSaveEpochMs);
             sb.append(",\"play\":");
             sb.append(round2(this.playSeconds));
@@ -1706,6 +1770,8 @@ public final class SimulationEngine {
                 sb.append(placedNode.stackCount);
                 sb.append(",\"en\":");
                 sb.append(placedNode.enabled);
+                sb.append(",\"cpu\":").append(placedNode.cpu);
+                sb.append(",\"limit\":").append(placedNode.parallelLimit);
                 sb.append(",\"paid\":").append(placedNode.paidVariants);
                 sb.append(",\"legacy\":").append(placedNode.legacyCount);
                 sb.append(",\"batch\":").append(placedNode.batchOrder);
@@ -1715,7 +1781,7 @@ public final class SimulationEngine {
                 }
                 sb.append('}');
             }
-            sb.append("]}");
+            sb.append("],\"jobs\":").append(processor.json(true)).append('}');
             string = sb.toString();
         }
         return string;
@@ -1726,7 +1792,7 @@ public final class SimulationEngine {
             Map<String, Object> mapAsMap = MiniJson.asMap(MiniJson.parse(str));
             if (mapAsMap.get("nd") instanceof List && mapAsMap.get("st") instanceof Map) {
                 int version = MiniJson.asInt(mapAsMap.get("v"), 1);
-                if (version < 1 || version > 3) return false;
+                if (version < 1 || version > 4) return false;
                 if (!(mapAsMap.get("v") instanceof Number) || !(mapAsMap.get("tp") instanceof Map)) return false;
                 java.util.Set<Integer> ids = new java.util.HashSet<>();
                 for (Object obj : MiniJson.asList(mapAsMap.get("nd"))) {
@@ -1858,11 +1924,15 @@ public final class SimulationEngine {
                                     }
                                 }
                             }
+                            int cap=MiniJson.asInt(mapAsMap2.get("limit"),0);
+                            placedNode.parallelLimit=m.isMulti && (cap==1||cap==4||cap==16)?cap:0;
+                            placedNode.cpu = placedNode.orderItem<0 && MiniJson.asBool(mapAsMap2.get("cpu"),false);
                             if (placedNode.id >= this.nextNodeId) {
                                 this.nextNodeId = placedNode.id + 1;
                             }
                         }
                     }
+                    processor.restore(mapAsMap.get("jobs"));
                     recomputeWallsharing();
                     long jAsLong = MiniJson.asLong(mapAsMap.get("ts"), System.currentTimeMillis());
                     if (z && !paused) {

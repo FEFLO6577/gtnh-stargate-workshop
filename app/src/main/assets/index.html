@@ -124,6 +124,11 @@
       <!-- TAB 3: ME 仓储物流网络 -->
       <section id="view-me" class="view hidden">
         <div class="scroll-view">
+          <div class="grid-3">
+            <button class="btn primary" id="terminal">自动合成</button>
+            <button class="btn" id="jobs">任务队列</button>
+            <button class="btn" id="registry">整合包图鉴</button>
+          </div>
           <input id="meSearch" class="search-input" placeholder="检索 全部物品 / 零件 / 流体（如 铁板、齿轮、Pt、PE）" />
           <div id="meFilters" class="filter-strip"></div>
           <div id="meList" class="stack-list tight"></div>
@@ -189,6 +194,7 @@
 
   <script src="./sprites.js"></script>
   <script src="./grid.js"></script>
+  <script src="./registry.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>

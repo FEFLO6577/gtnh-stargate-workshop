@@ -411,8 +411,8 @@ window.GTGrid = (() => {
       }
 
       // Active recipe output badge (so crowded lines are immediately distinguishable)
-      if (n.rIdx >= 0 && tileSize >= 34) {
-        const rec = st.catalog.recipes[n.rIdx];
+      if (n.activeIdx >= 0 && tileSize >= 34) {
+        const rec = st.catalog.recipes[n.activeIdx];
         if (rec) {
           const outKeys = rec.out ? Object.keys(rec.out) : [];
           let iconItem = null;
@@ -481,8 +481,8 @@ window.GTGrid = (() => {
     const prodMap = new Map();
     for (let i = 0; i < zoneNodes.length; i++) {
       const n = zoneNodes[i];
-      if (n.rIdx < 0 || !n.en || n.cps <= 0) continue;
-      const r = catalog.recipes[n.rIdx];
+      if (n.activeIdx < 0 || !n.en || n.cps <= 0) continue;
+      const r = catalog.recipes[n.activeIdx];
       for (const outId of Object.keys(r.out)) {
         if (!prodMap.has(outId)) prodMap.set(outId, []);
         prodMap.get(outId).push(n);
@@ -491,8 +491,8 @@ window.GTGrid = (() => {
     let drawn = 0;
     for (let i = 0; i < zoneNodes.length && drawn < 48; i++) {
       const dst = zoneNodes[i];
-      if (dst.rIdx < 0 || !dst.en || (dst.cps <= 0 && dst.status !== 2 && dst.status !== 4)) continue;
-      const r = catalog.recipes[dst.rIdx];
+      if (dst.activeIdx < 0 || !dst.en || (dst.cps <= 0 && dst.status !== 2 && dst.status !== 4)) continue;
+      const r = catalog.recipes[dst.activeIdx];
       const dm = catalog.machines[dst.mIdx];
       const x2 = camX + (dst.x + dm.w * 0.5) * tileSize;
       const y2 = camY + (dst.y + dm.h * 0.5) * tileSize;

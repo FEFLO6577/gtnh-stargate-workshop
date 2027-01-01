@@ -263,7 +263,7 @@
     const col = resolveToneColor(tone);
     if (col) el.style.borderLeftColor = col;
     el.innerHTML = (col ? `<span class="dot" style="background:${col};"></span>` : '') + `<span>${esc(msg)}</span>`;
-    layer.appendChild(el);
+    layer.replaceChildren(el);
     setTimeout(() => el.remove(), 2600);
   }
 
@@ -319,7 +319,7 @@
     return {
       id: arr[0], zone: arr[1], x: arr[2], y: arr[3], mIdx: arr[4], rIdx: arr[5],
       vTier: arr[6], pCores: arr[7], stack: arr[8], en: arr[9] === 1,
-      status: arr[10], bItem: arr[11], cps: arr[12], euFlow: arr[13], ws: arr[14] === 1, prog: arr[15], order: arr[16] ?? -1, target: arr[17] || 0, steam: arr[18] || 0, batch: arr[19] === 1,
+      status: arr[10], bItem: arr[11], cps: arr[12], euFlow: arr[13], ws: arr[14] === 1, prog: arr[15], order: arr[16] ?? -1, target: arr[17] || 0, steam: arr[18] || 0, batch: arr[19] === 1, cpu: arr[20] === 1, limit:arr[21]||0,
     };
   }
 
@@ -334,6 +334,8 @@
     nodesById.clear();
     for (let i = 0; i < snap.nodes.length; i++) {
       const n = unpackNode(snap.nodes[i]);
+      const active=snap.jobs?.[0]?.steps[0];
+      n.activeIdx=n.cpu?(active?.[0]===n.id?catalog.recipeById[active[1]].idx:-1):n.rIdx;
       nodesById.set(n.id, n);
     }
 
@@ -348,6 +350,8 @@
     }
     renderHUD();
     if (touchActive) return;
+    if(sheetKind==='jobs') refreshJobs();
+    document.getElementById('jobs').textContent='任务队列'+(snap.jobs?.length?' '+snap.jobs.length:'');
     if (sheetKind === 'build') {
       for (const b of document.querySelectorAll('[data-pick-m]')) {
         const m = catalog.machineById[b.dataset.pickM];
@@ -613,6 +617,10 @@
   }
 
   function orderLabel(n) {
+    if(n.cpu) {
+      const step=snap.jobs?.[0]?.steps[0];
+      return step?.[0]===n.id ? 'ME 执行 · '+catalog.recipeById[step[1]].name : 'ME 待命 · 已接入全部兼容样板';
+    }
     if (n.order < 0) return '连续生产';
     const it = catalog.items[n.order];
     const qty = n.batch ? Math.ceil(n.target) : n.target;
@@ -682,7 +690,7 @@
   }
 
   function nodeKey(n) {
-    return [n.id,n.mIdx,n.rIdx,n.en,n.pCores,n.stack,n.vTier,n.order,n.batch].join('/');
+    return [n.id,n.mIdx,n.rIdx,n.en,n.pCores,n.stack,n.vTier,n.order,n.batch,n.cpu,n.limit,snap.tier].join('/');
   }
 
   function rateLabel(n) {
@@ -785,10 +793,12 @@
           <span style="font-weight:700;font-size:12.5px;color:var(--fg);">${rec.circuit!=null?'[电路 '+rec.circuit+'] ':''}${esc(rec.name)}</span>
           <span class="tier-chip" style="color:${rt.color};">${n.vTier < 2 && rec.steam > 0 ? '蒸汽 ' + rec.steam + ' L/s' : rt.code}${rec.eu > 0 && !(n.vTier < 2 && rec.steam > 0) ? ' · ' + fmt(rec.eu) + 'EU/t' : ''}</span>
         </div>
-        <div class="sub tnum">${rec.amps ? rec.amps + " A · " : ""}${esc(inP)} → ${esc(outP)} (${rec.dur}s)</div>
+        <div class="sub tnum">${rec.sourceMap?'2.9.2 · ':''}${rec.die?esc(rec.die)+' · ':''}${esc(inP)} → ${esc(outP)} (基础 ${fmt(rec.eu<0 || rec.steam<0 ? rec.dur : Math.min(rec.dur,Math.sqrt(2*rec.dur)))}s)</div>
       </button>`;
     }).join('');
 
+    const next=catalog.tiers[n.vTier+1];
+    const canUpgrade=next && !m.steamOnly && n.vTier<m.maxTier;
     const parallelTotal = Math.round(m.parallelBase * (1 + n.pCores * 2) * n.stack);
     const body = document.getElementById('sheetBody');
     body.dataset.nodeKey = nodeKey(n);
@@ -804,7 +814,7 @@
               ${n.ws ? '<span class="tag active mono">WS +15%</span>' : ''}
             </div>
             <div class="sub tnum" style="margin-top:3px;">
-              并行 ${parallelTotal} (叠放x${n.stack} / 核心${n.pCores}/16) · ${m.steamOnly?'固定蒸汽型号':m.perfectOC ? '4/4 无损超频' : '2/4 标准超频'}
+              并行 ${n.limit?Math.min(n.limit,parallelTotal)+"/":""}${parallelTotal} (叠放x${n.stack} / 核心${n.pCores}/16) · ${m.steamOnly?'固定蒸汽型号':m.perfectOC ? '4/4 无损超频' : '2/4 标准超频'}
             </div>
             <div class="sub tnum" id="liveRate">${rateLabel(n)}</div>
             <div class="sub" id="liveOrder">${esc(orderLabel(n))}</div>
@@ -812,13 +822,20 @@
         </div>
         <div class="card-divider"></div>
         <div class="grid-3">
-          <button id="orderBtn" class="btn primary" ${!r || !Object.keys(r.out).length?'disabled':''}>库存订单</button>
+          <button id="orderBtn" class="btn primary" ${n.cpu || !r || !Object.keys(r.out).length?'disabled':''}>库存订单</button>
           <button id="actCoreBtn" class="btn">${ic('plus', 11)}并行核心</button>
           <button id="actStackBtn" class="btn">${ic('plus', 11)}堆叠x${n.stack + 1}</button>
           <button id="actCloneBtn" class="btn">${ic('copy', 11)}克隆</button>
           <button id="actMoveBtn" class="btn">${ic('move', 11)}搬迁</button>
           <button id="actToggleBtn" class="btn ${n.en ? 'warn' : 'ok'}">${ic(n.en ? 'pause' : 'play', 10)}${n.en ? '暂停' : '启动'}</button>
         </div>
+        <div class="grid-2">
+          <button id="linkCpu" class="btn ${n.cpu?'ok':''}" ${allowed.some(x=>!(x.eu<0||x.steam<0))?'':'disabled'}>${n.cpu?'断开 ME':'接入 ME 合成'}</button>
+          <button id="cpuJobs" class="btn">合成终端</button>
+        </div>
+        <div class="sub">${n.vTier<2?'全厂蒸汽分配':'无线供电 · 无线损'} · ${n.cpu?'下单时自动换配方，手选配方优先':'接入后仅按 ME 任务生产'}</div>
+        ${m.kind==='multi'?`<select id="parallelCap" class="search-input" aria-label="并行上限">${[0,1,4,16].map(v=>`<option value="${v}" ${n.limit===v?'selected':''}>并行上限 · ${v||'全部'}${v?' 路':''}</option>`).join('')}</select>`:''}
+        ${canUpgrade?`<button id="raiseTier" class="btn" ${snap.tier<=n.vTier?'disabled':''}>升至 ${next.code} · ${catalog.tiers[Math.max(2,n.vTier+1)].code} 电路 × ${2*n.stack}</button>`:''}
         ${confirmRemoveNodeId === n.id
           ? `<div class="card alert-err" style="padding:8px 10px;gap:6px;">
               <div style="font-size:11.5px;font-weight:700;color:var(--err);">确认拆除 ${esc(m.name)} (#${n.id})？将 100% 返还建材</div>
@@ -833,10 +850,25 @@
       <div id="liveAlert"></div>
       ${repHtml}
       <div class="micro-code mono" style="padding-top:4px;">RECIPES // ${allowed.length} AVAILABLE</div>
+      ${allowed.length>8?'<input id="findRecipe" class="search-input" placeholder="筛选配方、原料、产物或电路编号">':''}
       ${recHtml}
     `;
 
     refreshAlert(n);
+    const change=(action,value='')=>{
+      const res=bridgeCall('craft',action,value,n.id);
+      toast(res.msg || '请使用 Android 版',res.ok?'ok':'err');
+      if(res.ok){pollSnapshot();renderNodeSheet(n.id);}
+    };
+    const cap=body.querySelector('#parallelCap');
+    if(cap)cap.onchange=()=>change('parallel',cap.value);
+    body.querySelector('#linkCpu').onclick=()=>change('link');
+    body.querySelector('#cpuJobs').onclick=()=>terminal();
+    const raise=body.querySelector('#raiseTier');
+    if(raise)raise.onclick=()=>{
+      raise.textContent='再次点击确认升压至 '+next.code;
+      raise.onclick=()=>change('upgrade');
+    };
     document.getElementById('programBtn').onclick = () => openProgram(n,allowed,r);
     document.getElementById('orderBtn').onclick = () => {
       const latest=nodesById.get(n.id);
@@ -904,6 +936,14 @@
       closeSheet();
       pollSnapshot();
     };
+    const searchRecipe=body.querySelector('#findRecipe');
+    if(searchRecipe)searchRecipe.oninput=()=>{
+      const q=searchRecipe.value.trim().toLowerCase();
+      for(const b of body.querySelectorAll('[data-set-rec]')){
+        const rec=catalog.recipeById[b.dataset.setRec];
+        b.style.display=(/^\d+$/.test(q)?rec.circuit===Number(q):b.textContent.toLowerCase().includes(q))?'':'none';
+      }
+    };
     body.querySelectorAll('[data-set-rec]').forEach(b => b.onclick = () => {
       if (n.order >= 0 && catalog.recipeById[b.dataset.setRec].idx !== n.rIdx && !b.dataset.warned) {
         b.dataset.warned='1';
@@ -937,7 +977,7 @@
     const st = row ? row[1] : 0, net = row ? row[2] : 0, vf = row ? row[6] === 1 : false;
     const producers = catalog.recipes.filter(r => r.out[itemId] !== undefined);
     const consumers = catalog.recipes.filter(r => r.in[itemId] !== undefined);
-    const orderMachines = [...nodesById.values()].filter(n=>catalog.recipes[n.rIdx]?.out[itemId]);
+    const orderMachines = [...nodesById.values()].filter(n=>!n.cpu && catalog.recipes[n.rIdx]?.out[itemId]);
     const tc = catalog.tiers[it.tier]?.color;
 
     const renderRecList = (arr, isProd) => arr.map(r => {
@@ -986,6 +1026,12 @@
       ${itemId==='steel'?'<div class="sub">ME 扩容消耗钢锭，详见特殊升级。</div>':''}
     `;
 
+    if(catalog.recipes.some(r=>r.out[itemId])){
+      const btn=document.createElement('button');
+      btn.className='btn primary';btn.textContent='ME 自动合成 · '+it.name;
+      btn.onclick=()=>terminal(it);
+      body.prepend(btn);
+    }
     body.querySelectorAll('[data-order-machine]').forEach(b=>b.onclick=()=>{
       openNodeSheet(Number(b.dataset.orderMachine));
       document.getElementById('orderBtn').click();
@@ -1028,9 +1074,9 @@
 
     const all = [...nodesById.values()].filter(n => {
       if (lineFilter === 'all') return true;
-      if (lineFilter === 'orders') return n.order >= 0;
+      if (lineFilter === 'orders') return n.cpu || n.order >= 0;
       if (lineFilter === 'alert') return n.en && n.status >= 2 && n.status <= 6;
-      const r = n.rIdx >= 0 ? catalog.recipes[n.rIdx] : null;
+      const r = n.activeIdx >= 0 ? catalog.recipes[n.activeIdx] : null;
       return r && r.line === lineFilter;
     });
 
@@ -1042,7 +1088,7 @@
 
     box.innerHTML = all.map(n => {
       const m = catalog.machines[n.mIdx];
-      const r = n.rIdx >= 0 ? catalog.recipes[n.rIdx] : null;
+      const r = n.activeIdx >= 0 ? catalog.recipes[n.activeIdx] : null;
       const tObj = catalog.tiers[Math.min(n.vTier, catalog.tiers.length - 1)];
       const bItem = n.bItem >= 0 ? catalog.items[n.bItem] : null;
       const stCol = n.status === 1 ? 'var(--ok)' : (n.status >= 2 && n.status <= 6 ? 'var(--warn)' : 'var(--muted)');
@@ -1057,7 +1103,7 @@
                 <span class="tier-chip" style="color:${tObj.color};">${tObj.code}</span>
               </div>
               <div class="sub">${r ? esc(r.name) : '未选配方'} · ${ZONE_NAMES[n.zone]}</div>
-              ${n.order>=0?`<div class="sub">${esc(orderLabel(n))}</div>`:''}
+              ${n.cpu||n.order>=0?`<div class="sub">${esc(orderLabel(n))}</div>`:''}
             </div>
           </div>
           <div style="text-align:right;flex-shrink:0;" class="tnum">
@@ -1080,6 +1126,82 @@
   }
 
   /* ---------- TAB 3: ME Storage Network ---------- */
+  function showJobs(){
+    openSheet('ME 合成任务','jobs');
+    const body=document.getElementById('sheetBody');
+    body.innerHTML='<button class="btn primary">新建任务</button><div id="tasks" class="stack-list"></div>';
+    body.firstChild.onclick=()=>terminal();
+    refreshJobs();
+  }
+  function refreshJobs(){
+    const list=document.getElementById('tasks');
+    const jobs=snap.jobs||[];
+    const ids=jobs.map(j=>j.id).join(',');
+    if(list.dataset.ids!==ids){
+      list.dataset.ids=ids;
+      list.innerHTML=jobs.map(j=>`<div class="card">
+        <b>#${j.id} · ${esc(catalog.items[j.item].name)} × ${fmt(j.qty)}</b>
+        <button class="btn" id="step${j.id}"></button>
+        <button class="btn danger" data-cancel="${j.id}">取消并返还余料</button></div>`).join('')||'<div class="card">当前没有未完成的订单</div>';
+      list.querySelectorAll('[data-cancel]').forEach(b=>b.onclick=()=>{
+        if(!b.dataset.ask){b.dataset.ask=1;b.textContent='再次点击确认取消';return;}
+        const res=bridgeCall('craft','cancel','',Number(b.dataset.cancel));
+        if(!res.ok)toast(res.msg,'err');
+        pollSnapshot();
+      });
+    }
+    jobs.forEach((j,i)=>{
+      const [id,r,left]=j.steps[0],n=nodesById.get(id);
+      const b=document.getElementById('step'+j.id);
+      b.textContent=`${i?'排队':STATUS_TEXT[n?.status]||'调度'} · ${j.done+1}/${j.done+j.remaining} · #${id} ${catalog.recipeById[r].name} · 余 ${fmt(left)} 次`;
+      b.onclick=()=>openNodeSheet(id);
+    });
+  }
+  function terminal(it){
+    openSheet('ME 自动合成','cpu');
+    const body=document.getElementById('sheetBody');
+    const linked=[...nodesById.values()].filter(n=>n.cpu&&n.en).length;
+    body.innerHTML=`<button class="btn" id="queue">任务队列 · ${snap.jobs?.length||0}/32</button>
+      <div class="sub">已接入并启动 ${linked} 台。请在机器面板接入 ME。系统优先使用库存中间品，按整批追加生产，单个 CPU 依次执行。</div>
+      <input class="search-input" id="patternQuery" placeholder="搜索目标物品或 ID">
+      <select id="pattern" class="search-input"></select>
+      <div class="grid-2"><input id="count" class="search-input" type="number" inputmode="numeric" min="1" value="1" aria-label="追加数量"><button class="btn primary" id="preview">预览追加生产</button></div>
+      <div id="previewBody" class="stack-list"></div>`;
+    const el=id=>document.getElementById(id);
+    el('queue').onclick=showJobs;
+    const dest=el('previewBody'),select=el('pattern');
+    const products=new Set(catalog.recipes.filter(r=>!(r.eu<0||r.steam<0)).flatMap(r=>Object.keys(r.out)));
+    const filter=()=>{
+      dest.innerHTML='';
+      const query=el('patternQuery').value.trim().toLowerCase();
+      select.innerHTML=catalog.items.filter(x=>products.has(x.id)&&(x.name+x.id).toLowerCase().includes(query))
+        .map(x=>`<option value="${x.id}">${esc(x.name)} · ${x.fluid?'L':'件'}</option>`).join('');
+      el('preview').disabled=!select.value;
+    };
+    el('patternQuery').oninput=filter;filter();
+    if(it&&products.has(it.id))select.value=it.id;
+    select.onchange=el('count').oninput=()=>dest.innerHTML='';
+    function plan(submit){
+      if(!hasNative)return toast('自动合成需要 Android 模拟引擎','err');
+      const qty=Number(el('count').value);
+      if(!Number.isInteger(qty)||qty<1||qty>1e8)return toast('请输入 1 至 1 亿的整数','err');
+      const result=bridgeCall('craft',submit?'submit':'plan',select.value,qty);
+      if(submit&&result.ok){pollSnapshot();showJobs();return;}
+      if(!result.plan){dest.textContent=result.msg;return;}
+      const pairs=arr=>arr.map(([id,q])=>`<button class="btn sm" data-part="${id}">${esc(catalog.items[id].name)} × ${fmt(q)}</button>`).join(' ');
+      const p=result.plan;
+      dest.innerHTML=`${result.ok?'<button class="btn primary" id="submitJob">锁定原料并下单</button>':
+        `<div class="card alert-err">${result.loop?'检测到循环依赖':'缺料或未接入可用机器'} · 点击查看生产途径 ${pairs(result.missing)}</div>`}
+        ${result.ok?`<div class="card">整批入库（含余料） ${pairs(result.delivery)}</div>`:''}
+        <div class="card">预留库存 ${pairs(p.held)||'无'}</div>
+        <div class="sub">加工步骤 · ${p.steps.length}</div>
+        ${p.steps.map(([id,r,q])=>`<div class="card">#${id} · ${esc(catalog.recipeById[r].name)} × ${fmt(q)}</div>`).join('')}`;
+      if(result.ok)el('submitJob').onclick=()=>plan(true);
+      dest.querySelectorAll('[data-part]').forEach(b=>b.onclick=()=>openItemSheet(catalog.items[+b.dataset.part].id));
+    }
+    el('preview').onclick=()=>plan(false);
+  }
+
   function renderME() {
     if (!snap) return;
     const fBox = document.getElementById('meFilters');
@@ -1674,6 +1796,9 @@
           <ul>
             <li>物流线显示同区最近的运行中供料机。跨区共享 ME 库存，线条只提示可能的上下游。</li>
             <li>点击机器的「电路与输入槽」设置原料和电路号。例如蒸馏机输入原油 100 L，电路 3 产含硫石脑油，电路 2 产含硫轻燃油。</li>
+            <li>在机器面板接入 ME 后，该机器仅按任务工作。发电、锅炉和需要持续供料的机器请保持独立运行。</li>
+            <li>ME → 自动合成可追加生产。先预览缺料和整批产物，再锁定原料。任务按顺序运行，取消会退回尚未消耗的物品和已加工的中间品。</li>
+            <li>电力全厂无线共享，电压决定配方和超频。蒸汽机不会自行变成电动机。供电不足时可在多方块上调低并行上限。</li>
             <li>机器与 ME 物品详情都可下单。一次性订单按本机新增产量结算，常备订单自动补货。可到「产线 → 订单」查看进度。</li>
             <li>化工、电解与铂系配方常伴随多副产物。任一产物触及 ME 上限，机器即停止运行。</li>
             <li><strong>方式一</strong>: 点开堵机详情或进入「ME 仓储」打开对应物品，启用<strong>溢流阀</strong>自动销毁溢出部分。</li>
@@ -2007,6 +2132,9 @@
       backdropPointer = null;
     };
 
+    document.getElementById('terminal').onclick=()=>terminal();
+    document.getElementById('jobs').onclick=showJobs;
+    document.getElementById('registry').onclick=()=>openRegistry(openSheet,catalog,esc);
     document.getElementById('meSearch').oninput = (e) => { meQuery = e.target.value; renderME(); };
 
     window.addEventListener('resize', () => GTGrid.resize());

@@ -397,6 +397,13 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String craft(String action,String item,int value) {
+            String result = engine.craft(action,item,value);
+            if (!"plan".equals(action)) saveToDisk();
+            return result;
+        }
+
+        @JavascriptInterface
         public String setOrder(int id, String item, double target, boolean batch) {
             String result = MainActivity.this.engine.setOrder(id, item, target, batch);
             MainActivity.this.saveToDisk();

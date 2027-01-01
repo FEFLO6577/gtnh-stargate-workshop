@@ -7,7 +7,7 @@ const assert=require('node:assert/strict'), path=require('node:path');
  page.setDefaultTimeout(3500);
  const errors=[];
  page.on('pageerror',e=>{errors.push(e.message);if(errors.length<3)console.log(e.message)});
- await page.route('https://gtnh.local/**',route=>route.fulfill({path:path.resolve('app/src/main/assets',path.basename(route.request().url()))}));
+ await page.route('https://gtnh.local/**',route=>route.fulfill({path:path.resolve('app/src/main/assets',new URL(route.request().url()).pathname.slice(1))}));
  await page.addInitScript(()=>localStorage.setItem('gtnh_tut_done','1'));
  await page.goto('https://gtnh.local/index.html');
  const el=s=>page.locator(s),tap=s=>el(s).tap();
@@ -52,6 +52,17 @@ const assert=require('node:assert/strict'), path=require('node:path');
  assert(await el('#doUpgrade').isDisabled());
  await tap('#sheetCloseBtn');
  await tap('[data-tab=me]');
+ await tap('#terminal');await el('#patternQuery').fill('铁板');
+ assert(await el('#pattern option').count()>0);
+ await page.screenshot({path:'build/terminal.png'});
+ await tap('#sheetCloseBtn');await tap('#jobs');await el('#tasks').waitFor();await tap('#sheetCloseBtn');
+ await tap('#registry');await el('#source').selectOption('TST');
+ assert.match(await el('#records').innerText(),/87/);
+ await el('#source').selectOption('maps');await el('#registryQuery').fill('extruder');
+ await el('[data-map]').first().tap();
+ await el('#detail .card').first().waitFor({timeout:10000});
+ await page.screenshot({path:'build/registry.png'});
+ await tap('#sheetCloseBtn');
  await el('#meSearch').fill('水');
  await tap('[data-open-item=water]');
  await tap('[data-order-machine="1"]');
@@ -77,6 +88,29 @@ const assert=require('node:assert/strict'), path=require('node:path');
  await el('[data-slot=oil]').fill('100');
  await tap('[data-apply=r_distill_light_fuel]');
  assert.match(await el('#programBtn').innerText(),/电路 2/);
+ if(process.argv[2]){
+   const fixture=JSON.parse(require('node:fs').readFileSync(process.argv[2],'utf8'));
+   await page.addInitScript(([before,plan,submit,queue,cancel])=>{
+     let state=before;
+     window.GTBridge={
+       getSnapshot:()=>JSON.stringify(state),
+       craft(action,item,num){
+         if(action==='cancel'&&num===1){state=before;return JSON.stringify(cancel);}
+         if(item!=='iron_screw'||num!==10)throw Error('Unexpected order');
+         if(action==='submit'){state=queue;return JSON.stringify(submit);}
+         return JSON.stringify(plan);
+       }
+     };
+   },fixture);
+   await page.reload();await el('#hudTierPill').getByText('Steam').waitFor();
+   await tap('[data-tab=me]');await tap('#terminal');
+   await el('#pattern').selectOption('iron_screw');await el('#count').fill('10');
+   await tap('#preview');await el('#submitJob').waitFor();
+   await page.waitForTimeout(350);await page.screenshot({path:'build/plan.png'});
+   await tap('#submitJob');await el('#step1').waitFor();
+   await tap('[data-cancel]');await tap('[data-cancel]');
+   await el('#tasks').getByText('当前没有未完成的订单').waitFor();
+ }
  assert.deepEqual(errors,[]);
  console.log('touch UI OK');
  }catch(e){await page.screenshot({path:'build/ui.png'});throw e}finally{await browser.close()}

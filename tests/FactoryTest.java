@@ -47,7 +47,7 @@ public final class FactoryTest {
             ok(s.program(dist.id,circuit,"{\"oil\":100}"));eq(s.recipes[dist.recipeIdx].circuit,circuit);
         }
         ok(s.program(dist.id,3,"{\"oil\":100}"));s.tick(1);
-        eq(get("sour_naphtha"),40.0/3);eq(get("sour_light_fuel"),0);eq(turbine.euFlow,24);eq(get("steam"),952);
+        eq(get("sour_naphtha"),40.0/Math.sqrt(6));eq(get("sour_light_fuel"),0);eq(turbine.euFlow,24);eq(get("steam"),952);
         var bend=node("bender","r_plate_copper");
         ok(s.program(bend.id,10,"{\"copper\":1}"));eq(bend.recipeIdx,s.recipeMap.get("r_bend_foil"));
         fail(s.program(bend.id,2,"{\"copper\":1}"));
@@ -68,13 +68,38 @@ public final class FactoryTest {
         clear();Arrays.fill(s.stock,100);ok(s.placeMachine(0,0,0,"bender","r_plate_iron",3));
         a=s.nodes.get(0);ok(s.addStackCopy(a.id));eq(get("circ_mv"),96);reload();ok(s.removeNode(a.id));eq(get("circ_mv"),100);
         clear();a=node("macerator","r_smelt_basic");node("gtnl_steam_circuit","r_circ_lv").voltageTier=4;
-        String old=s.exportSaveJson().replace("\"v\":3","\"v\":2").replace(",\"legacy\":0","");
+        String old=s.exportSaveJson().replace("\"v\":4","\"v\":2").replace(",\"legacy\":0","");
         check(s.importSaveJson(old,false),"v2 import");eq(s.nodes.get(1).voltageTier,0);check(!s.nodes.get(0).enabled,"unsafe migrated recipe");
         ok(s.removeNode(a.id));eq(get("steel"),8);eq(get("hull_lv"),0);
         check(!s.importSaveJson("{\"nd\":[]}",false),"incomplete save");eq(get("steel"),8);
         String save=s.exportSaveJson();
         check(!s.importSaveJson(save.substring(0,save.length()-2),false),"truncated save");eq(get("steel"),8);
         s.paused=true;reload();check(s.paused,"pause");
+        clear();a=node("steam_compressor","r_plate_iron");give("iron",10);give("steam",10000);
+        fail(s.craft("plan","iron_plate",3));fail(s.craft("upgrade","",a.id));
+        ok(s.craft("link","",a.id));ok(s.craft("plan","iron_plate",3));eq(get("iron"),10);
+        give("iron_plate",s.getStorageCap(id("iron_plate"))-2);
+        fail(s.craft("submit","iron_plate",3));give("iron_plate",0);
+        ok(s.craft("submit","iron_plate",3));eq(get("iron"),7);
+        fail(s.craft("submit","iron_plate",8));fail(s.craft("link","",a.id));
+        reload();ok(s.craft("cancel","",1));eq(get("iron"),10);
+        ok(s.craft("submit","iron_screw",10));ok(s.craft("submit","iron_plate",2));
+        s.tick(.1);reload();
+        for(int t=0;t<500;t++)s.tick(.1);
+        check(get("iron_screw")>=9.999,"recursive order");eq(get("iron_plate"),2);
+        clear();a=node("bender","r_plate_iron");a.voltageTier=2;s.currentTier=3;
+        fail(s.craft("upgrade","",a.id));give("circ_mv",2);ok(s.craft("upgrade","",a.id));
+        eq(a.voltageTier,3);eq(get("circ_mv"),0);
+        clear();a=node("coke_oven","r_coke_coal");give("coal",100);
+        fail(s.craft("parallel","-1",a.id));ok(s.craft("parallel","1",a.id));
+        reload();eq(s.nodes.get(0).parallelLimit,1);
+        if(args.length>1) {
+            clear();a=node("steam_compressor","r_plate_iron");give("iron",10);give("steam",10000);
+            ok(s.craft("link","",a.id));
+            String before=s.getSnapshotJson(),plan=s.craft("plan","iron_screw",10),submit=s.craft("submit","iron_screw",10);
+            String queue=s.getSnapshotJson(),cancel=s.craft("cancel","",1);
+            Files.writeString(Path.of(args[1]),"["+String.join(",",before,plan,submit,queue,cancel)+"]");
+        }
         int checked=0;
         for(var m:s.machines) for(int idx:m.allowedRecipes){
             var r=s.recipes[idx];
