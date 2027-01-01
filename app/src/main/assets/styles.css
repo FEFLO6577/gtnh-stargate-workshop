@@ -1318,7 +1318,7 @@ select.search-input { min-height: 40px; }
 #meList.tiles .ef-brief-left {flex-direction:column;gap:3px;text-align:center}
 #meList.tiles .ef-brief-left>div {width:100%}
 #meList.tiles .ef-brief-left>div>div:first-child {justify-content:center}
-#meList.tiles .ef-brief-left .item-icon {height:44px;width:44px;filter:drop-shadow(1px 3px 2px #15161730)}
+#meList.tiles .ef-brief-left .item-icon {height:44px;width:44px}
 #meList.tiles .ef-brief-left span.sub,#meList.tiles .storage-label,#meList.tiles .ef-brief-rates,#meList.tiles .ef-flow-bar {display:none}
 #meList.tiles .ef-brief-name {font-size:11px}
 #meList.tiles .ef-brief-meter {margin-top:auto}
@@ -1374,7 +1374,7 @@ select.search-input { min-height: 40px; }
 .view .bq-ch-pill.active { --fg:#fff;--muted:#c8c9cb;--fg-2:#eee; border-radius:6px }
 .quest-index .bq-ch-pill {border-radius:6px;flex:1 0 auto}
 .model-card {opacity:1!important}
-.model-card:has([data-pick-m]:disabled) .machine-thumb {filter:saturate(.6)}
+.model-card:has([data-pick-m]:disabled) .machine-thumb {opacity:.58}
 .model-card .card-divider {margin-top:auto}
 .build-options label,#buildCount {white-space:nowrap;font-size:11px}
 .build-options .card-row {flex-wrap:wrap;gap:4px}
@@ -1710,6 +1710,125 @@ select.search-input { min-height: 40px; }
   color: #141517;
   border-color: #141517;
 }
+
+html.is-desktop .sheet { animation: none; }
+html.is-desktop .sheet-body:not(:has(.ae-shell)) { background: var(--surface-2); }
+html.is-desktop .fab:active,
+html.is-desktop .mode-btn:active { transform: none; }
+@keyframes toastFade {
+  0% { opacity: 0; transform: translate3d(0, 6px, 0); }
+  10% { opacity: 1; transform: translate3d(0, 0, 0); }
+  88% { opacity: 1; transform: translate3d(0, 0, 0); }
+  100% { opacity: 0; transform: translate3d(0, -4px, 0); }
+}
+
+/* Pinned Quests inside #pinHud */
+.pin-sec-label {
+  padding: 3px 6px;
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  background: rgba(20, 21, 23, 0.72);
+  border-bottom: 1px solid rgba(236, 236, 230, 0.12);
+}
+:root[data-theme="light"] .pin-sec-label {
+  color: #141517;
+  background: rgba(20, 21, 23, 0.08);
+  border-bottom-color: rgba(20, 21, 23, 0.12);
+}
+.pin-quest {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 6px;
+  border-bottom: 1px solid rgba(236, 236, 230, 0.12);
+  border-left: 3px solid var(--line-strong);
+  cursor: pointer;
+}
+:root[data-theme="light"] .pin-quest {
+  border-bottom-color: rgba(20, 21, 23, 0.10);
+}
+.pin-quest:last-child { border-bottom: 0; }
+.pin-quest:hover { background: rgba(232, 220, 0, 0.10); }
+.pin-quest.ready {
+  border-left-color: var(--accent);
+  background: rgba(232, 220, 0, 0.14);
+}
+.pin-quest.done { border-left-color: var(--ok); }
+.pin-quest.locked { opacity: 0.65; }
+.pin-q-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.pin-q-tier {
+  font-size: 8.5px;
+  font-weight: 900;
+  padding: 0 3px;
+  background: #141517;
+  flex-shrink: 0;
+}
+.pin-quest.ready .pin-q-tier {
+  background: var(--accent);
+  color: #141517;
+}
+.pin-q-title {
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+  min-width: 0;
+}
+.pin-q-st {
+  font-size: 9px;
+  font-weight: 700;
+  opacity: 0.72;
+  white-space: nowrap;
+}
+.pin-q-claim {
+  background: var(--accent);
+  color: #141517;
+  font-size: 9.5px;
+  font-weight: 900;
+  padding: 1px 6px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+.pin-q-claim:hover { background: #fff04d; }
+.pin-q-prog {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.pq-chip {
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 1px 4px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 2px;
+  white-space: nowrap;
+}
+:root[data-theme="light"] .pq-chip {
+  background: rgba(20, 21, 23, 0.07);
+}
+.pq-chip.ok {
+  color: var(--ok);
+  background: var(--ok-dim);
+}
+.bqt-pin-star {
+  position: absolute;
+  top: 2px;
+  left: 4px;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--accent);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.5);
+}
+.bqt-node.ready .bqt-pin-star { color: #141517; text-shadow: none; }
 
 /* =====================================================================
    PC Desktop & Qt Shell Workstation Refinement

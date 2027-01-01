@@ -104,14 +104,73 @@
   let meFilter = 'active';
   let meQuery = '';
   let pinnedIds = [];
+  let pinnedQuestIds = [];
   let pinHudCollapsed = localStorage.getItem('gtnh_pin_collapsed') === '1';
   try {
     const savedPins = JSON.parse(localStorage.getItem('gtnh_pinned_items') || '[]');
     if (Array.isArray(savedPins)) pinnedIds = savedPins.filter(x => typeof x === 'string');
   } catch { pinnedIds = []; }
+  try {
+    const savedQPins = JSON.parse(localStorage.getItem('gtnh_pinned_quests') || '[]');
+    if (Array.isArray(savedQPins)) pinnedQuestIds = savedQPins.filter(x => typeof x === 'string');
+  } catch { pinnedQuestIds = []; }
   const isPinned = id => pinnedIds.includes(id);
+  const isQuestPinned = qid => pinnedQuestIds.includes(qid);
   function savePins() {
     try { localStorage.setItem('gtnh_pinned_items', JSON.stringify(pinnedIds)); } catch {}
+  }
+  function savePinnedQuests() {
+    try { localStorage.setItem('gtnh_pinned_quests', JSON.stringify(pinnedQuestIds)); } catch {}
+  }
+  function togglePinQuest(qid, silent = false) {
+    if (!catalog || !catalog.questById[qid]) return;
+    const idx = pinnedQuestIds.indexOf(qid);
+    const q = catalog.questById[qid];
+    if (idx >= 0) {
+      pinnedQuestIds.splice(idx, 1);
+      if (!silent) toast(`已取消追踪任务：${q.title}`, 'accent');
+    } else {
+      pinnedQuestIds.push(qid);
+      if (!silent) toast(`已追踪任务：${q.title}（工厂左上角显示）`, 'ok');
+    }
+    savePinnedQuests();
+    renderPinHud();
+    if (currentTab === 'quests') renderQuests(true);
+  }
+  function calcTps(tickUs) {
+    const mspt = Math.max(0, (Number(tickUs) || 0) / 1000);
+    // MC standard formula: 20 TPS target = 50ms per tick budget
+    const tps = Math.min(20, 1000 / Math.max(50, mspt));
+    return { tps, mspt };
+  }
+  function formatQuestPinProgress(q, ev) {
+    const parts = [];
+    for (const [id, qty] of Object.entries(q.req || {})) {
+      const it = catalog.itemById[id];
+      if (!it) continue;
+      const got = totalProdOf(it.idx);
+      const ok = got + 1e-6 >= qty;
+      parts.push(`<span class="pq-chip ${ok ? 'ok' : ''}">${esc(it.name)} ${fmt(Math.min(got, qty))}/${fmt(qty)}</span>`);
+    }
+    for (const mid of (q.reqMach || [])) {
+      const m = catalog.machineById[mid];
+      const ok = hasMachineOrUpgrade(mid);
+      parts.push(`<span class="pq-chip ${ok ? 'ok' : ''}">${ok ? '✓ ' : ''}${esc(m ? m.name : mid)}</span>`);
+    }
+    const specShort = {
+      coil: v => `线圈 ${snap.coil}/${v}`,
+      water: v => `超纯水 ${ev.tunedW}/${v}`,
+      bee: v => `养蜂 ${snap.bee}/${v}`,
+      crop: v => `杂交 ${snap.crop}/${v}`,
+      gf: v => `神炉 ${snap.gf}/${v}`,
+      eoh: v => `鸿蒙 ${ev.eohSum}/${v}`,
+    };
+    for (const [sk, sv] of Object.entries(q.reqSpec || {})) {
+      const ok = (sk === 'coil' && snap.coil >= sv) || (sk === 'water' && ev.tunedW >= sv) || (sk === 'bee' && snap.bee >= sv)
+        || (sk === 'crop' && snap.crop >= sv) || (sk === 'gf' && snap.gf >= sv) || (sk === 'eoh' && ev.eohSum >= sv);
+      if (specShort[sk]) parts.push(`<span class="pq-chip ${ok ? 'ok' : ''}">${ok ? '✓ ' : ''}${specShort[sk](sv)}</span>`);
+    }
+    return parts.join('');
   }
   function togglePin(id, silent = false) {
     if (!catalog || !catalog.itemById[id]) return;
@@ -140,6 +199,7 @@
     if (!v || Math.abs(v) < 1e-4) return '0';
     return fmt(v);
   }
+  let __lastPinHudHtml = '';
   function renderPinHud() {
     const hud = document.getElementById('pinHud');
     if (!hud || !catalog || !snap) return;
@@ -148,14 +208,23 @@
       pinnedIds = valid;
       savePins();
     }
-    if (!valid.length) {
-      hud.classList.add('hidden');
-      hud.innerHTML = '';
+    const validQ = pinnedQuestIds.filter(qid => catalog.questById[qid]);
+    if (validQ.length !== pinnedQuestIds.length) {
+      pinnedQuestIds = validQ;
+      savePinnedQuests();
+    }
+    const totalCount = valid.length + validQ.length;
+    if (!totalCount) {
+      if (!hud.classList.contains('hidden')) {
+        hud.classList.add('hidden');
+        hud.innerHTML = '';
+        __lastPinHudHtml = '';
+      }
       return;
     }
     hud.classList.remove('hidden');
     hud.classList.toggle('collapsed', pinHudCollapsed);
-    const rowsHtml = pinHudCollapsed ? '' : valid.map(id => {
+    const itemsHtml = pinHudCollapsed || !valid.length ? '' : valid.map(id => {
       const it = catalog.itemById[id];
       const row = itemStateByIdx.get(it.idx);
       const st = row ? row[1] : 0;
@@ -183,16 +252,45 @@
         <button class="pin-unpin" type="button" data-pin-rm="${esc(id)}" title="取消收藏" aria-label="取消收藏 ${esc(it.name)}">×</button>
       </div>`;
     }).join('');
-    hud.innerHTML = `
+    const questsHtml = pinHudCollapsed || !validQ.length ? '' : validQ.map(qid => {
+      const q = catalog.questById[qid];
+      const idx = q.idx;
+      const ev = evalQuestState(q, idx);
+      const tObj = catalog.tiers[Math.min(q.tier, catalog.tiers.length - 1)];
+      const cls = ev.done ? 'done' : (ev.ready ? 'ready' : (!ev.unlocked ? 'locked' : 'active'));
+      const stTxt = ev.done ? '已完成' : (ev.ready ? '可领取' : (!ev.unlocked ? '待前置' : '进行中'));
+      const progHtml = ev.done ? '<span class="pq-chip ok">✓ 已领取奖励</span>' : formatQuestPinProgress(q, ev);
+      return `<div class="pin-quest ${cls}" data-pin-q-open="${esc(qid)}" title="点击前往任务书查看">
+        <div class="pin-q-head">
+          <span class="pin-q-tier mono" style="color:${cls==='ready'?'#141517':tObj.color};">${tObj.code}</span>
+          <span class="pin-q-title">${esc(q.title)}</span>
+          ${ev.ready ? `<button type="button" class="pin-q-claim" data-pin-q-claim="${idx}">领取</button>` : `<span class="pin-q-st mono">${stTxt}</span>`}
+          <button class="pin-unpin" type="button" data-pin-q-rm="${esc(qid)}" title="取消追踪" aria-label="取消追踪 ${esc(q.title)}">×</button>
+        </div>
+        ${progHtml ? `<div class="pin-q-prog tnum">${progHtml}</div>` : ''}
+      </div>`;
+    }).join('');
+    const headTitle = valid.length && validQ.length
+      ? `★ PIN <b class="tnum">${valid.length}+${validQ.length}</b>`
+      : (validQ.length ? `★ PIN 任务 <b class="tnum">${validQ.length}</b>` : `★ PIN I/O <b class="tnum">${valid.length}</b>`);
+    const bodyHtml = pinHudCollapsed ? '' : `
+      <div class="pin-list">
+        ${valid.length ? `${validQ.length ? `<div class="pin-sec-label mono">ITEMS I/O // ${valid.length}</div>` : ''}${itemsHtml}` : ''}
+        ${validQ.length ? `${valid.length ? `<div class="pin-sec-label mono">QUESTS // ${validQ.length}</div>` : ''}${questsHtml}` : ''}
+      </div>`;
+    const fullHtml = `
       <div class="pin-head">
-        <span class="pin-title mono">★ PIN I/O <b class="tnum">${valid.length}</b></span>
+        <span class="pin-title mono">${headTitle}</span>
         <div class="pin-head-btns">
-          <button class="pin-hbtn" type="button" id="pinClearBtn" title="清空全部收藏">清空</button>
+          <button class="pin-hbtn" type="button" id="pinClearBtn" title="清空全部 PIN">清空</button>
           <button class="pin-hbtn" type="button" id="pinFoldBtn" title="${pinHudCollapsed ? '展开面板' : '折叠面板'}">${pinHudCollapsed ? '展开' : '收起'}</button>
         </div>
       </div>
-      ${pinHudCollapsed ? '' : `<div class="pin-list">${rowsHtml}</div>`}
+      ${bodyHtml}
     `;
+    if (fullHtml === __lastPinHudHtml) return;
+    __lastPinHudHtml = fullHtml;
+    hud.innerHTML = fullHtml;
     const foldBtn = document.getElementById('pinFoldBtn');
     if (foldBtn) foldBtn.onclick = e => {
       e.stopPropagation();
@@ -204,10 +302,13 @@
     if (clearBtn) clearBtn.onclick = e => {
       e.stopPropagation();
       pinnedIds = [];
+      pinnedQuestIds = [];
       savePins();
+      savePinnedQuests();
       renderPinHud();
       if (currentTab === 'me') renderME();
-      toast('已清空全部收藏物品', 'accent');
+      if (currentTab === 'quests') renderQuests(true);
+      toast('已清空全部 PIN 物品与任务', 'accent');
     };
     hud.querySelectorAll('[data-pin-rm]').forEach(b => b.onclick = e => {
       e.stopPropagation();
@@ -216,6 +317,25 @@
     hud.querySelectorAll('[data-pin-open]').forEach(el => el.onclick = e => {
       if (e.target.closest('[data-pin-rm]')) return;
       openItemSheet(el.dataset.pinOpen);
+    });
+    hud.querySelectorAll('[data-pin-q-rm]').forEach(b => b.onclick = e => {
+      e.stopPropagation();
+      togglePinQuest(b.dataset.pinQRm);
+    });
+    hud.querySelectorAll('[data-pin-q-claim]').forEach(b => b.onclick = e => {
+      e.stopPropagation();
+      const res = bridgeCall('claimQuest', parseInt(b.dataset.pinQClaim, 10));
+      toast(res.msg, res.ok ? 'ok' : 'err');
+      if (res.ok) { haptic(16); notifyTutorialAction('claim_quest'); pollSnapshot(); }
+    });
+    hud.querySelectorAll('[data-pin-q-open]').forEach(el => el.onclick = e => {
+      if (e.target.closest('[data-pin-q-rm],[data-pin-q-claim]')) return;
+      const q = catalog.questById[el.dataset.pinQOpen];
+      if (!q) return;
+      questChapterId = q.ch;
+      window.__selQuestId = q.id;
+      switchTab('quests');
+      renderQuests(true);
     });
   }
 
@@ -607,14 +727,8 @@
       const n = nodesById.get(selectedNodeId);
       const body = document.getElementById('sheetBody');
       if (!n) closeSheet();
-      else if (body.dataset.nodeKey !== nodeKey(n)) renderNodeSheet(n.id);
-      else {
-        if (body.dataset.alertKey !== alertKey(n) && !confirmRemoveNodeId) refreshAlert(n);
-        document.getElementById('liveRate').textContent = rateLabel(n);
-        document.getElementById('liveOrder').textContent = orderLabel(n);
-        document.getElementById('liveStatus').textContent = STATUS_TEXT[n.status];
-        document.getElementById('liveDot').className = 'dot dot-' + n.status;
-      }
+      else if (body.dataset.nodeStructKey !== nodeStructKey(n)) renderNodeSheet(n.id);
+      else updateNodeSheetInPlace(n);
     }
     if (sheetKind) return;
     if (currentTab === 'lines') renderLines();
@@ -634,7 +748,14 @@
     pill.style.background = '#141517';
     pill.style.borderColor = themeLight ? '#141517' : 'rgba(236,236,230,0.28)';
 
-    document.getElementById('hudPerf').textContent = `${(snap.tickUs / 1000).toFixed(2)}ms`;
+    const { tps, mspt } = calcTps(snap.tickUs);
+    const perfEl = document.getElementById('hudPerf');
+    if (perfEl) {
+      const tpsTxt = `${tps.toFixed(1)} TPS`;
+      if (perfEl.textContent !== tpsTxt) perfEl.textContent = tpsTxt;
+      perfEl.style.color = tps >= 18 ? 'var(--ok)' : (tps >= 12 ? 'var(--warn)' : 'var(--err)');
+      perfEl.title = `MSPT: ${mspt.toFixed(2)} ms · 参考 MC 20 TPS (50ms/tick)`;
+    }
     const pBtn = document.getElementById('pauseBtn');
     const wantIcon = snap.paused ? 'play' : 'pause';
     if (pBtn.dataset.icon !== wantIcon) {
@@ -774,7 +895,6 @@
     scrimEl.classList.remove('hidden');
     const bodyEl = document.getElementById('sheetBody');
     bodyEl.scrollTop = 0;
-    requestAnimationFrame(() => { if (sheetKind === kind) bodyEl.scrollTop = 0; });
     if (tutActive) renderTutorial();
   }
   function closeSheet() {
@@ -784,6 +904,8 @@
     confirmRemoveNodeId = null;
     const panel = document.getElementById('sheetPanel');
     if (panel) panel.dataset.kind = '';
+    const bodyEl = document.getElementById('sheetBody');
+    if (bodyEl) { delete bodyEl.dataset.nodeKey; delete bodyEl.dataset.nodeStructKey; delete bodyEl.dataset.alertKey; }
     document.getElementById('sheetScrim').classList.add('hidden');
     if (tutActive) renderTutorial();
   }
@@ -960,6 +1082,117 @@
     return [n.id,n.mIdx,n.rIdx,n.en,n.pCores,n.stack,n.vTier,n.order,n.batch,n.cpu,n.limit,n.mode,n.pri,n.hatch,n.plock,Math.floor(n.mnt/10),snap.tier].join('/');
   }
 
+  function nodeStructKey(n) {
+    // Structural keys that require rebuilding sheetBody DOM (everything else updates in place with zero flicker!)
+    const m = catalog.machines[n.mIdx];
+    const next = catalog.tiers[n.vTier + 1];
+    const canUp = !!(next && !m.steamOnly && n.vTier < m.maxTier);
+    const upMap = canUp ? upgradeCostMap(m, n.vTier + 1) : null;
+    const upCanCraft = canUp ? !canAffordMap(Object.fromEntries(Object.entries(upMap).map(([k, v]) => [k, v * n.stack]))) : false;
+    const upOk = canUp ? (snap.tier > n.vTier && !upCanCraft) : false;
+    const repOkSig = catalog.machines.filter(c => c.replaces === m.id)
+      .map(c => canAffordMap(Object.fromEntries(Object.entries(c.cost).map(([id, q]) => [id, q * n.stack]))) ? 1 : 0).join('');
+    return [n.id, n.mIdx, n.vTier, n.cpu ? 1 : 0, n.stack > 1 ? 1 : 0, confirmRemoveNodeId === n.id ? 1 : 0, canUp ? 1 : 0, upCanCraft ? 1 : 0, upOk ? 1 : 0, repOkSig].join('/');
+  }
+
+  function updateNodeSheetInPlace(n) {
+    const body = document.getElementById('sheetBody');
+    if (!body) return;
+    const m = catalog.machines[n.mIdx];
+    const r = n.rIdx >= 0 ? catalog.recipes[n.rIdx] : null;
+    const safeMode = Math.max(0, Math.min(MODE_META.length - 1, Number(n.mode) || 0));
+    const parallelTotal = Math.round(m.parallelBase * (1 + n.pCores * 2) * n.stack);
+    body.dataset.nodeKey = nodeKey(n);
+
+    if (body.dataset.alertKey !== alertKey(n) && !confirmRemoveNodeId) refreshAlert(n);
+
+    const setTxt = (id, txt) => { const el = document.getElementById(id); if (el && el.textContent !== txt) el.textContent = txt; };
+    setTxt('liveRate', rateLabel(n));
+    setTxt('liveOrder', orderLabel(n));
+    setTxt('liveStatus', STATUS_TEXT[n.status]);
+    const dot = document.getElementById('liveDot');
+    if (dot) {
+      const cls = 'dot dot-' + n.status;
+      if (dot.className !== cls) dot.className = cls;
+    }
+    setTxt('liveParallel', `并行 ${n.limit ? Math.min(n.limit, parallelTotal) + '/' : ''}${parallelTotal} (叠放x${n.stack} / 核心${n.pCores}/16) · ${m.steamOnly ? '固定蒸汽型号' : m.perfectOC ? '4/4 无损超频' : '2/4 标准超频'}`);
+
+    const ordBtn = document.getElementById('orderBtn');
+    if (ordBtn) ordBtn.disabled = !!(n.cpu || !r || !Object.keys(r.out).length);
+    const stBtn = document.getElementById('actStackBtn');
+    if (stBtn) {
+      const want = `堆叠x${n.stack + 1}`;
+      if (stBtn.dataset.stackLabel !== want) {
+        stBtn.dataset.stackLabel = want;
+        stBtn.innerHTML = `${ic('plus', 11)}${want}`;
+      }
+    }
+    const togBtn = document.getElementById('actToggleBtn');
+    if (togBtn) {
+      const wantEn = n.en ? '1' : '0';
+      if (togBtn.dataset.enState !== wantEn) {
+        togBtn.dataset.enState = wantEn;
+        togBtn.className = `btn ${n.en ? 'warn' : 'ok'}`;
+        togBtn.innerHTML = `${ic(n.en ? 'pause' : 'play', 10)}${n.en ? '暂停' : '启动'}`;
+      }
+    }
+    const plBtn = document.getElementById('patternLockBtn');
+    if (plBtn) {
+      plBtn.className = `btn ${n.plock ? 'warn' : ''}`;
+      plBtn.textContent = n.plock ? '样板锁：仅手选配方（点此解锁）' : '样板锁：全兼容自动（点此锁定）';
+    }
+    setTxt('livePriLabel', `PRIORITY // ${PRI_LABELS[n.pri]}优先级（稀缺资源与电力先供给高优）`);
+    body.querySelectorAll('[data-set-pri]').forEach(btn => {
+      btn.classList.toggle('active', Number(btn.dataset.setPri) === n.pri);
+    });
+    if (m.kind === 'multi') {
+      setTxt('liveModeLabel', `WORK MODE // ${MODE_META[safeMode].name}`);
+      setTxt('liveModeDesc', MODE_META[safeMode].desc);
+      body.querySelectorAll('[data-set-mode]').forEach(btn => {
+        btn.classList.toggle('active', Number(btn.dataset.setMode) === safeMode);
+      });
+      setTxt('liveMntLabel', `MAINTENANCE // ${(n.mnt / 10).toFixed(0)}%${n.mnt < 600 ? '（效率略降）' : ''}`);
+      const mntFill = document.getElementById('liveMntFill');
+      if (mntFill) {
+        mntFill.style.width = `${n.mnt / 10}%`;
+        mntFill.style.background = n.mnt < 600 ? 'var(--warn)' : 'var(--ok)';
+      }
+      const mntBtn = document.getElementById('maintainBtn');
+      if (mntBtn) mntBtn.className = `btn sm ${n.mnt < 990 ? 'primary' : ''}`;
+      const hBtn = document.getElementById('hatchBtn');
+      if (hBtn) {
+        hBtn.disabled = n.hatch >= 2;
+        hBtn.textContent = n.hatch >= 2 ? '仓口已满级' : `升级仓口 Lv.${n.hatch + 1}`;
+      }
+      setTxt('liveHatchDesc', `当前结构：${HATCH_LABELS[n.hatch] || HATCH_LABELS[0]}（升级材料拆除时返还）`);
+      const capEl = document.getElementById('parallelCap');
+      if (capEl && capEl.value !== String(n.limit)) capEl.value = String(n.limit);
+    }
+    setTxt('programBtn', `电路与输入槽 · ${r?.circuit != null ? '电路 ' + r.circuit : '无电路'} · ${r ? r.name : '未设置'}`);
+
+    // Update active recipe card highlight in place without destroying DOM or scrolling!
+    body.querySelectorAll('[data-set-rec]').forEach(btn => {
+      const rec = catalog.recipeById[btn.dataset.setRec];
+      const isCur = rec && rec.idx === n.rIdx;
+      const wasCur = btn.classList.contains('active');
+      if (isCur !== wasCur) {
+        btn.classList.toggle('active', isCur);
+        const titleEl = btn.querySelector('.ef-rec-title');
+        if (titleEl) {
+          const oldTag = titleEl.querySelector('.ef-run-tag');
+          if (isCur && !oldTag) {
+            const sp = document.createElement('span');
+            sp.className = 'ef-run-tag';
+            sp.textContent = '当前进行中 ▸▸▸';
+            titleEl.appendChild(sp);
+          } else if (!isCur && oldTag) {
+            oldTag.remove();
+          }
+        }
+      }
+    });
+  }
+
   function rateLabel(n) {
     return `${fmt(n.cps)} 次/秒 · ${fmt(n.euFlow)} EU/t · ${fmt(n.steam)} L/s`;
   }
@@ -1090,6 +1323,7 @@
     const parallelTotal = Math.round(m.parallelBase * (1 + n.pCores * 2) * n.stack);
     const body = document.getElementById('sheetBody');
     body.dataset.nodeKey = nodeKey(n);
+    body.dataset.nodeStructKey = nodeStructKey(n);
     body.innerHTML = `
       <div class="card">
         <div class="card-row" style="align-items:flex-start;">
@@ -1101,7 +1335,7 @@
               <span class="tier-chip" style="color:${tObj.color};">${tObj.code}</span>
               ${n.ws ? '<span class="tag active mono">WS +15%</span>' : ''}
             </div>
-            <div class="sub tnum" style="margin-top:3px;">
+            <div class="sub tnum" id="liveParallel" style="margin-top:3px;">
               并行 ${n.limit?Math.min(n.limit,parallelTotal)+"/":""}${parallelTotal} (叠放x${n.stack} / 核心${n.pCores}/16) · ${m.steamOnly?'固定蒸汽型号':m.perfectOC ? '4/4 无损超频' : '2/4 标准超频'}
             </div>
             <div class="sub tnum" id="liveRate">${rateLabel(n)}</div>
@@ -1112,10 +1346,10 @@
         <div class="grid-3">
           <button id="orderBtn" class="btn primary" ${n.cpu || !r || !Object.keys(r.out).length?'disabled':''}>库存订单</button>
           <button id="actCoreBtn" class="btn">${ic('plus', 11)}并行核心</button>
-          <button id="actStackBtn" class="btn">${ic('plus', 11)}堆叠x${n.stack + 1}</button>
+          <button id="actStackBtn" class="btn" data-stack-label="堆叠x${n.stack + 1}">${ic('plus', 11)}堆叠x${n.stack + 1}</button>
           <button id="actCloneBtn" class="btn">${ic('copy', 11)}克隆</button>
           <button id="actMoveBtn" class="btn">${ic('move', 11)}搬迁</button>
-          <button id="actToggleBtn" class="btn ${n.en ? 'warn' : 'ok'}">${ic(n.en ? 'pause' : 'play', 10)}${n.en ? '暂停' : '启动'}</button>
+          <button id="actToggleBtn" class="btn ${n.en ? 'warn' : 'ok'}" data-en-state="${n.en ? '1' : '0'}">${ic(n.en ? 'pause' : 'play', 10)}${n.en ? '暂停' : '启动'}</button>
         </div>
         <div class="grid-2">
           <button id="linkCpu" class="btn ${n.cpu?'ok':''}" ${allowed.some(x=>!(x.eu<0||x.steam<0))?'':'disabled'}>${n.cpu?'断开 ME':'接入 ME 合成'}</button>
@@ -1124,28 +1358,28 @@
         ${n.cpu?`<button id="patternLockBtn" class="btn ${n.plock?'warn':''}">${n.plock?'样板锁：仅手选配方（点此解锁）':'样板锁：全兼容自动（点此锁定）'}</button>`:''}
         <div class="sub">${n.vTier<2?'全厂蒸汽分配':'无线电网 · 电容缓冲'} · ${n.cpu?(n.plock?'仅提供当前手选样板':'下单时自动换配方，手选优先'):'接入后仅按 ME 任务生产'}</div>
         <div class="mode-wrap">
-          <div class="micro-code mono">PRIORITY // ${PRI_LABELS[n.pri]}优先级（稀缺资源与电力先供给高优）</div>
+          <div class="micro-code mono" id="livePriLabel">PRIORITY // ${PRI_LABELS[n.pri]}优先级（稀缺资源与电力先供给高优）</div>
           <div class="pri-bar" role="group" aria-label="供电抢料优先级">
             ${PRI_LABELS.map((lbl, idx) => `<button data-set-pri="${idx}" class="mode-btn ${n.pri===idx?'active':''}">${lbl}</button>`).join('')}
           </div>
         </div>
         ${m.kind==='multi'?`
           <div class="mode-wrap">
-            <div class="micro-code mono">WORK MODE // ${MODE_META[safeMode].name}</div>
+            <div class="micro-code mono" id="liveModeLabel">WORK MODE // ${MODE_META[safeMode].name}</div>
             <div class="mode-bar" role="group" aria-label="多方块工作模式">
               ${MODE_META.map((mm, idx) => `<button data-set-mode="${idx}" class="mode-btn ${safeMode===idx?'active':''}">${mm.name}</button>`).join('')}
             </div>
-            <div class="sub tnum">${MODE_META[safeMode].desc}</div>
+            <div class="sub tnum" id="liveModeDesc">${MODE_META[safeMode].desc}</div>
           </div>
           <div class="card-row mnt-row">
             <div style="flex:1;min-width:0;">
-              <div class="micro-code mono">MAINTENANCE // ${(n.mnt/10).toFixed(0)}%${n.mnt<600?'（效率略降）':''}</div>
-              <div class="bar-track" style="height:4px;margin-top:3px;"><div class="bar-fill" style="width:${n.mnt/10}%;background:${n.mnt<600?'var(--warn)':'var(--ok)'};"></div></div>
+              <div class="micro-code mono" id="liveMntLabel">MAINTENANCE // ${(n.mnt/10).toFixed(0)}%${n.mnt<600?'（效率略降）':''}</div>
+              <div class="bar-track" style="height:4px;margin-top:3px;"><div id="liveMntFill" class="bar-fill" style="width:${n.mnt/10}%;background:${n.mnt<600?'var(--warn)':'var(--ok)'};"></div></div>
             </div>
             <button id="maintainBtn" class="btn sm ${n.mnt<990?'primary':''}">检修</button>
             <button id="hatchBtn" class="btn sm" ${n.hatch>=2?'disabled':''}>${n.hatch>=2?'仓口已满级':`升级仓口 Lv.${n.hatch+1}`}</button>
           </div>
-          <div class="sub">当前结构：${HATCH_LABELS[n.hatch] || HATCH_LABELS[0]}（升级材料拆除时返还）</div>
+          <div class="sub" id="liveHatchDesc">当前结构：${HATCH_LABELS[n.hatch] || HATCH_LABELS[0]}（升级材料拆除时返还）</div>
           <select id="parallelCap" class="search-input" aria-label="并行上限">${[0,1,4,16].map(v=>`<option value="${v}" ${n.limit===v?'selected':''}>并行上限 · ${v||'全部'}${v?' 路':''}</option>`).join('')}</select>`:''}
         ${canUpgrade?(() => {
           const upMap = Object.fromEntries(Object.entries(upgradeCostMap(m, n.vTier + 1)).map(([k, v]) => [k, v * n.stack]));
@@ -1181,7 +1415,6 @@
     refreshAlert(n);
     if (resetScroll) {
       body.scrollTop = 0;
-      requestAnimationFrame(() => { if (sheetKind === 'node' && selectedNodeId === n.id) body.scrollTop = 0; });
     } else {
       body.scrollTop = prevScrollTop;
     }
@@ -1189,7 +1422,7 @@
       const res=bridgeCall('craft',action,value,n.id);
       if(!res)return toast('操作失败，请重试','err');
       toast(res.msg || '请使用 Android 版',res.ok?'ok':'err');
-      if(res.ok){pollSnapshot();renderNodeSheet(n.id, false);}
+      if(res.ok) pollSnapshot();
     };
     const cap=body.querySelector('#parallelCap');
     if(cap)cap.onchange=()=>change('parallel',cap.value);
@@ -1460,13 +1693,12 @@
     });
 
     const box = document.getElementById('linesList');
-    document.getElementById('lineSummary').textContent=`共 ${all.length} 台　运行 ${all.filter(n=>n.status===1).length}　异常 ${all.filter(n=>n.en&&n.status>=2&&n.status<=6).length}`;
-    if (all.length === 0) {
-      box.innerHTML = `<div class="card"><div class="sub" style="text-align:center;padding:18px;">当前筛选下无机器记录</div></div>`;
-      return;
-    }
-
-    box.innerHTML = all.map(n => {
+    const summaryTxt = `共 ${all.length} 台　运行 ${all.filter(n=>n.status===1).length}　异常 ${all.filter(n=>n.en&&n.status>=2&&n.status<=6).length}`;
+    const sumEl = document.getElementById('lineSummary');
+    if (sumEl.textContent !== summaryTxt) sumEl.textContent = summaryTxt;
+    const html = all.length === 0
+      ? `<div class="card"><div class="sub" style="text-align:center;padding:18px;">当前筛选下无机器记录</div></div>`
+      : all.map(n => {
       const m = catalog.machines[n.mIdx];
       const r = n.activeIdx >= 0 ? catalog.recipes[n.activeIdx] : null;
       const tObj = catalog.tiers[Math.min(n.vTier, catalog.tiers.length - 1)];
@@ -1497,6 +1729,9 @@
         </div>
       </div>`;
     }).join('');
+    if (box.dataset.lastHtml === html) return;
+    box.dataset.lastHtml = html;
+    box.innerHTML = html;
 
     box.querySelectorAll('[data-locate-node]').forEach(btn => btn.onclick = e => {
       e.stopPropagation();
@@ -2012,16 +2247,17 @@
     }).sort((a, b) => Number(isPinned(b.id)) - Number(isPinned(a.id)));
 
     const box = document.getElementById('meList');
-    document.getElementById('meSummary').textContent=`${list.length} 种　收藏 ${pinnedIds.length}　净消耗 ${list.filter(x=>itemStateByIdx.get(x.idx)?.[2]<-1e-4).length} 种`;
-    if (list.length === 0) {
-      const emptyMsg = meFilter === 'pinned'
-        ? '尚未收藏任何物品。在物品右上角点击 ★ 即可固定到工厂区左上角实时监控 I/O。'
-        : '无匹配物品（切换「全部」可浏览 全部物品与零件）';
-      box.innerHTML = `<div class="card"><div class="sub" style="text-align:center;padding:16px;">${emptyMsg}</div></div>`;
-      return;
-    }
-
-    box.innerHTML = list.map(it => {
+    const meSumTxt = `${list.length} 种　收藏 ${pinnedIds.length}　净消耗 ${list.filter(x=>itemStateByIdx.get(x.idx)?.[2]<-1e-4).length} 种`;
+    const meSumEl = document.getElementById('meSummary');
+    if (meSumEl.textContent !== meSumTxt) meSumEl.textContent = meSumTxt;
+    const html = list.length === 0
+      ? (() => {
+        const emptyMsg = meFilter === 'pinned'
+          ? '尚未收藏任何物品。在物品右上角点击 ★ 即可固定到工厂区左上角实时监控 I/O。'
+          : '无匹配物品（切换「全部」可浏览 全部物品与零件）';
+        return `<div class="card"><div class="sub" style="text-align:center;padding:16px;">${emptyMsg}</div></div>`;
+      })()
+      : list.map(it => {
       const row = itemStateByIdx.get(it.idx);
       const st = row ? row[1] : 0, net = row ? row[2] : 0, prod = row ? row[3] : 0, cons = row ? row[4] : 0, vf = row ? row[6] === 1 : false, cap = row ? row[7] : (it.fluid ? 100000 : 5000);
       const pct = Math.min(100, (st / Math.max(1, cap)) * 100);
@@ -2058,6 +2294,9 @@
         </div>
       </div>`;
     }).join('');
+    if (box.dataset.lastHtml === html) return;
+    box.dataset.lastHtml = html;
+    box.innerHTML = html;
     box.querySelectorAll('[data-pin-toggle]').forEach(btn => btn.onclick = e => {
       e.stopPropagation();
       togglePin(btn.dataset.pinToggle);
@@ -2075,6 +2314,9 @@
     const nextCoil = catalog.coils[snap.coil + 1];
     const sgHave = stockOf(catalog.itemById.stargate.idx);
     const box = document.getElementById('specialList');
+    const spKey = [snap.coil, snap.bee, snap.crop, snap.gf, snap.eoh.join(','), fmt(snap.storMult), snap.wTuned.join(''), sgHave, ...['sg_chevron','sg_frame','sg_core','graviton_shard','circ_max'].map(id => fmt(stockOf(catalog.itemById[id].idx)))].join('|');
+    if (box.dataset.lastKey === spKey) return;
+    box.dataset.lastKey = spKey;
 
     box.innerHTML = `<div class="ops-head"><strong>专项升级</strong><span>线圈 ×${curCoil.bonusSpeed}　蜂群 Lv.${snap.bee}　作物基因 ${snap.crop}/31</span></div>
       <div class="card">
@@ -2250,7 +2492,7 @@
       if (ev.ready) totalReady++;
       return ev;
     });
-    const qKey = [questChapterId, showSavePanel ? 1 : 0, window.__selQuestId || '', evals.map(e => (e.done ? 2 : e.ready ? 1 : 0)).join(''), snap.tier].join('|');
+    const qKey = [questChapterId, showSavePanel ? 1 : 0, window.__selQuestId || '', pinnedQuestIds.join(','), evals.map(e => (e.done ? 2 : e.ready ? 1 : 0)).join(''), snap.tier].join('|');
     if (!force && qKey === __lastQuestKey && box.querySelector('.bqt-canvas')) return;
     __lastQuestKey = qKey;
     window.__lastRenderedQuestCh = questChapterId;
@@ -2286,17 +2528,20 @@
       </div>
     `;
 
-    const saveCard = showSavePanel ? `
+    const saveCard = showSavePanel ? (() => {
+      const { tps, mspt } = calcTps(snap.tickUs);
+      return `
       <div class="card">
         <div class="micro-code mono">DATA // ENGINE STATUS</div>
-        <div class="sub tnum">运行时长 ${fmtDur(snap.playSec)} · 已部署 ${snap.nodes.length} 台 · Tick ${(snap.tickUs / 1000).toFixed(2)} ms</div>
+        <div class="sub tnum">运行时长 ${fmtDur(snap.playSec)} · 已部署 ${snap.nodes.length} 台 · ${tps.toFixed(1)} TPS (MSPT ${mspt.toFixed(2)} ms)</div>
         <div class="grid-3">
           <button id="expSaveBtn" class="btn sm">导出存档</button>
           <button id="impSaveBtn" class="btn sm">导入存档</button>
           <button id="resetSaveBtn" class="btn sm danger">重置存档</button>
         </div>
       </div>
-    ` : '';
+    `;
+    })() : '';
 
     // 2. Horizontal 12-Chapter Sector Strip
     const CH_SHORT = {
@@ -2419,7 +2664,9 @@
       const iconIt = firstReq ? catalog.itemById[firstReq] : null;
       const iconUrl = iconIt ? GTSprites.getItemIconUrl(iconIt, catalog.tiers[iconIt.tier]?.color) : '';
       const badge = ev.done ? '✓' : (ev.ready ? '!' : (!ev.unlocked ? '×' : '·'));
+      const qPinned = isQuestPinned(q.id);
       return `<button class="bqt-node ${cls} ${sel}" data-sel-q="${esc(q.id)}" style="left:${p.x}px;top:${p.y}px;width:${NODE_W}px;height:${NODE_H}px;">
+        ${qPinned ? '<span class="bqt-pin-star" title="已追踪到工厂左上角">★</span>' : ''}
         <span class="bqt-tier mono" style="color:${cls==='ready'?'#141517':tObj.color};">${tObj.code}</span>
         ${iconUrl ? `<img class="bqt-icon" src="${iconUrl}" alt="">` : `<span class="bqt-code mono">Q${pos+1}</span>`}
         <span class="bqt-title">${esc(q.title)}</span>
@@ -2492,7 +2739,10 @@
               <span class="card-title" style="font-size:13.5px;">${esc(q.title)}</span>
             </div>
           </div>
-          ${statusBadge}
+          <div style="display:flex;align-items:center;gap:5px;flex-shrink:0;">
+            <button id="pinQuestBtn" class="btn sm ${isQuestPinned(q.id) ? 'primary' : ''}" data-pin-quest="${esc(q.id)}" title="追踪到工厂区左上角">${isQuestPinned(q.id) ? '★ 已追踪' : '☆ 追踪'}</button>
+            ${statusBadge}
+          </div>
         </div>
         ${depHtml}
         <div class="sub strong">${esc(q.desc)}</div>
@@ -2546,6 +2796,9 @@
         if (res.ok) { haptic(18); pollSnapshot(); }
       };
     }
+
+    const pinQBtn = document.getElementById('pinQuestBtn');
+    if (pinQBtn) pinQBtn.onclick = () => togglePinQuest(pinQBtn.dataset.pinQuest);
 
     box.querySelectorAll('[data-claim-q]').forEach(b => b.onclick = () => {
       const res = bridgeCall('claimQuest', parseInt(b.dataset.claimQ, 10));
