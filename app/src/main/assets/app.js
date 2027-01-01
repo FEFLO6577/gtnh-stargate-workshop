@@ -716,11 +716,13 @@
         b.disabled = !ready;
         b.classList.toggle('primary', ready);
         const card = b.closest('.card');
-        card.style.opacity = ready ? '' : '.68';
-        const pills = card.querySelector('.io-pills');
+        if (card) card.classList.toggle('is-locked', !ready);
+        const pills = card?.querySelector('.io-pills');
         if (pills) pills.innerHTML = renderCostPills(cost);
-        const missBtn = card.querySelector('[data-craft-miss]');
-        if (missBtn) missBtn.classList.toggle('hidden', ready);
+        const missBtn = card?.querySelector('[data-craft-miss]');
+        if (missBtn && missBtn.classList.contains('hidden') !== ready) {
+          missBtn.classList.toggle('hidden', ready);
+        }
       }
     }
     if (sheetKind === 'upgrade' && refreshUpgrade) refreshUpgrade();
@@ -737,6 +739,7 @@
     }
     if (currentTab === 'lines') renderLines();
     else if (currentTab === 'me') renderME();
+    else if (currentTab === 'nei' && window.GTNei) window.GTNei.refreshStock();
     else if (currentTab === 'special') renderSpecial();
     else if (currentTab === 'quests') renderQuests();
 
@@ -807,6 +810,7 @@
     const hud = document.getElementById('aeHud');
     if (!hud || !catalog || !snap) return;
     hud.classList.toggle('on-grid', currentTab === 'grid');
+    hud.classList.toggle('on-nei', currentTab === 'nei');
     if (sheetKind) {
       hud.classList.add('hidden');
       return;
@@ -1091,24 +1095,41 @@
     registry: 'GTNH 2.9.2 // INDEX',
   };
   let sheetOpenedAt = 0;
-  function openSheet(title, kind) {
+  function openSheet(title, kind, deferReveal = false) {
     refreshUpgrade = null;
     sheetKind = kind;
-    if (document.activeElement && typeof document.activeElement.blur === 'function') {
-      document.activeElement.blur();
+    const active = document.activeElement;
+    if (active && typeof active.blur === 'function' && !active.closest?.('#sheetPanel')) {
+      active.blur();
     }
+    document.getElementById('aeHud')?.classList.add('hidden');
     const panel = document.getElementById('sheetPanel');
+    const scrimEl = document.getElementById('sheetScrim');
     if (panel) panel.dataset.kind = kind || '';
+    if (scrimEl) scrimEl.dataset.kind = kind || '';
     const codeEl = document.getElementById('sheetCode');
     if (codeEl) codeEl.textContent = SHEET_CODES[kind] || 'PANEL';
     document.getElementById('sheetTitle').textContent = title;
-    const scrimEl = document.getElementById('sheetScrim');
-    const wasHidden = scrimEl.classList.contains('hidden');
-    if (wasHidden) sheetOpenedAt = performance.now();
-    scrimEl.classList.remove('hidden');
     const bodyEl = document.getElementById('sheetBody');
-    bodyEl.scrollTop = 0;
+    if (bodyEl) {
+      if (kind !== 'node') { delete bodyEl.dataset.nodeKey; delete bodyEl.dataset.nodeStructKey; delete bodyEl.dataset.alertKey; }
+      bodyEl.scrollTop = 0;
+    }
+    const wasHidden = scrimEl.classList.contains('hidden');
+    if (deferReveal) {
+      if (wasHidden) sheetOpenedAt = performance.now();
+    } else {
+      if (wasHidden) sheetOpenedAt = performance.now();
+      scrimEl.classList.remove('hidden');
+    }
     if (tutActive) renderTutorial();
+  }
+  function revealSheet() {
+    const scrimEl = document.getElementById('sheetScrim');
+    if (scrimEl && scrimEl.classList.contains('hidden')) {
+      sheetOpenedAt = performance.now();
+      scrimEl.classList.remove('hidden');
+    }
   }
   function closeSheet() {
     refreshUpgrade = null;
@@ -1117,21 +1138,25 @@
     confirmRemoveNodeId = null;
     const panel = document.getElementById('sheetPanel');
     if (panel) panel.dataset.kind = '';
+    const scrimEl = document.getElementById('sheetScrim');
+    if (scrimEl) scrimEl.dataset.kind = '';
     const bodyEl = document.getElementById('sheetBody');
     if (bodyEl) { delete bodyEl.dataset.nodeKey; delete bodyEl.dataset.nodeStructKey; delete bodyEl.dataset.alertKey; }
-    document.getElementById('sheetScrim').classList.add('hidden');
+    scrimEl.classList.add('hidden');
     if (tutActive) renderTutorial();
   }
 
   /* ---------- Build Picker Sheet ---------- */
   function openBuildSheet() {
     clearBrush();
-    openSheet('机器建造目录', 'build');
+    openSheet('机器建造目录', 'build', true);
     const body = document.getElementById('sheetBody');
     const picker = (key,label,entries) => `<select class="search-input" aria-label="${label}" data-filter="${key}">
       <option value="">全部${label}</option>${entries.map(([v,t]) => `<option value="${v}" ${String(v)===build[key]?'selected':''}>${esc(t)}</option>`).join('')}</select>`;
     const values = key => [...new Set(catalog.machines.map(m => m[key]))];
-    body.innerHTML = `<div class="card build-options">
+    const wrap = document.createDocumentFragment();
+    const tmp = document.createElement('div');
+    tmp.innerHTML = `<div class="card build-options">
       <input id="buildSearchInput" class="search-input" placeholder="机器、配方或产物" value="${esc(buildQuery)}">
       <div class="grid-2">
         ${picker('tier','电压',catalog.tiers.map(t=>[t.id,t.code]))}
@@ -1143,6 +1168,8 @@
       <span class="sub" id="buildCount"></span><button class="btn sm" id="clearBuild">重置</button></div>
       <div class="sub">默认列出基础型号。选电压可查看该档型号和完整造价。</div>
     </div><div id="buildList" class="build-grid"></div>`;
+    while (tmp.firstChild) wrap.appendChild(tmp.firstChild);
+    body.replaceChildren(wrap);
     body.querySelector('#buildSearchInput').oninput = e => { buildQuery = e.target.value; renderBuildSheet(); };
     body.querySelectorAll('[data-filter]').forEach(el => el.onchange = () => {
       build[el.dataset.filter] = el.value;
@@ -1151,6 +1178,7 @@
     body.querySelector('#buildReady').onchange = e => { build.ready = e.target.checked; renderBuildSheet(); };
     body.querySelector('#clearBuild').onclick = () => { resetBuild(); openBuildSheet(); };
     renderBuildSheet();
+    revealSheet();
   }
 
   function resetBuild() {
@@ -1160,7 +1188,8 @@
 
   function renderBuildSheet() {
     const body = document.getElementById('buildList');
-    body.scrollTop=0;
+    if (!body) return;
+    body.scrollTop = 0;
     const q = buildQuery.trim().toLowerCase();
     const tierOf = m => build.tier === '' ? m.minTier : Number(build.tier);
     const list = catalog.machines.filter(m => {
@@ -1170,7 +1199,8 @@
       if (build.ready && !canAffordMap(modelCost(m,tier))) return false;
       return !q || m.search.includes(q);
     }).sort((a,b)=>a.minTier-b.minTier);
-    document.getElementById('buildCount').textContent = list.length + ' 种';
+    const countEl = document.getElementById('buildCount');
+    if (countEl) countEl.textContent = list.length + ' 种';
     const cards = list.map(m => {
       const tObj = catalog.tiers[tierOf(m)];
       const cost = modelCost(m,tierOf(m));
@@ -1178,7 +1208,7 @@
       const thumb = GTSprites.getMachineThumbUrl(m, tObj.color);
       const modTag = m.mod !== 'GTNH' ? `<span class="tag mod-${m.mod}">${m.mod}</span>` : '';
       const repTag = m.replaces ? `<span class="tag">替换 ${esc(catalog.machineById[m.replaces].name)}</span>` : '';
-      return `<div class="card model-card" style="--model:${tObj.color};${ok ? '' : 'opacity:0.68;'}">
+      return `<div class="card model-card${ok ? '' : ' is-locked'}" style="--model:${tObj.color};">
         <div class="card-row" style="align-items:flex-start;">
           <img class="machine-thumb" src="${thumb}" alt="" />
           <div style="flex:1;min-width:0;">
@@ -1202,7 +1232,11 @@
       </div>`;
     }).join('');
 
-    body.innerHTML = cards || '<div class="sub">无匹配机器，请调整筛选。</div>';
+    const tmp = document.createElement('div');
+    tmp.innerHTML = cards || '<div class="sub">无匹配机器，请调整筛选。</div>';
+    const frag = document.createDocumentFragment();
+    while (tmp.firstChild) frag.appendChild(tmp.firstChild);
+    body.replaceChildren(frag);
     body.querySelectorAll('[data-craft-miss]').forEach(b => b.onclick = () => {
       const m = catalog.machineById[b.dataset.craftMiss];
       if (!m) return;
@@ -1775,7 +1809,7 @@
     const it = catalog.itemById[itemId];
     if (!it) return;
     sheetItemId = itemId;
-    openSheet(`${it.name}  ${it.formula}`, 'item');
+    openSheet(`${it.name}  ${it.formula}`, 'item', true);
     const row = itemStateByIdx.get(it.idx);
     const st = row ? row[1] : 0, net = row ? row[2] : 0, vf = row ? row[6] === 1 : false;
 
@@ -1856,6 +1890,7 @@
             </div>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+            <button id="itemNeiBtn" class="btn">NEI 查表</button>
             <button id="itemPinBtn" class="btn ${isPinned(itemId) ? 'primary' : ''}">${isPinned(itemId) ? '★ 已收藏' : '☆ 收藏到左上角'}</button>
             <button id="itemVoidBtn" class="btn ${vf ? 'warn' : ''}">${vf ? '溢流阀: 开' : '溢流阀: 关'}</button>
           </div>
@@ -1907,6 +1942,10 @@
         if (ordSel) ordSel.value = itemId;
       }
     });
+    document.getElementById('itemNeiBtn').onclick = () => {
+      closeSheet();
+      openInNei(itemId, 'recipe');
+    };
     document.getElementById('itemPinBtn').onclick = () => {
       togglePin(itemId);
     };
@@ -1943,6 +1982,7 @@
       syncBrushBanner();
       toast(`已选 ${catalog.machineById[mId].name}，选址后点确认`, 'accent');
     });
+    revealSheet();
   }
 
   /* ---------- TAB 2: Production Lines Overview ---------- */
@@ -2190,116 +2230,169 @@
       aeSelectedCpu = best;
     }
     const checked = new Set(entries.map(([id]) => id));
-    openSheet(`AE 补齐缺料 · ${title}`, 'missing');
-    const body = document.getElementById('sheetBody');
-    let lastPlan = null;
-
-    const render = () => {
+    const computePlan = () => {
       const activePairs = entries.filter(([id]) => checked.has(id));
-      if (activePairs.length > 0) {
-        lastPlan = bridgeCall('craft', 'planBatch:' + aeSelectedCpu, JSON.stringify(activePairs), 0);
-      } else {
-        lastPlan = { ok: false, cpu: aeSelectedCpu, ready: 0, total: 0, items: [], msg: '未勾选任何缺料项' };
-      }
-      const planById = new Map((lastPlan?.items || []).map(x => [x.id, x]));
-      const readyCount = lastPlan?.ready || 0;
+      const plan = activePairs.length > 0
+        ? bridgeCall('craft', 'planBatch:' + aeSelectedCpu, JSON.stringify(activePairs), 0)
+        : { ok: false, cpu: aeSelectedCpu, ready: 0, total: 0, items: [], msg: '未勾选任何缺料项' };
+      return { activePairs, plan };
+    };
 
-      const cpuBtns = Array.from({ length: numCpus }, (_, c) => {
-        const cnt = cpuCount(c);
-        return `<button type="button" class="miss-cpu-btn ${aeSelectedCpu === c ? 'active' : ''}" data-miss-cpu="${c}">
-          <span>CPU #${c + 1}</span>
-          <small class="mono tnum">${cnt}/16</small>
-        </button>`;
-      }).join('');
+    // Pre-compute initial plan BEFORE revealing sheet to eliminate flash / empty frame
+    const init = computePlan();
+    const initPlanById = new Map((init.plan?.items || []).map(x => [x.id, x]));
+    const initReady = init.plan?.ready || 0;
 
-      const rows = entries.map(([id, missQty]) => {
-        const it = catalog.itemById[id];
-        const tc = catalog.tiers[it.tier]?.color;
-        const need = Number(costMap[id]) || 0;
-        const have = stockOf(it.idx);
-        const on = checked.has(id);
-        const info = on ? planById.get(id) : null;
-        const cls = !on ? 'off' : (info?.ok ? 'ok' : 'err');
-        const missText = info?.missing?.length
-          ? '缺：' + info.missing.slice(0, 3).map(([i, q]) => `${catalog.items[i]?.name || i}×${fmt(q)}`).join('、') + (info.missing.length > 3 ? ' 等' : '')
-          : '';
-        const statusLine = !on
+    openSheet(`AE 补齐缺料 · ${title}`, 'missing', true);
+    const body = document.getElementById('sheetBody');
+
+    const cpuBtns = Array.from({ length: numCpus }, (_, c) => {
+      const cnt = cpuCount(c);
+      return `<button type="button" class="miss-cpu-btn ${aeSelectedCpu === c ? 'active' : ''}" data-miss-cpu="${c}">
+        <span>CPU #${c + 1}</span>
+        <small class="mono tnum">${cnt}/16</small>
+      </button>`;
+    }).join('');
+
+    const rowMeta = (id, missQty, info, on) => {
+      const missText = info?.missing?.length
+        ? '缺：' + info.missing.slice(0, 3).map(([i, q]) => `${catalog.items[i]?.name || i}×${fmt(q)}`).join('、') + (info.missing.length > 3 ? ' 等' : '')
+        : '';
+      return {
+        cls: !on ? 'off' : (info?.ok ? 'ok' : 'err'),
+        tagCls: !on ? '' : (info?.ok ? 'ok' : 'warn'),
+        tagTxt: !on ? '跳过' : (info?.ok ? '可合成' : '缺前置'),
+        statusColor: !on ? 'var(--muted)' : (info?.ok ? 'var(--ok)' : 'var(--err)'),
+        statusLine: !on
           ? '已跳过（不占用共享原料）'
           : (info?.ok
             ? `可自动合成 · ${info.steps} 步`
-            : esc(info?.msg || '无法自动合成') + (missText ? ` · ${esc(missText)}` : ''));
-        return `<div class="miss-row ${cls}">
-          <input type="checkbox" class="miss-check" data-miss-toggle="${esc(id)}" ${on ? 'checked' : ''} aria-label="勾选 ${esc(it.name)}">
-          <img class="item-icon" src="${GTSprites.getItemIconUrl(it, tc)}" alt="" />
-          <div class="miss-info">
-            <div class="miss-head">
-              <span class="miss-name">${esc(it.name)}</span>
-              <span class="tag ${!on ? '' : (info?.ok ? 'ok' : 'warn')} mono tnum">${!on ? '跳过' : (info?.ok ? '可合成' : '缺前置')}</span>
-            </div>
-            <div class="sub tnum">现有 ${fmt(have)} / 需要 ${fmt(need)} · <b>补 ${fmt(missQty)}</b>${it.fluid ? ' L' : ''}</div>
-            <div class="sub" style="color:${!on ? 'var(--muted)' : (info?.ok ? 'var(--ok)' : 'var(--err)')};">${statusLine}</div>
-          </div>
-          <div class="miss-acts">
-            <button type="button" class="btn sm" data-miss-detail="${esc(id)}" data-miss-qty="${missQty}">树</button>
-            <button type="button" class="btn sm" data-miss-src="${esc(id)}">源</button>
-          </div>
-        </div>`;
-      }).join('');
-
-      body.innerHTML = `
-        <div class="card">
-          <div class="micro-code mono">AE2 // SHARED-STOCK BATCH PLAN</div>
-          <div class="sub">按勾选顺序共享核算库存原料，避免重复扣减。点「树」可查看单项依赖树，点「源」可查配方与部署上游。</div>
-          <div class="miss-cpu-strip">${cpuBtns}</div>
-          <div class="card-row">
-            <span class="sub tnum">缺料 ${entries.length} 项 · 勾选 ${activePairs.length} 项</span>
-            <span class="sub tnum" style="font-weight:800;color:${readyCount > 0 ? 'var(--ok)' : 'var(--warn)'};">可合成 ${readyCount} 项</span>
-          </div>
-        </div>
-        <div class="miss-list">${rows}</div>
-        <div class="miss-foot">
-          <button type="button" class="btn" id="missCancelBtn">关闭</button>
-          <button type="button" class="btn" id="missSubmitBtn" ${readyCount > 0 ? '' : 'disabled'}>提交 (${readyCount})</button>
-          <button type="button" class="btn primary" id="missTrackBtn" ${readyCount > 0 ? '' : 'disabled'}>提交并追踪 (${readyCount})</button>
-        </div>
-      `;
-
-      body.querySelectorAll('[data-miss-cpu]').forEach(b => b.onclick = () => {
-        aeSelectedCpu = Number(b.dataset.missCpu);
-        render();
-      });
-      body.querySelectorAll('[data-miss-toggle]').forEach(cb => cb.onchange = () => {
-        if (cb.checked) checked.add(cb.dataset.missToggle);
-        else checked.delete(cb.dataset.missToggle);
-        render();
-      });
-      body.querySelectorAll('[data-miss-detail]').forEach(b => b.onclick = () => {
-        const it = catalog.itemById[b.dataset.missDetail];
-        if (it) terminal(it, Number(b.dataset.missQty) || 1);
-      });
-      body.querySelectorAll('[data-miss-src]').forEach(b => b.onclick = () => openItemSheet(b.dataset.missSrc));
-      body.querySelector('#missCancelBtn').onclick = closeSheet;
-
-      const doSubmit = (track) => {
-        if (!hasNative) return toast('自动合成需要 Android 模拟引擎', 'err');
-        const pairs = entries.filter(([id]) => checked.has(id));
-        if (!pairs.length) return;
-        const res = bridgeCall('craft', 'submitBatch:' + aeSelectedCpu, JSON.stringify(pairs), 0);
-        toast(res?.msg || '提交失败', res?.ok ? 'ok' : 'err');
-        if (res?.ok) {
-          if (context && context.kind === 'place') addPendingBuild(context);
-          haptic(14);
-          pollSnapshot();
-          if (track) showJobs();
-          else closeSheet();
-        } else {
-          render();
-        }
+            : (info?.msg || '无法自动合成') + (missText ? ` · ${missText}` : '')),
       };
-      body.querySelector('#missSubmitBtn').onclick = () => doSubmit(false);
-      body.querySelector('#missTrackBtn').onclick = () => doSubmit(true);
     };
-    render();
+
+    const rowsHtml = entries.map(([id, missQty]) => {
+      const it = catalog.itemById[id];
+      const tc = catalog.tiers[it.tier]?.color;
+      const need = Number(costMap[id]) || 0;
+      const have = stockOf(it.idx);
+      const on = checked.has(id);
+      const meta = rowMeta(id, missQty, on ? initPlanById.get(id) : null, on);
+      return `<div class="miss-row ${meta.cls}" data-miss-row="${esc(id)}">
+        <input type="checkbox" class="miss-check" data-miss-toggle="${esc(id)}" ${on ? 'checked' : ''} aria-label="勾选 ${esc(it.name)}">
+        <img class="item-icon" src="${GTSprites.getItemIconUrl(it, tc)}" alt="" />
+        <div class="miss-info">
+          <div class="miss-head">
+            <span class="miss-name">${esc(it.name)}</span>
+            <span class="tag ${meta.tagCls} mono tnum" data-miss-tag="${esc(id)}">${meta.tagTxt}</span>
+          </div>
+          <div class="sub tnum">现有 ${fmt(have)} / 需要 ${fmt(need)} · <b>补 ${fmt(missQty)}</b>${it.fluid ? ' L' : ''}</div>
+          <div class="sub" data-miss-status="${esc(id)}" style="color:${meta.statusColor};">${esc(meta.statusLine)}</div>
+        </div>
+        <div class="miss-acts">
+          <button type="button" class="btn sm" data-miss-detail="${esc(id)}" data-miss-qty="${missQty}">树</button>
+          <button type="button" class="btn sm" data-miss-src="${esc(id)}">源</button>
+        </div>
+      </div>`;
+    }).join('');
+
+    const tmp = document.createElement('div');
+    tmp.innerHTML = `
+      <div class="card">
+        <div class="micro-code mono">AE2 // SHARED-STOCK BATCH PLAN</div>
+        <div class="sub">按勾选顺序共享核算库存原料，避免重复扣减。点「树」可查看单项依赖树，点「源」可查配方与部署上游。</div>
+        <div class="miss-cpu-strip">${cpuBtns}</div>
+        <div class="card-row">
+          <span class="sub tnum" id="missTotalLine">缺料 ${entries.length} 项 · 勾选 ${init.activePairs.length} 项</span>
+          <span class="sub tnum" id="missReadyLine" style="font-weight:800;color:${initReady > 0 ? 'var(--ok)' : 'var(--warn)'};">可合成 ${initReady} 项</span>
+        </div>
+      </div>
+      <div class="miss-list">${rowsHtml}</div>
+      <div class="miss-foot">
+        <button type="button" class="btn" id="missCancelBtn">关闭</button>
+        <button type="button" class="btn" id="missSubmitBtn" ${initReady > 0 ? '' : 'disabled'}>提交 (${initReady})</button>
+        <button type="button" class="btn primary" id="missTrackBtn" ${initReady > 0 ? '' : 'disabled'}>提交并追踪 (${initReady})</button>
+      </div>
+    `;
+    const frag = document.createDocumentFragment();
+    while (tmp.firstChild) frag.appendChild(tmp.firstChild);
+    body.replaceChildren(frag);
+    revealSheet();
+
+    // In-place patch on CPU / checkbox changes — zero DOM teardown, zero icon flicker
+    const patch = () => {
+      const { activePairs, plan } = computePlan();
+      const planById = new Map((plan?.items || []).map(x => [x.id, x]));
+      const readyCount = plan?.ready || 0;
+
+      body.querySelectorAll('[data-miss-cpu]').forEach(b => {
+        b.classList.toggle('active', Number(b.dataset.missCpu) === aeSelectedCpu);
+      });
+      const totalEl = body.querySelector('#missTotalLine');
+      if (totalEl) totalEl.textContent = `缺料 ${entries.length} 项 · 勾选 ${activePairs.length} 项`;
+      const readyEl = body.querySelector('#missReadyLine');
+      if (readyEl) {
+        readyEl.textContent = `可合成 ${readyCount} 项`;
+        readyEl.style.color = readyCount > 0 ? 'var(--ok)' : 'var(--warn)';
+      }
+      for (const [id, missQty] of entries) {
+        const on = checked.has(id);
+        const meta = rowMeta(id, missQty, on ? planById.get(id) : null, on);
+        const rowEl = body.querySelector(`[data-miss-row="${CSS.escape(id)}"]`);
+        if (rowEl) rowEl.className = `miss-row ${meta.cls}`;
+        const tagEl = body.querySelector(`[data-miss-tag="${CSS.escape(id)}"]`);
+        if (tagEl) {
+          tagEl.className = `tag ${meta.tagCls} mono tnum`;
+          tagEl.textContent = meta.tagTxt;
+        }
+        const stEl = body.querySelector(`[data-miss-status="${CSS.escape(id)}"]`);
+        if (stEl) {
+          stEl.style.color = meta.statusColor;
+          stEl.textContent = meta.statusLine;
+        }
+      }
+      const subBtn = body.querySelector('#missSubmitBtn');
+      const trkBtn = body.querySelector('#missTrackBtn');
+      if (subBtn) { subBtn.disabled = readyCount <= 0; subBtn.textContent = `提交 (${readyCount})`; }
+      if (trkBtn) { trkBtn.disabled = readyCount <= 0; trkBtn.textContent = `提交并追踪 (${readyCount})`; }
+    };
+
+    body.querySelectorAll('[data-miss-cpu]').forEach(b => b.onclick = () => {
+      const next = Number(b.dataset.missCpu);
+      if (next === aeSelectedCpu) return;
+      aeSelectedCpu = next;
+      patch();
+    });
+    body.querySelectorAll('[data-miss-toggle]').forEach(cb => cb.onchange = () => {
+      if (cb.checked) checked.add(cb.dataset.missToggle);
+      else checked.delete(cb.dataset.missToggle);
+      patch();
+    });
+    body.querySelectorAll('[data-miss-detail]').forEach(b => b.onclick = () => {
+      const it = catalog.itemById[b.dataset.missDetail];
+      if (it) terminal(it, Number(b.dataset.missQty) || 1);
+    });
+    body.querySelectorAll('[data-miss-src]').forEach(b => b.onclick = () => openItemSheet(b.dataset.missSrc));
+    body.querySelector('#missCancelBtn').onclick = closeSheet;
+
+    const doSubmit = (track) => {
+      if (!hasNative) return toast('自动合成需要 Android 模拟引擎', 'err');
+      const pairs = entries.filter(([id]) => checked.has(id));
+      if (!pairs.length) return;
+      const res = bridgeCall('craft', 'submitBatch:' + aeSelectedCpu, JSON.stringify(pairs), 0);
+      toast(res?.msg || '提交失败', res?.ok ? 'ok' : 'err');
+      if (res?.ok) {
+        if (context && context.kind === 'place') addPendingBuild(context);
+        haptic(14);
+        pollSnapshot();
+        if (track) showJobs();
+        else closeSheet();
+      } else {
+        patch();
+      }
+    };
+    body.querySelector('#missSubmitBtn').onclick = () => doSubmit(false);
+    body.querySelector('#missTrackBtn').onclick = () => doSubmit(true);
   }
 
   function terminal(it, initialQty){
@@ -3423,17 +3516,73 @@
   }
 
   /* ---------- Navigation & Events ---------- */
+  function getNeiCtx() {
+    return {
+      catalog,
+      esc,
+      fmt,
+      getStock: idx => stockOf(idx),
+      getNet: idx => { const row = itemStateByIdx.get(idx); return row ? row[2] : 0; },
+      getNodes: () => [...nodesById.values()],
+      supports,
+      modelCost,
+      canAfford: canAffordMap,
+      isPinned,
+      onTogglePin: togglePin,
+      toast,
+      onTerminal: it => terminal(it),
+      onMissingCraft: (mId, tier, rId) => {
+        const m = catalog.machineById[mId];
+        if (!m) return;
+        const cost = modelCost(m, tier);
+        openMissingCraftSheet(cost, `${catalog.tiers[tier]?.code || ''} · ${m.name}`, { kind: 'place', mId, tier, rId: rId || '', cost });
+      },
+      onPlaceMachine: (mId, tier, rId) => {
+        const m = catalog.machineById[mId];
+        if (!m) return;
+        const cost = modelCost(m, tier);
+        if (!canAffordMap(cost)) {
+          openMissingCraftSheet(cost, `${catalog.tiers[tier]?.code || ''} · ${m.name}`, { kind: 'place', mId, tier, rId: rId || '', cost });
+          return;
+        }
+        brushMachineId = mId;
+        brushTier = tier;
+        brushRecipeId = rId || null;
+        movingNodeId = preview = null;
+        switchTab('grid');
+        syncBrushBanner();
+        toast(`已选 ${catalog.tiers[tier]?.code || ''} · ${m.name}，选址后点确认`, 'accent');
+      },
+      onJumpNode: nodeId => {
+        const n = nodesById.get(nodeId);
+        if (!n) return;
+        currentZone = n.zone;
+        syncZoneTabs();
+        switchTab('grid');
+        GTGrid.focusNode(n, catalog.machines[n.mIdx]);
+        openNodeSheet(n.id);
+      },
+    };
+  }
+
+  function openInNei(itemId, mode = 'recipe') {
+    switchTab('nei');
+    if (window.GTNei && itemId) window.GTNei.openItem(itemId, mode);
+  }
+
   function switchTab(tab, fromTut) {
     if (tab !== 'grid') clearBrush();
+    if (currentTab === 'nei' && tab !== 'nei' && window.GTNei) window.GTNei.hide();
     currentTab = tab;
-    ['grid','lines','me','special','quests'].forEach(t => {
-      document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tab);
+    ['grid','lines','me','nei','special','quests'].forEach(t => {
+      document.getElementById(`view-${t}`)?.classList.toggle('hidden', t !== tab);
     });
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
     renderAeHud();
     if (tab === 'grid') GTGrid.resize();
     if (tab === 'lines') renderLines();
     if (tab === 'me') { renderME(); if (!fromTut) notifyTutorialAction('visit_me'); }
+    if (tab === 'nei' && window.GTNei) window.GTNei.open(getNeiCtx());
     if (tab === 'special') renderSpecial();
     if (tab === 'quests') { renderQuests(); if (!fromTut) notifyTutorialAction('visit_quests'); }
   }
@@ -3445,6 +3594,7 @@
   window.__handleBack = () => {
     if (sheetKind) { closeSheet(); renderTutorial(); return true; }
     if (brushMachineId || movingNodeId) { clearBrush(); return true; }
+    if (currentTab === 'nei' && window.GTNei && window.GTNei.goBack()) return true;
     if (currentTab !== 'grid') { switchTab('grid'); return true; }
     return false;
   };
@@ -3651,16 +3801,8 @@
     };
     document.getElementById('terminal').onclick=()=>terminal();
     document.getElementById('jobs').onclick=showJobs;
-    document.getElementById('registry').onclick = () => openRegistry(openSheet, catalog, esc, {
-      onOpenItem: openItemSheet,
-      onJumpBuild: mid => {
-        const m = catalog.machineById[mid];
-        switchTab('grid');
-        resetBuild();
-        buildQuery = m ? m.name.slice(0, 6) : '';
-        openBuildSheet();
-      },
-    });
+    const legacyReg = document.getElementById('registry');
+    if (legacyReg) legacyReg.onclick = () => switchTab('nei');
     const lineSearchEl = document.getElementById('lineSearch');
     if (lineSearchEl) lineSearchEl.oninput = (e) => { lineQuery = e.target.value; renderLines(); };
     document.getElementById('meSearch').oninput = (e) => { meQuery = e.target.value; renderME(); };

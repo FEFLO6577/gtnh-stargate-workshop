@@ -14,14 +14,14 @@
   addEventListener('keydown',e=>{
     if(e.repeat||e.altKey)return;
     if((e.ctrlKey||e.metaKey)&&e.code==='KeyK'){
-      const s=[document.getElementById('buildSearchInput'),document.getElementById('codexQuery'),document.getElementById('patternQuery'),document.getElementById('lineSearch'),document.getElementById('meSearch')].find(el=>el&&el.offsetParent);
+      const s=[document.getElementById('buildSearchInput'),document.getElementById('neiSearch'),document.getElementById('codexQuery'),document.getElementById('patternQuery'),document.getElementById('lineSearch'),document.getElementById('meSearch')].find(el=>el&&el.offsetParent);
       if(s){e.preventDefault();s.focus();s.select();}
       return;
     }
     if(e.ctrlKey||e.metaKey||e.target.closest('textarea,input,select,[contenteditable]'))return;
     const click=id=>document.getElementById(id)?.click();
     if(e.key==='/'){
-      const s=[document.getElementById('buildSearchInput'),document.getElementById('codexQuery'),document.getElementById('patternQuery'),document.getElementById('lineSearch'),document.getElementById('meSearch')].find(el=>el&&el.offsetParent);
+      const s=[document.getElementById('buildSearchInput'),document.getElementById('neiSearch'),document.getElementById('codexQuery'),document.getElementById('patternQuery'),document.getElementById('lineSearch'),document.getElementById('meSearch')].find(el=>el&&el.offsetParent);
       if(s){e.preventDefault();s.focus();s.select();}
       return;
     }
@@ -29,6 +29,7 @@
       if(e.key==='Escape')click('sheetCloseBtn');
       return;
     }
+    if(window.GTNei&&window.GTNei.handleKey&&window.GTNei.handleKey(e))return;
     if(e.code==='KeyP')click('pauseBtn');
     if(e.code==='KeyF')click('centerBtn');
     if(e.code==='KeyM')click('flowToggleBtn');
@@ -37,7 +38,7 @@
     if(e.key==='-'||e.key==='_')click('zoomOutBtn');
     if(e.key==='Escape'&&document.getElementById('cancelBrushBtn').offsetWidth)click('cancelBrushBtn');
     if(e.code==='KeyB'&&document.getElementById('openBuildBtn').offsetWidth)click('openBuildBtn');
-    if(/^[1-5]$/.test(e.key))document.querySelectorAll('.nav-btn')[+e.key-1]?.click();
+    if(/^[1-6]$/.test(e.key))document.querySelectorAll('.nav-btn')[+e.key-1]?.click();
   });
   addEventListener('contextmenu',e=>{
     const cancel=document.getElementById('cancelBrushBtn');
