@@ -61,6 +61,10 @@ public final class SimulationEngine {
     public double euSupply = 0.0d;
     public double euDemand = 0.0d;
     public double euScale = 1.0d;
+    public double euBuffer = 0.0d;
+    public double euBufferCap = 0.0d;
+    public double euAmpsSupply = 0.0d;
+    public double euAmpsDemand = 0.0d;
     public double steamSupply = 0.0d;
     public double steamDemand = 0.0d;
     public double steamScale = 1.0d;
@@ -119,6 +123,10 @@ public final class SimulationEngine {
         public boolean cpu;
         public int parallelLimit;
         public int mode;
+        public int priority = 1;
+        public int maintenance = 1000;
+        public int hatchTier = 0;
+        public boolean patternLock = false;
         public int x;
         public int y;
         public int zone;
@@ -431,6 +439,7 @@ public final class SimulationEngine {
         synchronized (this.lock) {
             lastOfflineSeconds = lastOfflineItemsGained = 0;
             euDemand = euSupply = steamDemand = steamSupply = 0;
+            euBuffer = euBufferCap = euAmpsSupply = euAmpsDemand = 0;
             euScale = steamScale = 1;
             Arrays.fill(this.stock, 0.0d);
             Arrays.fill(this.totalProduced, 0.0d);
@@ -695,12 +704,97 @@ public final class SimulationEngine {
         return Math.max(0.0d, Math.min(1.0d, r.outChances[outIdx] * modeChanceMult(mode)));
     }
 
+    public static double hatchParallelMult(int hatch) {
+        return hatch == 2 ? 1.35d : hatch == 1 ? 1.15d : 1.0d;
+    }
+
+    public static double hatchSpeedMult(int hatch) {
+        return hatch == 2 ? 1.12d : hatch == 1 ? 1.05d : 1.0d;
+    }
+
+    private Map<String, Double> hatchCost(MachineDef m, int targetHatch) {
+        Map<String, Double> cost = new HashMap<>();
+        int tier = Math.max(2, m.minTier);
+        if (targetHatch == 1) {
+            cost.put(tier >= 5 ? "titanium_plate" : tier >= 4 ? "stainless_plate" : "steel_plate", 8.0);
+            cost.put(tierCircuitId(Math.min(5, tier)), 2.0);
+        } else if (targetHatch == 2) {
+            cost.put(tier >= 6 ? "tungstensteel_plate" : "titanium_plate", 12.0);
+            cost.put(tierCircuitId(Math.min(8, Math.max(4, tier))), 2.0);
+            cost.put("parallel_core", 1.0);
+        }
+        return cost;
+    }
+
+    private void refundHatch(PlacedNode n, int sign) {
+        if (n.hatchTier <= 0) return;
+        MachineDef m = machines[n.machineIdx];
+        for (int h = 1; h <= n.hatchTier; h++) {
+            for (Map.Entry<String, Double> e : hatchCost(m, h).entrySet()) {
+                Integer idx = itemMap.get(e.getKey());
+                if (idx != null) stock[idx] += sign * e.getValue();
+            }
+        }
+    }
+
+    public double computeEuBufferCap() {
+        if (currentTier < 2) return 0.0d;
+        double v = tierVoltages[Math.min(currentTier, tierVoltages.length - 1)];
+        return Math.max(1000.0d, v * 600.0d * (1.0d + astralArray * 2.0d));
+    }
+
     public String craft(String action, String item, int value) {
         synchronized (lock) {
-            switch (action) {
-                case "plan": return processor.request(item,value,false);
-                case "submit": return processor.request(item,value,true);
-                case "cancel": return processor.cancel(value);
+            String baseAction = action == null ? "" : action;
+            int cpuIdx = 0;
+            int colon = baseAction.indexOf(':');
+            if (colon > 0) {
+                try { cpuIdx = Integer.parseInt(baseAction.substring(colon + 1)); } catch (NumberFormatException ignored) { cpuIdx = 0; }
+                baseAction = baseAction.substring(0, colon);
+            }
+            switch (baseAction) {
+                case "plan": return processor.request(cpuIdx, item, value, false);
+                case "submit": return processor.request(cpuIdx, item, value, true);
+                case "cancel": return processor.cancel(cpuIdx, value);
+                case "pattern": {
+                    PlacedNode n = findNode(value);
+                    if (n == null) return err("机器不存在");
+                    n.patternLock = "1".equals(item) || "on".equalsIgnoreCase(item) || "true".equalsIgnoreCase(item);
+                    return ok(n.patternLock ? "已锁定仅手选样板" : "已恢复全兼容自动样板", value);
+                }
+                case "priority": {
+                    PlacedNode n = findNode(value);
+                    if (n == null) return err("机器不存在");
+                    int pr;
+                    try { pr = Integer.parseInt(item); } catch (NumberFormatException ex) { return err("优先级无效"); }
+                    if (pr < 0 || pr > 2) return err("优先级无效");
+                    n.priority = pr;
+                    String[] pNames = {"低优先级", "普通优先级", "高优先级"};
+                    return ok("已设为" + pNames[pr], value);
+                }
+                case "maintain": {
+                    PlacedNode n = findNode(value);
+                    if (n == null || !machines[n.machineIdx].isMulti) return err("仅多方块需要维护");
+                    n.maintenance = 1000;
+                    return ok("维护检修完成，效率恢复 100%", value);
+                }
+                case "hatch": {
+                    PlacedNode n = findNode(value);
+                    if (n == null || !machines[n.machineIdx].isMulti) return err("仅多方块可升级总线/仓口");
+                    if (n.hatchTier >= 2) return err("仓口已达最高等级");
+                    int next = n.hatchTier + 1;
+                    Map<String, Double> cost = hatchCost(machines[n.machineIdx], next);
+                    for (Map.Entry<String, Double> e : cost.entrySet()) {
+                        Integer idx = itemMap.get(e.getKey());
+                        if (idx == null || stock[idx] < e.getValue()) return err("仓口升级材料不足");
+                    }
+                    for (Map.Entry<String, Double> e : cost.entrySet()) {
+                        Integer idx = itemMap.get(e.getKey());
+                        if (idx != null) stock[idx] -= e.getValue();
+                    }
+                    n.hatchTier = next;
+                    return ok("仓口已升级至 Lv." + next, value);
+                }
                 case "mode": {
                     PlacedNode n = findNode(value);
                     if (n == null || !machines[n.machineIdx].isMulti) return err("仅多方块支持工作模式切换");
@@ -839,18 +933,27 @@ public final class SimulationEngine {
             Arrays.fill(tempProd, 0.0);
             Arrays.fill(tempCons, 0.0);
             int size = nodes.size();
-            CraftingCPU.Step step = processor.active();
+            CraftingCPU.Step[] cpuSteps = new CraftingCPU.Step[size];
             RecipeDef[] work = new RecipeDef[size];
             double[] rates = new double[size], euNeed = new double[size], steamNeed = new double[size];
             double[] generation = new double[size];
             int steamItem = itemMap.get("steam");
             double steamDemandSum = 0, steamSupplySum = 0, euSupplySum = 0, euDemandSum = 0;
+            // Deterministic allocation order: priority DESC (2->1->0), node.id ASC.
+            Integer[] order = new Integer[size];
+            for (int j = 0; j < size; j++) order[j] = j;
+            Arrays.sort(order, (a, b) -> {
+                PlacedNode na = nodes.get(a), nb = nodes.get(b);
+                int c = Integer.compare(nb.priority, na.priority);
+                return c != 0 ? c : Integer.compare(na.id, nb.id);
+            });
             for (int j = 0; j < size; j++) {
                 PlacedNode n = nodes.get(j);
                 n.cyclesPerSec = n.euFlow = n.steamFlow = 0.0;
                 n.bottleneckItem = -1;
                 if (!n.enabled) { n.status = ST_PAUSED; continue; }
-                if (n.cpu && (step==null || step.node!=n)) { n.status=ST_IDLE; continue; }
+                CraftingCPU.Step step = cpuSteps[j] = n.cpu ? processor.activeFor(n) : null;
+                if (n.cpu && step == null) { n.status = ST_IDLE; continue; }
                 if (!n.cpu && (n.recipeIdx < 0 || n.recipeIdx >= recipes.length)) { n.status = ST_IDLE; continue; }
                 MachineDef m = machines[n.machineIdx];
                 RecipeDef r = work[j] = n.cpu ? step.r : recipes[n.recipeIdx];
@@ -866,9 +969,13 @@ public final class SimulationEngine {
                 double speedOC = Math.pow(m.perfectOC ? 4.0 : 2.0, oc);
                 double euOC = Math.pow(4.0, oc);
                 int activeMode = m.isMulti ? n.mode : 0;
-                double mPar = r.eu < 0 || r.steam < 0 ? 1.0 : modeParallelMult(activeMode);
-                double mSpd = r.eu < 0 || r.steam < 0 ? 1.0 : modeSpeedMult(activeMode);
+                double mPar = r.eu < 0 || r.steam < 0 ? 1.0 : modeParallelMult(activeMode) * (m.isMulti ? hatchParallelMult(n.hatchTier) : 1.0);
+                double mSpd = r.eu < 0 || r.steam < 0 ? 1.0 : modeSpeedMult(activeMode) * (m.isMulti ? hatchSpeedMult(n.hatchTier) : 1.0);
                 double mEu = r.eu < 0 || r.steam < 0 ? 1.0 : modeEnergyMult(activeMode);
+                if (m.isMulti && n.maintenance < 600 && r.eu >= 0 && r.steam >= 0) {
+                    mSpd *= 0.85d;
+                    mEu *= 1.10d;
+                }
                 double parallel = m.parallelBase * (n.parallelCores * 2.0 + 1.0) * n.stackCount * mPar;
                 double ratio = n.parallelLimit>0 ? Math.min(1,n.parallelLimit/parallel) : 1;
                 parallel *= ratio;
@@ -896,16 +1003,16 @@ public final class SimulationEngine {
                         * ratio * r.eu * euOC * (n.parallelCores * .65 + 1) * n.stackCount * m.energyDiscount * mEu * n.wallshareEnergy;
                 }
             }
-            // Reserve inputs and output space. Steam in a turbine or chemical recipe
-            // is a material input, already debited by applyRecipe, not a second bill.
+            // Reserve inputs and output space in deterministic priority order.
             double[] available = stock.clone(), occupied = stock.clone();
             available[steamItem] = Double.POSITIVE_INFINITY;
             boolean[] materialSteam = new boolean[size];
-            for (int j = 0; j < size; j++) {
+            for (int oj = 0; oj < size; oj++) {
+                int j = order[oj];
                 if (rates[j] <= 0) continue;
                 PlacedNode n = nodes.get(j);
                 RecipeDef r = work[j];
-                double fraction = n.cpu ? Math.min(1,step.left/(rates[j]*dt)) : limitBatch(n, r, rates[j] * dt, available, occupied, true) / (rates[j] * dt);
+                double fraction = n.cpu ? Math.min(1, cpuSteps[j].left / (rates[j] * dt)) : limitBatch(n, r, rates[j] * dt, available, occupied, true) / (rates[j] * dt);
                 rates[j] *= fraction;
                 generation[j] *= fraction;
                 euNeed[j] *= fraction;
@@ -938,9 +1045,29 @@ public final class SimulationEngine {
                 euSupplySum += generation[j] * (steamNeed[j] > 0 ? steamScale : 1);
             euDemand = euDemandSum;
             euSupply = euSupplySum;
-            euScale = euDemand <= 0 ? 1 : Math.min(1, euSupply / euDemand);
+            // Energy buffer smoothing (20 Minecraft ticks per second).
+            euBufferCap = computeEuBufferCap();
+            if (euBuffer > euBufferCap) euBuffer = euBufferCap;
+            double ticksStep = 20.0 * dt;
+            double refVolt = currentTier >= 2 ? Math.max(1.0, tierVoltages[Math.min(currentTier, tierVoltages.length - 1)]) : 32.0;
+            euAmpsSupply = euSupply / refVolt;
+            euAmpsDemand = euDemand / refVolt;
+            if (euDemand <= 0) {
+                euScale = 1.0;
+                if (euSupply > 0 && euBufferCap > 0) euBuffer = Math.min(euBufferCap, euBuffer + euSupply * ticksStep);
+            } else if (euSupply >= euDemand) {
+                euScale = 1.0;
+                if (euBufferCap > 0) euBuffer = Math.min(euBufferCap, euBuffer + (euSupply - euDemand) * ticksStep);
+            } else {
+                double deficitEu = (euDemand - euSupply) * ticksStep;
+                double draw = Math.min(euBuffer, deficitEu);
+                euBuffer = Math.max(0.0, euBuffer - draw);
+                double effectiveSup = euSupply + (ticksStep > 0 ? draw / ticksStep : 0.0);
+                euScale = Math.min(1.0, effectiveSup / euDemand);
+            }
             double load = euSupply <= 0 ? 0 : Math.min(1, euDemand / euSupply);
-            for (int j = 0; j < size; j++) {
+            for (int oj = 0; oj < size; oj++) {
+                int j = order[oj];
                 if (rates[j] <= 0) continue;
                 PlacedNode n = nodes.get(j);
                 RecipeDef r = work[j];
@@ -953,7 +1080,7 @@ public final class SimulationEngine {
                 }
                 double actual = grid * rates[j];
                 if (n.status == ST_TARGET && grid < 1) n.status = ST_LOW_POWER;
-                if (actual>0 && n.cpu) processor.run(actual,dt);
+                if (actual > 0 && n.cpu) processor.run(n, actual, dt);
                 else if (actual > 0) produce(n, r, actual, dt);
                 n.steamFlow = -steamNeed[j] * grid;
                 if (!materialSteam[j] && steamNeed[j] > 0) {
@@ -963,6 +1090,10 @@ public final class SimulationEngine {
                 n.cyclesPerSec = actual;
                 n.euFlow = (generation[j] - euNeed[j]) * grid;
                 n.progress = (n.progress + actual * dt) % 1;
+                // Gentle multiblock wear only during online-sized ticks (~0.015/s => ~5%/hr)
+                if (actual > 0 && machines[n.machineIdx].isMulti && dt <= 10.0) {
+                    n.maintenance = Math.max(0, n.maintenance - (Math.random() < dt * 0.015 ? 1 : 0));
+                }
                 if (n.status == ST_RUNNING && ((steamNeed[j] > 0 && steamScale < .999)
                         || (euNeed[j] > 0 && euScale < .999))) n.status = ST_LOW_POWER;
             }
@@ -1002,7 +1133,7 @@ public final class SimulationEngine {
         for (double d3 : this.totalProduced) {
             d2 += d3;
         }
-        int iMin = Math.min(180, Math.max(10, (int) (dMin / 10.0d)));
+        int iMin = Math.min(600, Math.max(20, (int) Math.ceil(dMin / 5.0d)));
         double d4 = dMin / iMin;
         for (int i = 0; i < iMin; i++) {
             tick(d4);
@@ -1042,6 +1173,7 @@ public final class SimulationEngine {
             stock[old.getKey()] += sign * old.getValue() * n.legacyCount;
         int extra = variantPart(m, n.voltageTier);
         if (extra >= 0) stock[extra] += sign * 2 * n.paidVariants;
+        refundHatch(n, sign);
     }
 
     public String placeMachine(int i, int i2, int i3, String str, String str2, int i4) {
@@ -1231,7 +1363,8 @@ public final class SimulationEngine {
             n.x = i3;
             n.y = i2;
             n.voltageTier = machineDef2.minTier;
-            n.parallelLimit = n.paidVariants = n.legacyCount = n.mode = 0;
+            n.parallelLimit = n.paidVariants = n.legacyCount = n.mode = n.hatchTier = 0;
+            n.maintenance = 1000;
             if (!compatible(machineDef2, n.recipeIdx) || !supports(machineDef2,n.voltageTier,recipes[n.recipeIdx])) {
                 n.recipeIdx = defaultRecipe(machineDef2, n.voltageTier);
                 n.batchOrder = false;
@@ -1541,6 +1674,15 @@ public final class SimulationEngine {
             sb.append(round2(this.euDemand));
             sb.append(",\"euScale\":");
             sb.append(round3(this.euScale));
+            sb.append(",\"euBuf\":");
+            sb.append(round2(this.euBuffer));
+            sb.append(",\"euBufCap\":");
+            sb.append(round2(this.euBufferCap));
+            sb.append(",\"euAmpsSup\":");
+            sb.append(round2(this.euAmpsSupply));
+            sb.append(",\"euAmpsDem\":");
+            sb.append(round2(this.euAmpsDemand));
+            sb.append(",\"numCpus\":").append(CraftingCPU.NUM_CPUS);
             sb.append(",\"stSup\":");
             sb.append(round2(this.steamSupply));
             sb.append(",\"stDem\":");
@@ -1662,6 +1804,10 @@ public final class SimulationEngine {
                 sb.append(',').append(placedNode.cpu ? 1 : 0);
                 sb.append(',').append(placedNode.parallelLimit);
                 sb.append(',').append(placedNode.mode);
+                sb.append(',').append(placedNode.priority);
+                sb.append(',').append(placedNode.maintenance);
+                sb.append(',').append(placedNode.hatchTier);
+                sb.append(',').append(placedNode.patternLock ? 1 : 0);
                 sb.append(']');
             }
             sb.append("],\"jobs\":").append(processor.json(false)).append('}');
@@ -1682,7 +1828,7 @@ public final class SimulationEngine {
         synchronized (this.lock) {
             this.lastSaveEpochMs = System.currentTimeMillis();
             StringBuilder sb = new StringBuilder(8192);
-            sb.append("{\"v\":5,\"paused\":").append(paused).append(",\"ts\":");
+            sb.append("{\"v\":6,\"paused\":").append(paused).append(",\"euBuf\":").append(round2(euBuffer)).append(",\"ts\":");
             sb.append(this.lastSaveEpochMs);
             sb.append(",\"play\":");
             sb.append(round2(this.playSeconds));
@@ -1818,6 +1964,10 @@ public final class SimulationEngine {
                 sb.append(",\"cpu\":").append(placedNode.cpu);
                 sb.append(",\"limit\":").append(placedNode.parallelLimit);
                 sb.append(",\"mode\":").append(placedNode.mode);
+                sb.append(",\"pri\":").append(placedNode.priority);
+                sb.append(",\"mnt\":").append(placedNode.maintenance);
+                sb.append(",\"hatch\":").append(placedNode.hatchTier);
+                sb.append(",\"plock\":").append(placedNode.patternLock);
                 sb.append(",\"paid\":").append(placedNode.paidVariants);
                 sb.append(",\"legacy\":").append(placedNode.legacyCount);
                 sb.append(",\"batch\":").append(placedNode.batchOrder);
@@ -1838,7 +1988,7 @@ public final class SimulationEngine {
             Map<String, Object> mapAsMap = MiniJson.asMap(MiniJson.parse(str));
             if (mapAsMap.get("nd") instanceof List && mapAsMap.get("st") instanceof Map) {
                 int version = MiniJson.asInt(mapAsMap.get("v"), 1);
-                if (version < 1 || version > 5) return false;
+                if (version < 1 || version > 6) return false;
                 if (!(mapAsMap.get("v") instanceof Number) || !(mapAsMap.get("tp") instanceof Map)) return false;
                 java.util.Set<Integer> ids = new java.util.HashSet<>();
                 for (Object obj : MiniJson.asList(mapAsMap.get("nd"))) {
@@ -1851,6 +2001,8 @@ public final class SimulationEngine {
                     stargateBuilt = false;
                     lastOfflineSeconds = lastOfflineItemsGained = 0;
                     euDemand = euSupply = steamDemand = steamSupply = 0;
+                    euBuffer = Math.max(0.0d, MiniJson.asDouble(mapAsMap.get("euBuf"), 0.0d));
+                    euBufferCap = euAmpsSupply = euAmpsDemand = 0;
                     euScale = steamScale = 1;
                     Arrays.fill(zoneSize, DEFAULT_GRID);
                     Arrays.fill(waterTuned,false);
@@ -1974,6 +2126,13 @@ public final class SimulationEngine {
                             placedNode.parallelLimit=m.isMulti && (cap==1||cap==4||cap==16)?cap:0;
                             int mVal=MiniJson.asInt(mapAsMap2.get("mode"),0);
                             placedNode.mode=m.isMulti && mVal>=0 && mVal<=3?mVal:0;
+                            int pr=MiniJson.asInt(mapAsMap2.get("pri"),1);
+                            placedNode.priority=pr>=0 && pr<=2?pr:1;
+                            int mnt=MiniJson.asInt(mapAsMap2.get("mnt"),1000);
+                            placedNode.maintenance=m.isMulti?Math.max(0,Math.min(1000,mnt)):1000;
+                            int ht=MiniJson.asInt(mapAsMap2.get("hatch"),0);
+                            placedNode.hatchTier=m.isMulti?Math.max(0,Math.min(2,ht)):0;
+                            placedNode.patternLock=MiniJson.asBool(mapAsMap2.get("plock"),false);
                             placedNode.cpu = placedNode.orderItem<0 && MiniJson.asBool(mapAsMap2.get("cpu"),false);
                             if (placedNode.id >= this.nextNodeId) {
                                 this.nextNodeId = placedNode.id + 1;

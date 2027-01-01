@@ -3,6 +3,7 @@ package com.gtnh.stargate;
 import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.pm.ActivityInfo;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.os.Build;
@@ -545,6 +546,22 @@ public class MainActivity extends Activity {
                 @Override // java.lang.Runnable
                 public final void run() {
                     GTBridge.this.m6lambda$setBarTheme$0$comgtnhstargateMainActivity$GTBridge(z);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void setOrientation(final String mode) {
+            MainActivity.this.runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if ("portrait".equals(mode)) {
+                        MainActivity.this.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+                    } else if ("landscape".equals(mode)) {
+                        MainActivity.this.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+                    } else {
+                        MainActivity.this.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR);
+                    }
                 }
             });
         }

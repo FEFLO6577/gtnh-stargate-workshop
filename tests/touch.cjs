@@ -35,6 +35,13 @@ const assert=require('node:assert/strict'), path=require('node:path');
  await tap('#cancelBrushBtn');
  await grid(88,142);await el('#orderBtn').waitFor();await tap('#sheetCloseBtn');
  await tap('#openBuildBtn');
+ // v1.9.0: verify custom Endfield select picker opens on real tap/pointerdown
+ await el('[data-filter=tier]').tap();
+ await el('#efSelScrim').waitFor();
+ await page.waitForTimeout(260);
+ await page.screenshot({path:'build/custom-select.png'});
+ await el('#efSelScrim .ef-sel-opt').first().tap();
+ assert(!await el('#efSelScrim').isVisible());
  await el('[data-filter=tier]').selectOption('2');
  await el('[data-filter=cat]').selectOption('metal');
  await el('[data-filter=mod]').selectOption('GTNH');
@@ -68,12 +75,17 @@ const assert=require('node:assert/strict'), path=require('node:path');
  assert(await el('#pattern option').count()>0);
  await page.screenshot({path:'build/terminal.png'});
  await tap('#sheetCloseBtn');await tap('#jobs');await el('#tasks').waitFor();await tap('#sheetCloseBtn');
- await tap('#registry');await el('#source').selectOption('TST');
- assert.match(await el('#records').innerText(),/87/);
- await el('#source').selectOption('maps');await el('#registryQuery').fill('extruder');
- await el('[data-map]').first().tap();
- await el('#detail .card').first().waitFor({timeout:10000});
- await page.screenshot({path:'build/registry.png'});
+ // v1.9.0: Endfield graphic codex (only playable machines & zh_CN maps)
+ await tap('#registry');
+ await el('#codexModStrip').waitFor();
+ await el('#codexList [data-open-mach]').first().waitFor();
+ await page.waitForTimeout(220);await page.screenshot({path:'build/codex.png'});
+ await el('[data-cm="multi"]').tap();
+ await el('#codexQuery').fill('高炉');
+ await el('[data-open-mach="ebf"]').tap();
+ await el('#codexDetail #codexRecBox .ef-rec').first().waitFor();
+ await page.waitForTimeout(220);await page.screenshot({path:'build/codex-detail.png'});
+ assert(!/Fluid Drilling Rig II/.test(await el('#sheetBody').innerText()));
  await tap('#sheetCloseBtn');
  await el('#meSearch').fill('水');
  await tap('[data-open-item=water]');
@@ -82,7 +94,22 @@ const assert=require('node:assert/strict'), path=require('node:path');
  assert.match(await el('#liveOrder').innerText(),/剩余.*75/);
  await tap('#sheetCloseBtn');await tap('[data-tab=lines]');await tap('[data-lf=orders]');
  assert.equal(await el('[data-line-node]').count(),1);
+ // v1.9.0: Endfield orthogonal quest dependency tree
  await tap('[data-tab=quests]');
+ await page.waitForTimeout(260);await page.screenshot({path:'build/quest-tree.png'});
+ // v1.9.0: rotation button cycles auto -> landscape -> portrait
+ const r0 = await el('#rotateBtn').getAttribute('data-mode');
+ await tap('#rotateBtn');
+ const r1 = await el('#rotateBtn').getAttribute('data-mode');
+ assert.notEqual(r0, r1);
+ await tap('#rotateBtn');
+ await tap('#rotateBtn');
+ // v1.9.0: manual sheet
+ if (await el('#helpBtn').isVisible()) {
+   await tap('#helpBtn');
+   await page.waitForTimeout(200);await page.screenshot({path:'build/manual.png'});
+   await tap('#sheetCloseBtn');
+ }
  await tap('[data-tab=grid]');
  // Exercise actual circuit selection with a preconfigured preview factory.
  await page.route('https://gtnh.local/app.js', async route=>{
@@ -107,9 +134,10 @@ const assert=require('node:assert/strict'), path=require('node:path');
      window.GTBridge={
        getSnapshot:()=>JSON.stringify(state),
        craft(action,item,num){
-         if(action==='cancel'&&num===1){state=before;return JSON.stringify(cancel);}
+         const base=String(action||'').split(':')[0];
+         if(base==='cancel'&&num===1){state=before;return JSON.stringify(cancel);}
          if(item!=='iron_screw'||num!==10)throw Error('Unexpected order');
-         if(action==='submit'){state=queue;return JSON.stringify(submit);}
+         if(base==='submit'){state=queue;return JSON.stringify(submit);}
          return JSON.stringify(plan);
        }
      };
@@ -128,7 +156,8 @@ const assert=require('node:assert/strict'), path=require('node:path');
    await tap('#aeViewToggle');
    await el('.ae-grid').waitFor();
    await page.waitForTimeout(200);await page.screenshot({path:'build/landscape-ae-grid.png'});
-   await tap('#submitJob');await el('#step1').waitFor();
+   await el('[data-select-cpu="3"]').waitFor();
+   await tap('#submitJob');await el('#step0_1').waitFor();
    await tap('[data-cancel]');await tap('[data-cancel]');
    await el('#tasks').getByText('当前没有未完成的订单').waitFor();
    await tap('#sheetCloseBtn');

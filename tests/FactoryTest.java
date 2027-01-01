@@ -68,7 +68,7 @@ public final class FactoryTest {
         clear();Arrays.fill(s.stock,100);ok(s.placeMachine(0,0,0,"bender","r_plate_iron",3));
         a=s.nodes.get(0);ok(s.addStackCopy(a.id));eq(get("circ_mv"),96);reload();ok(s.removeNode(a.id));eq(get("circ_mv"),100);
         clear();a=node("macerator","r_smelt_basic");node("gtnl_steam_circuit","r_circ_lv").voltageTier=4;
-        String old=s.exportSaveJson().replace("\"v\":5","\"v\":2").replace(",\"legacy\":0","").replace(",\"mode\":0","");
+        String old=s.exportSaveJson().replace("\"v\":6","\"v\":2").replace(",\"legacy\":0","").replace(",\"mode\":0","").replace(",\"pri\":1","").replace(",\"mnt\":1000","").replace(",\"hatch\":0","").replace(",\"plock\":false","");
         check(s.importSaveJson(old,false),"v2 import");eq(s.nodes.get(1).voltageTier,0);check(!s.nodes.get(0).enabled,"unsafe migrated recipe");
         ok(s.removeNode(a.id));eq(get("steel"),8);eq(get("hull_lv"),0);
         check(!s.importSaveJson("{\"nd\":[]}",false),"incomplete save");eq(get("steel"),8);
@@ -113,7 +113,7 @@ public final class FactoryTest {
         check(Math.abs(boostRatio-0.1111*1.35)<1e-3,"boosted chance ratio "+boostRatio);
         reload();eq(s.nodes.get(1).mode,3);
         // Save v4 backward compatibility (missing mode defaults to 0)
-        String v4save=s.exportSaveJson().replace("\"v\":5","\"v\":4").replace(",\"mode\":3","");
+        String v4save=s.exportSaveJson().replace("\"v\":6","\"v\":4").replace(",\"mode\":3","");
         check(s.importSaveJson(v4save,false),"v4 import");eq(s.nodes.get(1).mode,0);
         // Chance output capped at 100%
         clear();var sifter=node("digester","p16_sift_monazite");sifter.voltageTier=6;
@@ -128,6 +128,69 @@ public final class FactoryTest {
         fail(s.craft("plan","dust_nickel",1));
         ok(s.craft("submit","washed_iron",1));
         fail(s.craft("mode","3",wash.id));
+        // v1.8.0: 4-CPU concurrent crafting, shared reservation, pattern lock
+        clear();var c1=node("steam_compressor","r_plate_iron");var c2=node("steam_compressor","r_plate_iron");
+        give("iron",10);give("steam",10000);
+        ok(s.craft("link","",c1.id));ok(s.craft("link","",c2.id));
+        ok(s.craft("submit:0","iron_plate",4));eq(get("iron"),6);
+        fail(s.craft("submit:1","iron_plate",7));
+        ok(s.craft("submit:1","iron_plate",6));eq(get("iron"),0);
+        s.tick(0.5);
+        check(c1.cyclesPerSec>0 || c2.cyclesPerSec>0,"cpu active");
+        ok(s.craft("cancel:0","",1));eq(get("iron")+get("iron_plate"),4.0);
+        check(get("iron_plate")>0,"partial output refunded on cancel");
+        reload();ok(s.craft("cancel:1","",1));check(get("iron")+get("iron_plate")>=9.999,"cpu cancel refund");
+        // Pattern lock restricts machine to selected recipe only
+        ok(s.craft("pattern","1",c1.id));ok(s.craft("pattern","1",c2.id));
+        fail(s.craft("plan:0","iron_screw",2));
+        ok(s.craft("pattern","0",c1.id));
+        ok(s.craft("plan:0","iron_screw",2));
+        // v1.8.0: energy buffer smoothing
+        clear();s.currentTier=2;give("antimatter",100000);give("naq_fuel_5",100000);
+        node("gtnl_artificial_star","r_gen_star");
+        s.tick(1);check(s.euBuffer>0 && s.euBufferCap>0,"euBuffer charged");
+        s.nodes.clear();s.euBuffer=1000;
+        var ebfNode=node("ebf","r_plate_iron");ebfNode.voltageTier=3;give("iron",100);
+        s.tick(0.1);check(s.euBuffer<1000,"euBuffer discharged");
+        // v1.8.0: deterministic priority allocation (high beats low on scarce input)
+        clear();var low=node("steam_furnace","r_smelt_basic");var high=node("steam_furnace","r_smelt_basic");
+        ok(s.craft("priority","0",low.id));ok(s.craft("priority","2",high.id));
+        give("steam",10000);give("iron_ore",0.1);give("copper_ore",0.1);give("tin_ore",0.1);
+        s.tick(1);check(high.cyclesPerSec>low.cyclesPerSec,"priority high beats low");
+        // v1.8.0: maintenance penalty/repair & hatch upgrade/refund
+        clear();give("coal",1000);give("steel_plate",100);give("circ_lv",20);
+        var mNode=node("coke_oven","r_coke_coal");
+        s.tick(1);double fullRate=mNode.cyclesPerSec;
+        check(fullRate>0,"coke_oven running");
+        mNode.maintenance=500;s.tick(1);double wornRate=mNode.cyclesPerSec;
+        check(wornRate<fullRate,"maintenance slows down "+wornRate+" vs "+fullRate);
+        ok(s.craft("maintain","",mNode.id));eq(mNode.maintenance,1000);
+        double plateBefore=get("steel_plate");
+        ok(s.craft("hatch","",mNode.id));eq(mNode.hatchTier,1);
+        check(get("steel_plate")<plateBefore,"hatch spent steel_plate");
+        s.tick(1);check(mNode.cyclesPerSec>fullRate*1.1,"hatch boosted output");
+        ok(s.removeNode(mNode.id));eq(get("steel_plate"),plateBefore); // refunded hatch steel_plate
+        // v1.8.0: online vs offline alignment (120s)
+        clear();give("coal",1000);give("water",100000);node("coal_boiler","r_boil_coal");node("coke_oven","r_coke_coal");
+        String baseSave=s.exportSaveJson();
+        for(int t=0;t<120;t++)s.tick(1.0);
+        double onCoke=get("coke");
+        check(s.importSaveJson(baseSave,false),"reload base");
+        s.simulateOffline(120.0);
+        double offCoke=get("coke");
+        check(Math.abs(onCoke-offCoke)<=Math.max(0.5,onCoke*0.02),"offline parity "+onCoke+" vs "+offCoke);
+        // v1.8.0: high-tier fusion/PCB/MiracleTop/part linkage chain check
+        String[] v18Recipes={"p18_fusion_he_mk1","p18_fusion_sn_mk2","p18_fusion_stellar","p18_pcb_pe_batch","p18_pcb_ptfe_batch","p18_miracle_luv","p18_miracle_zpm","p18_acal_uv","p18_acal_uhv","p18_stellar_catalyst","p18_link_lv_kit","p18_link_mv_core","p18_link_hv_core"};
+        for(String rid:v18Recipes){
+            check(s.recipeMap.containsKey(rid),"missing "+rid);
+        }
+        // v1.8.0: v5 -> v6 save migration (legacy jobs without cpu field go to CPU #0)
+        clear();c1=node("steam_compressor","r_plate_iron");give("iron",10);give("steam",10000);
+        ok(s.craft("link","",c1.id));ok(s.craft("submit:0","iron_plate",2));
+        String v5save=s.exportSaveJson().replace("\"v\":6","\"v\":5").replace("\"cpu\":0,","");
+        check(s.importSaveJson(v5save,false),"v5 import");
+        for(int t=0;t<100;t++)s.tick(0.1);
+        check(get("iron_plate")>=1.999,"migrated job completed");
         // End-to-end progression smoke: Plat -> Rare -> Naq -> Stargate
         String[][] chain={
             {"r_plat_aqua","r_plat_dissolve","r_plat_nh4cl","r_plat_precip","r_plat_ingot"},

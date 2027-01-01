@@ -82,12 +82,129 @@ window.GTSprites = (() => {
         p(5, 5, 2, 2, hi); p(9, 5, 2, 2, mid); p(5, 9, 3, 2, mid); p(9, 9, 2, 2, hi);
         break;
       }
+      case 'crushed': {
+        // Jagged crushed ore chunks on dark outline
+        p(4, 3, 5, 4, out); p(8, 5, 5, 5, out); p(3, 7, 6, 6, out); p(7, 9, 5, 4, out);
+        p(5, 4, 3, 2, hi); p(9, 6, 3, 3, mid); p(4, 8, 4, 4, lo); p(5, 8, 2, 2, hi); p(8, 10, 3, 2, mid);
+        p(6, 5, 1, 1, '#525a66'); p(10, 7, 1, 1, '#525a66');
+        break;
+      }
+      case 'washed': {
+        // Clean shiny purified ore cluster with water glint
+        p(4, 3, 8, 9, out); p(3, 5, 10, 6, out);
+        p(4, 5, 8, 6, mid); p(5, 4, 6, 8, mid); p(5, 4, 4, 3, hi); p(6, 5, 2, 1, '#ffffff');
+        p(9, 9, 3, 2, lo); p(11, 3, 2, 3, '#93c5fd'); p(12, 4, 1, 1, '#eff6ff');
+        break;
+      }
+      case 'centrifuged': {
+        // Authentic GTNH thermally centrifuged ore: rounded compacted metallic nugget with crystalline core & radial glint
+        p(4, 2, 8, 2, out); p(2, 4, 12, 8, out); p(4, 12, 8, 2, out);
+        p(4, 3, 8, 10, lo); p(3, 4, 10, 8, lo);
+        p(5, 4, 6, 7, mid); p(4, 5, 8, 5, mid);
+        p(5, 4, 3, 3, hi); p(6, 5, 2, 1, '#ffffff');
+        p(10, 9, 2, 2, '#334155'); p(4, 10, 2, 1, '#334155');
+        p(9, 4, 2, 1, shade(col, 80));
+        break;
+      }
       case 'dust': {
         p(4, 11, 8, 2, out); p(3, 10, 10, 2, lo); p(4, 8, 8, 3, mid); p(5, 6, 6, 3, mid); p(6, 5, 4, 2, hi);
+        p(6, 5, 2, 1, shade(col, 90));
+        break;
+      }
+      case 'small_dust': {
+        p(5, 11, 6, 2, out); p(5, 10, 6, 2, lo); p(6, 8, 4, 3, mid); p(7, 7, 2, 2, hi);
         break;
       }
       case 'plate': {
         p(2, 2, 12, 12, out); p(3, 3, 10, 10, mid); p(3, 3, 10, 2, hi); p(3, 11, 10, 2, lo);
+        p(4, 4, 1, 1, lo); p(11, 4, 1, 1, lo); p(4, 11, 1, 1, out); p(11, 11, 1, 1, out);
+        break;
+      }
+      case 'double_plate': {
+        // Offset stacked twin plates
+        p(1, 3, 11, 11, out); p(2, 4, 9, 9, lo);
+        p(4, 1, 11, 11, out); p(5, 2, 9, 9, mid); p(5, 2, 9, 2, hi); p(5, 9, 9, 2, lo);
+        p(6, 3, 2, 1, '#ffffff');
+        break;
+      }
+      case 'dense': {
+        // Heavy thick reinforced bevelled block plate
+        p(1, 2, 14, 13, out); p(2, 3, 12, 11, lo); p(2, 2, 12, 9, mid); p(3, 3, 10, 2, hi);
+        p(3, 6, 10, 1, out); p(3, 9, 10, 1, lo); p(7, 3, 2, 7, lo);
+        p(3, 3, 1, 1, '#ffffff'); p(12, 3, 1, 1, '#ffffff');
+        break;
+      }
+      case 'rod': {
+        // Diagonal metal rod with crisp metallic sheen
+        for (let k = 0; k < 11; k++) {
+          p(2 + k, 12 - k, 3, 2, out);
+        }
+        for (let k = 0; k < 10; k++) {
+          p(3 + k, 12 - k, 1, 1, mid);
+          p(2 + k, 11 - k, 1, 1, hi);
+        }
+        p(11, 2, 2, 2, '#ffffff');
+        break;
+      }
+      case 'gear': {
+        // Authentic 8-tooth GregTech gear with center hole
+        p(6, 1, 4, 2, out); p(6, 13, 4, 2, out); p(1, 6, 2, 4, out); p(13, 6, 2, 4, out);
+        p(2, 2, 3, 3, out); p(11, 2, 3, 3, out); p(2, 11, 3, 3, out); p(11, 11, 3, 3, out);
+        p(3, 3, 10, 10, out); p(4, 4, 8, 8, mid);
+        p(7, 2, 2, 2, hi); p(7, 12, 2, 2, lo); p(2, 7, 2, 2, hi); p(12, 7, 2, 2, lo);
+        p(4, 4, 3, 2, hi); p(9, 10, 3, 2, lo);
+        ctx.clearRect(6 * 2, 6 * 2, 4 * 2, 4 * 2);
+        p(6, 6, 4, 1, out); p(6, 9, 4, 1, out); p(6, 6, 1, 4, out); p(9, 6, 1, 4, out);
+        ctx.clearRect(7 * 2, 7 * 2, 2 * 2, 2 * 2);
+        break;
+      }
+      case 'frame': {
+        // Hollow isometric metal frame box
+        p(2, 2, 12, 12, out); p(3, 3, 10, 10, mid); p(3, 3, 10, 1, hi);
+        ctx.clearRect(5 * 2, 5 * 2, 6 * 2, 6 * 2);
+        p(4, 4, 8, 1, out); p(4, 11, 8, 1, out); p(4, 4, 1, 8, out); p(11, 4, 1, 8, out);
+        p(5, 5, 1, 6, lo); p(5, 5, 6, 1, lo);
+        // Diagonal brace
+        p(6, 6, 2, 2, mid); p(8, 8, 2, 2, mid);
+        break;
+      }
+      case 'rotor': {
+        // Four-blade turbine rotor
+        p(2, 2, 4, 5, out); p(10, 9, 4, 5, out); p(9, 2, 5, 4, out); p(2, 10, 5, 4, out);
+        p(3, 3, 2, 3, hi); p(11, 10, 2, 3, lo); p(10, 3, 3, 2, hi); p(3, 11, 3, 2, mid);
+        p(5, 5, 6, 6, out); p(6, 6, 4, 4, mid); p(7, 7, 2, 2, '#1e293b');
+        break;
+      }
+      case 'pipe': {
+        // Flanged hollow fluid pipe
+        p(1, 5, 14, 6, out); p(1, 4, 3, 8, out); p(12, 4, 3, 8, out);
+        p(2, 5, 1, 6, hi); p(13, 5, 1, 6, lo);
+        p(3, 6, 10, 4, mid); p(3, 6, 10, 1, hi); p(3, 9, 10, 1, lo);
+        p(4, 7, 8, 1, '#334155');
+        break;
+      }
+      case 'bolt': {
+        // Short hex-head bolt
+        p(5, 4, 6, 3, out); p(6, 5, 4, 1, hi);
+        p(6, 7, 4, 6, out); p(7, 7, 2, 5, mid); p(7, 7, 1, 5, hi);
+        p(7, 9, 2, 1, lo); p(7, 11, 2, 1, lo);
+        break;
+      }
+      case 'coil': {
+        // Authentic GTNH Heating Coil block: metallic end caps + glowing wound wire bands
+        p(1, 1, 14, 14, '#181a1f');
+        p(2, 2, 12, 2, '#64748b'); p(2, 2, 12, 1, '#94a3b8');
+        p(2, 12, 12, 2, '#475569'); p(2, 13, 12, 1, '#334155');
+        // Wound coil windings
+        p(2, 4, 12, 2, mid); p(3, 4, 10, 1, hi);
+        p(2, 6, 12, 1, out);
+        p(2, 7, 12, 2, mid); p(3, 7, 10, 1, hi);
+        p(2, 9, 12, 1, out);
+        p(2, 10, 12, 2, lo); p(3, 10, 10, 1, mid);
+        // Subtle hollow vertical seam + metallic glint
+        p(7, 4, 2, 8, 'rgba(0,0,0,0.28)');
+        p(3, 4, 2, 1, '#ffffff');
+        p(11, 7, 2, 1, shade(col, 85));
         break;
       }
       case 'cell': {
@@ -381,15 +498,165 @@ window.GTSprites = (() => {
       } else {
         isoBox(ctx, cx, cy - baseH * 0.48, rx * 0.68, ry * 0.68, baseH * 0.5, shade(gc, 20), gc, shade(gc, -30));
       }
-    } else {
-      // Assline / Tentacle / Miracle Top / DTPF / QFT / Space Elevator / Void Miner
-      const accent = tierColor || '#e8dc00';
-      isoBox(ctx, cx, cy, rx, ry, baseH * 0.55, '#475569', '#334155', '#1e293b');
-      isoBox(ctx, cx, cy - baseH * 0.55, rx * 0.78, ry * 0.78, baseH * 0.65, shade(accent, 25), accent, shade(accent, -45));
-      if (active) {
-        ctx.fillStyle = `rgba(255,255,255,${glow * 0.8})`;
-        ctx.beginPath(); ctx.arc(cx, cy - baseH * 1.15, Math.max(2.5, rx * 0.16), 0, Math.PI * 2); ctx.fill();
+    } else if (sp === 'plasma_turbine') {
+      // Wide horizontal turbine housing with cooling fins & real turbine faceplate
+      isoBox(ctx, cx, cy, rx * 1.08, ry * 0.9, baseH * 0.85, '#475569', '#334155', '#1e293b');
+      isoBox(ctx, cx, cy - baseH * 0.85, rx * 0.96, ry * 0.72, baseH * 0.35, '#94a3b8', '#64748b', '#475569');
+      // Glowing plasma exhaust bands
+      ctx.fillStyle = active ? `rgba(232,220,0,${glow})` : '#475569';
+      ctx.fillRect(cx - rx * 0.72, cy - baseH * 0.56, rx * 0.14, baseH * 0.42);
+      ctx.fillRect(cx + rx * 0.58, cy - baseH * 0.56, rx * 0.14, baseH * 0.42);
+      const fw = Math.min(wPx, hPx) * 0.36;
+      const fx = cx - fw * 0.5, fy = cy - baseH * 0.68;
+      if (machineAtlas && atlasMeta && atlasMeta.overlays.turbine) {
+        const cell = atlasMeta.cell || 32, ov = atlasMeta.overlays.turbine;
+        const prev = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(machineAtlas, Math.min(15, machine.minTier || 7) * cell, 0, cell, cell, fx, fy, fw, fw);
+        ctx.drawImage(machineAtlas, (active ? ov[2] : ov[0]) * cell, (active ? ov[3] : ov[1]) * cell, cell, cell, fx, fy, fw, fw);
+        ctx.imageSmoothingEnabled = prev;
       }
+      ctx.strokeStyle = active ? '#ece000' : '#141517'; ctx.lineWidth = 1; ctx.strokeRect(fx, fy, fw, fw);
+    } else if (sp === 'void_miner' || sp === 'meteor_miner') {
+      // Industrial steel mining derrick + drill shaft pointing down
+      const mc = sp === 'meteor_miner' ? '#d97706' : '#38bdf8';
+      isoBox(ctx, cx, cy, rx * 0.95, ry * 0.95, baseH * 0.42, '#475569', '#334155', '#1e293b');
+      // Tall truss tower
+      ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx - rx * 0.48, cy - baseH * 0.42); ctx.lineTo(cx - rx * 0.16, cy - baseH * 1.48);
+      ctx.moveTo(cx + rx * 0.48, cy - baseH * 0.42); ctx.lineTo(cx + rx * 0.16, cy - baseH * 1.48);
+      ctx.moveTo(cx - rx * 0.36, cy - baseH * 0.85); ctx.lineTo(cx + rx * 0.36, cy - baseH * 0.85);
+      ctx.moveTo(cx - rx * 0.24, cy - baseH * 1.2); ctx.lineTo(cx + rx * 0.24, cy - baseH * 1.2);
+      ctx.stroke();
+      // Active drill beam
+      ctx.fillStyle = active ? mc : '#64748b';
+      ctx.fillRect(cx - 2, cy - baseH * 1.42, 4, baseH * 1.38);
+      if (sp === 'meteor_miner') {
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath(); ctx.arc(cx, cy - baseH * 1.56, rx * 0.22, 0, Math.PI * 2); ctx.fill();
+      }
+    } else if (sp === 'space_elevator') {
+      // Orbital elevator tether tower with docking collar
+      isoBox(ctx, cx, cy, rx * 0.98, ry * 0.92, baseH * 0.35, '#cbd5e1', '#64748b', '#334155');
+      isoBox(ctx, cx, cy - baseH * 0.35, rx * 0.56, ry * 0.52, baseH * 1.15, '#e2e8f0', '#94a3b8', '#475569');
+      // High orbital ring
+      ctx.strokeStyle = active ? '#ece000' : '#94a3b8'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(cx, cy - baseH * 1.15, rx * 0.78, ry * 0.42, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = active ? '#38bdf8' : '#475569';
+      ctx.fillRect(cx - 2, cy - baseH * 1.75, 4, baseH * 0.7);
+    } else if (sp === 'assline') {
+      // Long horizontal assembly line bay with glass roof & steel ribs
+      isoBox(ctx, cx, cy, rx * 1.08, ry * 0.88, baseH * 0.55, '#64748b', '#334155', '#1e293b');
+      isoBox(ctx, cx, cy - baseH * 0.55, rx * 0.98, ry * 0.76, baseH * 0.45, 'rgba(148,163,184,0.42)', 'rgba(56,189,248,0.28)', 'rgba(30,41,59,0.55)');
+      // Overhead gantry ribs
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(cx - rx * 0.5, cy - baseH * 1.05, 3, baseH * 0.5);
+      ctx.fillRect(cx + rx * 0.42, cy - baseH * 1.05, 3, baseH * 0.5);
+      ctx.fillStyle = active ? '#ece000' : '#64748b';
+      ctx.fillRect(cx - rx * 0.52, cy - baseH * 1.05, rx * 1.0, 2.5);
+    } else if (sp === 'neutron' || sp === 'lnr') {
+      // Shielded containment vessel with Cherenkov blue / naquadah green core
+      const nc = sp === 'lnr' ? '#22c55e' : '#38bdf8';
+      isoBox(ctx, cx, cy, rx * 0.96, ry * 0.96, baseH * 0.38, '#475569', '#334155', '#1e293b');
+      isoBox(ctx, cx, cy - baseH * 0.38, rx * 0.82, ry * 0.82, baseH * 0.86, '#334155', '#1e293b', '#0f172a');
+      // Glowing core window
+      ctx.fillStyle = active ? nc : '#475569';
+      ctx.beginPath(); ctx.ellipse(cx, cy - baseH * 0.82, rx * 0.34, ry * 0.45, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 1.5;
+      ctx.stroke();
+      isoBox(ctx, cx, cy - baseH * 1.24, rx * 0.9, ry * 0.9, baseH * 0.2, '#64748b', '#475569', '#334155');
+    } else if (sp === 'dtpf' || sp === 'qft' || sp === 'nano_forge' || sp === 'eoh_inj' || sp === 'miracle_top' || sp === 'miracle_door' || sp === 'tentacle') {
+      // Distinct high-tier GTNH/TST/GTNL megastructure silhouettes
+      const pal = {
+        dtpf: ['#7c3aed', '#e879f9'],
+        qft: ['#0284c7', '#38bdf8'],
+        nano_forge: ['#0f766e', '#2dd4bf'],
+        eoh_inj: ['#475569', '#fde047'],
+        miracle_top: ['#b45309', '#facc15'],
+        miracle_door: ['#4c1d95', '#c084fc'],
+        tentacle: ['#1e1b4b', '#f43f5e'],
+      }[sp] || ['#475569', '#ece000'];
+      isoBox(ctx, cx, cy, rx * 0.98, ry * 0.98, baseH * 0.36, '#334155', '#1e293b', '#0f172a');
+      // Twin magnetic containment pillars or portal arch
+      if (sp === 'miracle_door') {
+        ctx.strokeStyle = pal[1]; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(cx, cy - baseH * 0.82, rx * 0.56, Math.PI, 0); ctx.stroke();
+        ctx.fillStyle = active ? `rgba(192,132,252,${glow * 0.55})` : 'rgba(76,29,149,0.35)';
+        ctx.beginPath(); ctx.arc(cx, cy - baseH * 0.82, rx * 0.44, Math.PI, 0); ctx.fill();
+      } else {
+        isoBox(ctx, cx, cy - baseH * 0.36, rx * 0.62, ry * 0.62, baseH * 0.78, shade(pal[0], 24), pal[0], shade(pal[0], -35));
+        ctx.save();
+        ctx.translate(cx, cy - baseH * 0.95);
+        ctx.strokeStyle = pal[1]; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.ellipse(0, 0, rx * 0.78, ry * 0.55, 0, 0, Math.PI * 2); ctx.stroke();
+        if (active) {
+          ctx.fillStyle = pal[1];
+          ctx.beginPath(); ctx.arc(0, 0, rx * 0.18, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.restore();
+      }
+      // Corner crown spires
+      ctx.fillStyle = pal[1];
+      ctx.fillRect(cx - rx * 0.72, cy - baseH * 0.95, 2.5, baseH * 0.65);
+      ctx.fillRect(cx + rx * 0.7, cy - baseH * 0.95, 2.5, baseH * 0.65);
+    } else {
+      // Authentic GTNH industrial multiblock shell using exact matching casing & OVERLAY_FRONT faceplate
+      const mapOverlay = s => {
+        if (!atlasMeta || !atlasMeta.overlays) return null;
+        if (atlasMeta.overlays[s]) return atlasMeta.overlays[s];
+        const map = {
+          mega_ebf: 'ebf', ebf: 'ebf',
+          mega_chem: 'chem', lcr: 'chem', icd: 'chem', digester: 'chem',
+          chem_reactor: 'chem', industrial_mixer: 'chem', gtnl_mixer: 'chem',
+          mega_freezer: 'freezer', vac_freezer: 'freezer',
+          distil_tower: 'distillery', mega_distil: 'distillery',
+          pcb: 'circuit', gtnl_circuit: 'circuit',
+          grand_assline: 'assembler',
+          industrial_macerator: 'macerator', tst_macerator: 'macerator',
+          industrial_bender: 'bender', industrial_wire: 'wiremill',
+          industrial_centrifuge: 'centrifuge', industrial_electrolyzer: 'electrolyzer',
+          steam_multi: 'boiler', industrial_washer: 'water_plant',
+          cracking_unit: 'distillery', pyro_oven: 'furnace',
+        };
+        return atlasMeta.overlays[map[s]] || atlasMeta.overlays.assembler;
+      };
+      const ov = mapOverlay(sp);
+      const tCol = Math.max(0, Math.min(15, machine.minTier || 0));
+      const casingTop =
+        sp === 'freezer' ? '#7dd3fc' :
+        sp === 'chem_reactor' || sp === 'chem' ? '#5e7680' :
+        sp === 'circuit' || sp === 'pcb' ? '#63786c' :
+        machine.mod === 'TST' ? '#565c6b' :
+        machine.mod === 'GTNL' ? '#525f6b' : '#646c78';
+      const casingLeft = shade(casingTop, -28);
+      const casingRight = shade(casingTop, -55);
+      // 3-tier industrial GTNH casing block
+      isoBox(ctx, cx, cy, rx * 1.0, ry * 1.0, baseH * 0.44, casingTop, casingLeft, casingRight);
+      isoBox(ctx, cx, cy - baseH * 0.44, rx * 0.88, ry * 0.88, baseH * 0.58, shade(casingTop, 16), shade(casingLeft, 10), shade(casingRight, 8));
+      isoBox(ctx, cx, cy - baseH * 1.02, rx * 0.72, ry * 0.72, baseH * 0.16, shade(casingTop, 28), casingLeft, casingRight);
+      // Real GTNH front controller face centered cleanly on front block
+      const fw = Math.min(wPx, hPx) * 0.40;
+      const fx = cx - fw * 0.5, fy = cy - baseH * 0.82;
+      if (machineAtlas && atlasMeta && ov) {
+        const cell = atlasMeta.cell || 32;
+        const prev = ctx.imageSmoothingEnabled;
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(machineAtlas, tCol * cell, 0, cell, cell, fx, fy, fw, fw);
+        const oc = active ? ov[2] : ov[0];
+        const or = active ? ov[3] : ov[1];
+        ctx.drawImage(machineAtlas, oc * cell, or * cell, cell, cell, fx, fy, fw, fw);
+        ctx.strokeStyle = active ? '#ece000' : '#141517';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(fx + 0.5, fy + 0.5, fw - 1, fw - 1);
+        ctx.imageSmoothingEnabled = prev;
+      } else {
+        ctx.fillStyle = '#181a1f';
+        ctx.fillRect(fx, fy, fw, fw);
+        ctx.fillStyle = active ? '#ece000' : '#64748b';
+        ctx.fillRect(fx + fw * 0.2, fy + fw * 0.2, fw * 0.6, fw * 0.25);
+      }
+      ctx.fillStyle = active ? '#ece000' : (tierColor || '#94a3b8');
+      ctx.fillRect(fx, fy - 2, fw * 0.42, 2);
     }
   }
 
