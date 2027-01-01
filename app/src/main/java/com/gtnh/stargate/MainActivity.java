@@ -175,7 +175,7 @@ public class MainActivity extends Activity {
                 output.getFD().sync();
             }
             if (!temp.renameTo(file)) android.util.Log.e("Stargate", "Save rename failed");
-        } catch (IOException error) {
+        } catch (Throwable error) {
             android.util.Log.e("Stargate", "Could not save factory", error);
         }
     }
@@ -398,10 +398,15 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public String craft(String action,String item,int value) {
-            String result = engine.craft(action,item,value);
-            if (!"plan".equals(action)) saveToDisk();
-            return result;
+        public String craft(String action, String item, int value) {
+            try {
+                String result = engine.craft(action, item, value);
+                if (!"plan".equals(action)) saveToDisk();
+                return result;
+            } catch (Throwable t) {
+                android.util.Log.e("Stargate", "craft failed: " + action, t);
+                return "{\"ok\":false,\"msg\":\"操作异常\"}";
+            }
         }
 
         @JavascriptInterface

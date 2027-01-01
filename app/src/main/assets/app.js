@@ -37,11 +37,49 @@
   for (const type of ['pointerup','pointercancel']) {
     document.addEventListener(type, () => { touchActive = false; }, true);
   }
+  function tierCompId(prefix, tier, maxSuffix) {
+    const codes = ['lv', 'lv', 'lv', 'mv', 'hv', 'ev', 'iv', 'luv', 'zpm', 'uv', 'uhv', 'uev'];
+    const idx = Math.max(2, Math.min(codes.length - 1, tier));
+    const cand = prefix + '_' + codes[idx];
+    if (catalog.itemById[cand]) return cand;
+    const fb = prefix + '_' + maxSuffix;
+    return catalog.itemById[fb] ? fb : null;
+  }
+  function upgradeCostMap(m, tier) {
+    const cost = {};
+    if (tier <= m.minTier) return cost;
+    const circId = 'circ_' + catalog.tiers[Math.max(2, tier)].code.toLowerCase();
+    if (catalog.itemById[circId]) cost[circId] = 2;
+    if (m.kind === 'single' && !m.steamOnly && tier >= 2) {
+      const hull = tierCompId('hull', tier, 'uev');
+      if (hull) cost[hull] = 1;
+      const motor = tierCompId('motor', tier, 'uhv');
+      if (motor && m.id !== 'electric_furnace' && m.id !== 'alloy_smelter') {
+        cost[motor] = (m.id === 'bender' || m.id === 'wiremill' || m.id === 'centrifuge' || m.id === 'electrolyzer') ? 2 : 1;
+      }
+      if (m.id === 'macerator' || m.id === 'lathe') {
+        const p = tierCompId('piston', tier, 'uev'); if (p) cost[p] = 1;
+      } else if (m.id === 'bender') {
+        const p = tierCompId('piston', tier, 'uev'); if (p) cost[p] = 2;
+      } else if (m.id === 'distillery' || m.id === 'washer' || m.id === 'chem_reactor') {
+        const p = tierCompId('pump', tier, 'uev'); if (p) cost[p] = 1;
+      } else if (m.id === 'assembler' || m.id === 'circuit_assembler') {
+        const arm = tierCompId('robot_arm', tier, 'uev');
+        const conv = tierCompId('conveyor', tier, 'uev');
+        if (arm) cost[arm] = 2;
+        if (conv) cost[conv] = 2;
+      }
+    } else if (m.kind === 'multi' && catalog.itemById.hatch_energy) {
+      cost.hatch_energy = 1;
+    }
+    return cost;
+  }
   function modelCost(m, tier) {
     const cost = {...m.cost};
     if (tier > m.minTier) {
-      const id = 'circ_' + catalog.tiers[Math.max(2,tier)].code.toLowerCase();
-      cost[id] = (cost[id] || 0) + 2;
+      for (const [k, v] of Object.entries(upgradeCostMap(m, tier))) {
+        cost[k] = (cost[k] || 0) + v;
+      }
     }
     return cost;
   }
@@ -575,16 +613,25 @@
     jobs: 'AE2 // CPU QUEUE',
     registry: 'GTNH 2.9.2 // INDEX',
   };
+  let sheetOpenedAt = 0;
   function openSheet(title, kind) {
     refreshUpgrade = null;
     sheetKind = kind;
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
     const panel = document.getElementById('sheetPanel');
     if (panel) panel.dataset.kind = kind || '';
-    document.getElementById('sheetBody').scrollTop = 0;
     const codeEl = document.getElementById('sheetCode');
     if (codeEl) codeEl.textContent = SHEET_CODES[kind] || 'PANEL';
     document.getElementById('sheetTitle').textContent = title;
-    document.getElementById('sheetScrim').classList.remove('hidden');
+    const scrimEl = document.getElementById('sheetScrim');
+    const wasHidden = scrimEl.classList.contains('hidden');
+    if (wasHidden) sheetOpenedAt = performance.now();
+    scrimEl.classList.remove('hidden');
+    const bodyEl = document.getElementById('sheetBody');
+    bodyEl.scrollTop = 0;
+    requestAnimationFrame(() => { if (sheetKind === kind) bodyEl.scrollTop = 0; });
     if (tutActive) renderTutorial();
   }
   function closeSheet() {
@@ -771,7 +818,7 @@
     if (!n) return;
     const m = catalog.machines[n.mIdx];
     openSheet(`${m.name}  #${n.id}`, 'node');
-    renderNodeSheet(nodeId);
+    renderNodeSheet(nodeId, true);
   }
 
   function alertKey(n) {
@@ -823,13 +870,16 @@
     body.querySelectorAll('[data-jump-item]').forEach(b => b.onclick = () => openItemSheet(b.dataset.jumpItem));
   }
 
-  function renderNodeSheet(nodeId) {
+  function renderNodeSheet(nodeId, resetScroll = false) {
     const n = nodesById.get(nodeId);
     if (!n) { closeSheet(); return; }
     const m = catalog.machines[n.mIdx];
     const r = n.rIdx >= 0 ? catalog.recipes[n.rIdx] : null;
     const tObj = catalog.tiers[Math.min(n.vTier, catalog.tiers.length - 1)];
     const thumb = GTSprites.getMachineThumbUrl(m, tObj.color);
+    const safeMode = Math.max(0, Math.min(MODE_META.length - 1, Number(n.mode) || 0));
+    const bodyElPrev = document.getElementById('sheetBody');
+    const prevScrollTop = resetScroll ? 0 : (bodyElPrev ? bodyElPrev.scrollTop : 0);
 
     document.getElementById('sheetTitle').textContent = `${m.name} #${n.id}`;
     const replacers = catalog.machines.filter(cand => cand.replaces === m.id);
@@ -923,11 +973,11 @@
         </div>
         ${m.kind==='multi'?`
           <div class="mode-wrap">
-            <div class="micro-code mono">WORK MODE // ${MODE_META[n.mode].name}</div>
+            <div class="micro-code mono">WORK MODE // ${MODE_META[safeMode].name}</div>
             <div class="mode-bar" role="group" aria-label="多方块工作模式">
-              ${MODE_META.map((mm, idx) => `<button data-set-mode="${idx}" class="mode-btn ${n.mode===idx?'active':''}">${mm.name}</button>`).join('')}
+              ${MODE_META.map((mm, idx) => `<button data-set-mode="${idx}" class="mode-btn ${safeMode===idx?'active':''}">${mm.name}</button>`).join('')}
             </div>
-            <div class="sub tnum">${MODE_META[n.mode].desc}</div>
+            <div class="sub tnum">${MODE_META[safeMode].desc}</div>
           </div>
           <div class="card-row mnt-row">
             <div style="flex:1;min-width:0;">
@@ -939,7 +989,15 @@
           </div>
           <div class="sub">当前结构：${HATCH_LABELS[n.hatch] || HATCH_LABELS[0]}（升级材料拆除时返还）</div>
           <select id="parallelCap" class="search-input" aria-label="并行上限">${[0,1,4,16].map(v=>`<option value="${v}" ${n.limit===v?'selected':''}>并行上限 · ${v||'全部'}${v?' 路':''}</option>`).join('')}</select>`:''}
-        ${canUpgrade?`<button id="raiseTier" class="btn" ${snap.tier<=n.vTier?'disabled':''}>升至 ${next.code} · ${catalog.tiers[Math.max(2,n.vTier+1)].code} 电路 × ${2*n.stack}</button>`:''}
+        ${canUpgrade?(() => {
+          const upMap = Object.fromEntries(Object.entries(upgradeCostMap(m, n.vTier + 1)).map(([k, v]) => [k, v * n.stack]));
+          const upOk = snap.tier > n.vTier && canAffordMap(upMap);
+          return `<div class="card" style="padding:7px 9px;gap:5px;">
+            <div class="micro-code mono">UPGRADE TO ${next.code}（替换返还原阶部件）</div>
+            <div class="io-pills">${renderCostPills(upMap)}</div>
+            <button id="raiseTier" class="btn sm ${upOk ? 'primary' : ''}" ${snap.tier<=n.vTier?'disabled':''}>升至 ${next.code}</button>
+          </div>`;
+        })():''}
         ${confirmRemoveNodeId === n.id
           ? `<div class="card alert-err" style="padding:8px 10px;gap:6px;">
               <div style="font-size:11.5px;font-weight:700;color:var(--err);">确认拆除 ${esc(m.name)} (#${n.id})？将 100% 返还建材</div>
@@ -959,10 +1017,17 @@
     `;
 
     refreshAlert(n);
+    if (resetScroll) {
+      body.scrollTop = 0;
+      requestAnimationFrame(() => { if (sheetKind === 'node' && selectedNodeId === n.id) body.scrollTop = 0; });
+    } else {
+      body.scrollTop = prevScrollTop;
+    }
     const change=(action,value='')=>{
       const res=bridgeCall('craft',action,value,n.id);
+      if(!res)return toast('操作失败，请重试','err');
       toast(res.msg || '请使用 Android 版',res.ok?'ok':'err');
-      if(res.ok){pollSnapshot();renderNodeSheet(n.id);}
+      if(res.ok){pollSnapshot();renderNodeSheet(n.id, false);}
     };
     const cap=body.querySelector('#parallelCap');
     if(cap)cap.onchange=()=>change('parallel',cap.value);
@@ -1186,10 +1251,13 @@
   function renderLines() {
     if (!snap) return;
     const fBox = document.getElementById('lineFilters');
-    fBox.innerHTML = Object.entries(LINE_LABELS).map(([k, lbl]) =>
-      `<button data-lf="${k}" class="chip ${lineFilter === k ? 'active' : ''}">${lbl}</button>`
-    ).join('');
-    fBox.querySelectorAll('[data-lf]').forEach(b => b.onclick = () => { lineFilter = b.dataset.lf; renderLines(); });
+    if (!fBox.children.length) {
+      fBox.innerHTML = Object.entries(LINE_LABELS).map(([k, lbl]) =>
+        `<button data-lf="${k}" class="chip">${lbl}</button>`
+      ).join('');
+      fBox.querySelectorAll('[data-lf]').forEach(b => b.onclick = () => { lineFilter = b.dataset.lf; renderLines(); });
+    }
+    fBox.querySelectorAll('[data-lf]').forEach(b => b.classList.toggle('active', b.dataset.lf === lineFilter));
 
     const all = [...nodesById.values()].filter(n => {
       if (lineFilter === 'all') return true;
@@ -1556,10 +1624,13 @@
   function renderME() {
     if (!snap) return;
     const fBox = document.getElementById('meFilters');
-    fBox.innerHTML = Object.entries(CAT_LABELS).map(([k, lbl]) =>
-      `<button data-mf="${k}" class="chip ${meFilter === k ? 'active' : ''}">${lbl}</button>`
-    ).join('');
-    fBox.querySelectorAll('[data-mf]').forEach(b => b.onclick = () => { meFilter = b.dataset.mf; renderME(); });
+    if (!fBox.children.length) {
+      fBox.innerHTML = Object.entries(CAT_LABELS).map(([k, lbl]) =>
+        `<button data-mf="${k}" class="chip">${lbl}</button>`
+      ).join('');
+      fBox.querySelectorAll('[data-mf]').forEach(b => b.onclick = () => { meFilter = b.dataset.mf; renderME(); });
+    }
+    fBox.querySelectorAll('[data-mf]').forEach(b => b.classList.toggle('active', b.dataset.mf === meFilter));
 
     const q = meQuery.trim().toLowerCase();
     const list = catalog.items.filter(it => {
@@ -1756,13 +1827,22 @@
   }
 
   /* ---------- TAB 5: Authentic GTNH BetterQuesting Quest Book ---------- */
-  function renderQuests() {
+  let __lastQuestKey = '';
+  let __lastQuestStripScroll = 0;
+  const __questScrollByCh = new Map();
+  function renderQuests(force = false) {
     if (!snap) return;
     const box = document.getElementById('questsList');
     const chapters = catalog.questChapters || [];
     if (!chapters.some(c => c.id === questChapterId) && chapters.length) {
       questChapterId = chapters[0].id;
     }
+    const prevCanvas = box.querySelector('.bqt-canvas');
+    if (prevCanvas && window.__lastRenderedQuestCh) {
+      __questScrollByCh.set(window.__lastRenderedQuestCh, { l: prevCanvas.scrollLeft, t: prevCanvas.scrollTop });
+    }
+    const prevStrip = box.querySelector('.bq-chapters');
+    if (prevStrip) __lastQuestStripScroll = prevStrip.scrollLeft;
 
     let totalDone = 0, totalReady = 0;
     const chStats = new Map();
@@ -1779,6 +1859,10 @@
       if (ev.ready) totalReady++;
       return ev;
     });
+    const qKey = [questChapterId, showSavePanel ? 1 : 0, window.__selQuestId || '', evals.map(e => (e.done ? 2 : e.ready ? 1 : 0)).join(''), snap.tier].join('|');
+    if (!force && qKey === __lastQuestKey && box.querySelector('.bqt-canvas')) return;
+    __lastQuestKey = qKey;
+    window.__lastRenderedQuestCh = questChapterId;
 
     const totalPct = Math.round((totalDone / Math.max(1, catalog.quests.length)) * 100);
     const curCh = chapters.find(c => c.id === questChapterId) || chapters[0];
@@ -2040,9 +2124,18 @@
 
     box.innerHTML = summaryHtml + saveCard + chStripHtml + chHeadHtml + qTreeHtml;
 
+    const newCanvas = box.querySelector('.bqt-canvas');
+    const savedPos = __questScrollByCh.get(questChapterId);
+    if (newCanvas && savedPos) {
+      newCanvas.scrollLeft = savedPos.l;
+      newCanvas.scrollTop = savedPos.t;
+    }
+    const newStrip = box.querySelector('.bq-chapters');
+    if (newStrip && __lastQuestStripScroll) newStrip.scrollLeft = __lastQuestStripScroll;
+
     box.querySelectorAll('[data-sel-q]').forEach(b => b.onclick = () => {
       window.__selQuestId = b.dataset.selQ;
-      renderQuests();
+      renderQuests(true);
     });
 
     document.getElementById('qOpenManualBtn').onclick = () => openManualSheet('basic');
@@ -2552,11 +2645,23 @@
 
     document.getElementById('sheetCloseBtn').onclick = () => { closeSheet(); renderTutorial(); };
     const scrim = document.getElementById('sheetScrim');
+    // Swallow accidental ghost-clicks / residual finger lifts for 340ms after opening a machine sheet from canvas
+    const shieldSheetTap = e => {
+      const isClose = e.target && e.target.closest && e.target.closest('#sheetCloseBtn');
+      if (sheetKind === 'node' && !scrim.classList.contains('hidden') && e.isTrusted && performance.now() - sheetOpenedAt < 340 && !isClose) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    scrim.addEventListener('pointerdown', shieldSheetTap, true);
+    scrim.addEventListener('click', shieldSheetTap, true);
     let backdropPointer = null;
     scrim.onpointerdown = e => { backdropPointer = e.target === scrim ? e.pointerId : null; };
     scrim.onpointercancel = () => { backdropPointer = null; };
     scrim.onpointerup = e => {
-      if (e.target === scrim && e.pointerId === backdropPointer) { closeSheet(); renderTutorial(); }
+      if (e.target === scrim && e.pointerId === backdropPointer && performance.now() - sheetOpenedAt >= 340) {
+        closeSheet(); renderTutorial();
+      }
       backdropPointer = null;
     };
 

@@ -822,10 +822,22 @@ public final class SimulationEngine {
                     int tier=n.voltageTier+1;
                     if(m.steamOnly || tier>m.maxTier || tier>currentTier)return err("请先解锁下一电压或更换机器");
                     if(n.recipeIdx>=0 && !supports(m,tier,recipes[n.recipeIdx]))return err("请先切换兼容配方");
-                    int part=variantPart(m,tier), old=variantPart(m,n.voltageTier);
-                    if(stock[part]<2*n.stackCount)return err("升级电路不足");
-                    stock[part]-=2*n.stackCount;
-                    if(old>=0)stock[old]+=2*n.paidVariants;
+                    Map<String,Double> nextCost=upgradeCostMap(m,tier);
+                    for(Map.Entry<String,Double> e:nextCost.entrySet()){
+                        Integer idx=itemMap.get(e.getKey());
+                        if(idx==null || stock[idx]<e.getValue()*n.stackCount)return err("升级材料不足");
+                    }
+                    for(Map.Entry<String,Double> e:nextCost.entrySet()){
+                        Integer idx=itemMap.get(e.getKey());
+                        if(idx!=null)stock[idx]-=e.getValue()*n.stackCount;
+                    }
+                    if(n.paidVariants>0){
+                        Map<String,Double> oldCost=upgradeCostMap(m,n.voltageTier);
+                        for(Map.Entry<String,Double> e:oldCost.entrySet()){
+                            Integer idx=itemMap.get(e.getKey());
+                            if(idx!=null)stock[idx]+=e.getValue()*n.paidVariants;
+                        }
+                    }
                     n.voltageTier=tier;
                     n.paidVariants=n.stackCount;
                     return ok("已升压",value);
@@ -1147,19 +1159,59 @@ public final class SimulationEngine {
     }
 
     // An advanced model pays for its own tier, independent of player progress.
-    private int variantPart(MachineDef m, int tier) {
-        return tier > m.minTier ? itemMap.get(tierCircuitId(tier)) : -1;
+    private String tierCompId(String prefix, int tier, String maxSuffix) {
+        String[] codes = {"lv", "lv", "lv", "mv", "hv", "ev", "iv", "luv", "zpm", "uv", "uhv", "uev"};
+        int idx = Math.max(2, Math.min(codes.length - 1, tier));
+        String cand = prefix + "_" + codes[idx];
+        if (itemMap.containsKey(cand)) return cand;
+        String fallback = prefix + "_" + maxSuffix;
+        return itemMap.containsKey(fallback) ? fallback : null;
+    }
+
+    private Map<String, Double> upgradeCostMap(MachineDef m, int tier) {
+        Map<String, Double> map = new java.util.LinkedHashMap<>();
+        if (tier <= m.minTier) return map;
+        String circId = tierCircuitId(tier);
+        if (itemMap.containsKey(circId)) map.put(circId, 2.0);
+        if (!m.isMulti && !m.steamOnly && tier >= 2) {
+            String hull = tierCompId("hull", tier, "uev");
+            if (hull != null) map.put(hull, 1.0);
+            String motor = tierCompId("motor", tier, "uhv");
+            if (motor != null) {
+                double mc = ("bender".equals(m.id) || "wiremill".equals(m.id) || "centrifuge".equals(m.id) || "electrolyzer".equals(m.id)) ? 2.0 : 1.0;
+                if (!"electric_furnace".equals(m.id) && !"alloy_smelter".equals(m.id)) map.put(motor, mc);
+            }
+            if ("macerator".equals(m.id) || "lathe".equals(m.id)) {
+                String p = tierCompId("piston", tier, "uev");
+                if (p != null) map.put(p, 1.0);
+            } else if ("bender".equals(m.id)) {
+                String p = tierCompId("piston", tier, "uev");
+                if (p != null) map.put(p, 2.0);
+            } else if ("distillery".equals(m.id) || "washer".equals(m.id) || "chem_reactor".equals(m.id)) {
+                String p = tierCompId("pump", tier, "uev");
+                if (p != null) map.put(p, 1.0);
+            } else if ("assembler".equals(m.id) || "circuit_assembler".equals(m.id)) {
+                String arm = tierCompId("robot_arm", tier, "uev");
+                String conv = tierCompId("conveyor", tier, "uev");
+                if (arm != null) map.put(arm, 2.0);
+                if (conv != null) map.put(conv, 2.0);
+            }
+        } else if (m.isMulti && itemMap.containsKey("hatch_energy")) {
+            map.put("hatch_energy", 1.0);
+        }
+        return map;
     }
 
     private boolean buy(MachineDef m, int tier, int count) {
-        int extra = variantPart(m, tier);
-        if (extra >= 0) {
-            if (stock[extra] < 2 * count) return false;
-            stock[extra] -= 2 * count;
+        Map<String, Double> extra = upgradeCostMap(m, tier);
+        for (Map.Entry<String, Double> e : extra.entrySet()) {
+            Integer idx = itemMap.get(e.getKey());
+            if (idx == null || stock[idx] < e.getValue() * count) return false;
         }
-        if (!canAfford(m.costItems, m.costQtys, count)) {
-            if (extra >= 0) stock[extra] += 2 * count;
-            return false;
+        if (!canAfford(m.costItems, m.costQtys, count)) return false;
+        for (Map.Entry<String, Double> e : extra.entrySet()) {
+            Integer idx = itemMap.get(e.getKey());
+            if (idx != null) stock[idx] -= e.getValue() * count;
         }
         spend(m.costItems, m.costQtys, count);
         return true;
@@ -1171,8 +1223,13 @@ public final class SimulationEngine {
             stock[m.costItems[k]] += sign * m.costQtys[k] * (n.stackCount - n.legacyCount);
         for (Map.Entry<Integer,Double> old : m.legacyCost.entrySet())
             stock[old.getKey()] += sign * old.getValue() * n.legacyCount;
-        int extra = variantPart(m, n.voltageTier);
-        if (extra >= 0) stock[extra] += sign * 2 * n.paidVariants;
+        if (n.paidVariants > 0) {
+            Map<String, Double> extra = upgradeCostMap(m, n.voltageTier);
+            for (Map.Entry<String, Double> e : extra.entrySet()) {
+                Integer idx = itemMap.get(e.getKey());
+                if (idx != null) stock[idx] += sign * e.getValue() * n.paidVariants;
+            }
+        }
         refundHatch(n, sign);
     }
 

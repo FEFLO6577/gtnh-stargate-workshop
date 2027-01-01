@@ -88,8 +88,11 @@ public final class FactoryTest {
         for(int t=0;t<500;t++)s.tick(.1);
         check(get("iron_screw")>=9.999,"recursive order");eq(get("iron_plate"),2);
         clear();a=node("bender","r_plate_iron");a.voltageTier=2;s.currentTier=3;
-        fail(s.craft("upgrade","",a.id));give("circ_mv",2);ok(s.craft("upgrade","",a.id));
-        eq(a.voltageTier,3);eq(get("circ_mv"),0);
+        fail(s.craft("upgrade","",a.id));
+        give("circ_mv",2);fail(s.craft("upgrade","",a.id));
+        give("hull_mv",1);give("motor_mv",2);give("piston_mv",2);
+        ok(s.craft("upgrade","",a.id));
+        eq(a.voltageTier,3);eq(get("circ_mv"),0);eq(get("hull_mv"),0);eq(get("motor_mv"),0);eq(get("piston_mv"),0);
         clear();a=node("coke_oven","r_coke_coal");give("coal",100);
         fail(s.craft("parallel","-1",a.id));ok(s.craft("parallel","1",a.id));
         reload();eq(s.nodes.get(0).parallelLimit,1);

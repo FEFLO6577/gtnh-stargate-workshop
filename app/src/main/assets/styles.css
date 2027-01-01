@@ -1126,14 +1126,16 @@ select.search-input { min-height: 40px; }
 .bqt-node.ready .bqt-badge { background: #141517; color: var(--accent); }
 .bqt-node.locked .bqt-badge { background: var(--surface-3); color: var(--muted); border-color: var(--line-strong); }
 
-/* Softer non-intrusive onboarding tip bar */
+/* Softer non-intrusive onboarding tip bar (clears bottom-left FAB and stays fully in viewport) */
 .tut-coach {
-  opacity: 0.96;
-  max-width: 340px;
-  left: 10px; right: auto; bottom: 68px;
+  opacity: 0.98;
+  left: 10px; right: 10px; bottom: 118px;
+  width: auto; max-width: 380px;
+  transform: none;
+  margin: 0 auto;
 }
 @media (orientation: landscape) and (min-width: 640px) {
-  .tut-coach { left: 78px; bottom: 14px; }
+  .tut-coach { left: 78px; right: auto; bottom: 14px; width: 340px; margin: 0; transform: none; }
 }
 
 /* Custom Endfield Select Picker (replaces native Android WebView radio list) */

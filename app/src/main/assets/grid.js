@@ -348,6 +348,22 @@ window.GTGrid = (() => {
       ctx.fillStyle = ledCol;
       ctx.fillRect(x + 4, y + 4, 5, 5);
 
+      // AE2 / ME-network connected badge (cyan when standby, yellow when actively crafting, dot if pattern-locked)
+      if (n.cpu && tileSize >= 32) {
+        const aeActive = n.activeIdx >= 0;
+        const aeCol = aeActive ? accentCol : '#22d3ee';
+        const ax = x + 3, ay = y + 12;
+        ctx.fillStyle = '#141517';
+        ctx.fillRect(ax, ay, m.kind === 'multi' ? 22 : 16, 10);
+        ctx.strokeStyle = aeCol;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(ax + 0.5, ay + 0.5, (m.kind === 'multi' ? 22 : 16) - 1, 9);
+        ctx.fillStyle = aeCol;
+        ctx.font = '900 7px ui-monospace, Menlo, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(n.plock ? 'ME*' : 'ME', ax + (m.kind === 'multi' ? 11 : 8), ay + 7.5);
+      }
+
       // Wallshare indicator (top-right: crisp micro dot on small 1x1, full WS chip on multiblocks/large tiles)
       if (n.ws && tileSize >= 32) {
         if (m.kind === 'multi' || tileSize >= 50) {
