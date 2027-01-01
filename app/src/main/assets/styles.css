@@ -1391,17 +1391,17 @@ select.search-input { min-height: 40px; }
   max-height: calc(100% - 108px);
   display: flex;
   flex-direction: column;
-  background: rgba(24, 26, 30, 0.90);
-  backdrop-filter: blur(6px);
+  background: rgba(24, 26, 30, 0.94);
   border: 1px solid rgba(236, 236, 230, 0.22);
   border-top: 2px solid var(--accent);
   color: #f4f4f0;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.26);
   pointer-events: auto;
   overflow: hidden;
+  contain: layout style;
 }
 :root[data-theme="light"] .pin-hud {
-  background: rgba(250, 249, 245, 0.92);
+  background: rgba(250, 249, 245, 0.96);
   border-color: rgba(20, 21, 23, 0.26);
   border-top: 2px solid #141517;
   color: #141517;
@@ -1627,21 +1627,32 @@ select.search-input { min-height: 40px; }
   justify-self: center;
 }
 
-/* Desktop Grid Hover Tooltip */
+/* Desktop Grid Hover Tooltip — GPU-composited transform, zero reflow flicker */
 .grid-tooltip {
   position: absolute;
+  top: 0;
+  left: 0;
   z-index: 16;
   pointer-events: none;
   min-width: 170px;
   max-width: 260px;
   padding: 6px 8px;
-  background: rgba(20, 21, 23, 0.94);
+  background: rgba(20, 21, 23, 0.96);
   color: #f4f4f0;
   border: 1px solid rgba(236, 236, 230, 0.28);
   border-left: 3px solid var(--accent);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.32);
   font-size: 11px;
   line-height: 1.35;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate3d(-9999px, -9999px, 0);
+  will-change: transform;
+  contain: layout style paint;
+}
+.grid-tooltip.visible {
+  opacity: 1;
+  visibility: visible;
 }
 .gt-head {
   display: flex;
@@ -1879,13 +1890,22 @@ html.is-qt .hud-actions {
   .grid-stage .fab:hover,
   .btn:hover:not(:disabled),
   .view .chip:hover:not(.active) {
-    filter: brightness(0.95);
+    background-color: var(--surface-3);
     border-color: var(--line-strong);
+  }
+  .btn.primary:hover:not(:disabled),
+  .grid-stage .fab.primary:hover:not(:disabled) {
+    background-color: #f4e63a;
+    border-color: #141517;
   }
   :root:not([data-theme="light"]) .hud .icon-btn:hover,
   :root:not([data-theme="light"]) .grid-stage .fab:hover,
   :root:not([data-theme="light"]) .btn:hover:not(:disabled) {
-    filter: brightness(1.16);
+    background-color: var(--surface-3);
+  }
+  :root:not([data-theme="light"]) .btn.primary:hover:not(:disabled),
+  :root:not([data-theme="light"]) .grid-stage .fab.primary:hover:not(:disabled) {
+    background-color: #f4ea3d;
   }
   .me-row:hover {
     background: var(--surface-2);

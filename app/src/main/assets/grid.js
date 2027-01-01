@@ -27,6 +27,23 @@ window.GTGrid = (() => {
   let pinchStartDist = 0;
   let pinchStartTile = 54;
   let hoverTile = null;
+  let pendingHover = null;
+  let hoverRaf = 0;
+  function scheduleHover(px, py) {
+    pendingHover = { px, py };
+    if (hoverRaf) return;
+    hoverRaf = requestAnimationFrame(() => {
+      hoverRaf = 0;
+      const p = pendingHover;
+      pendingHover = null;
+      if (p) emitHover(p.px, p.py);
+    });
+  }
+  function clearHover() {
+    pendingHover = null;
+    if (hoverRaf) { cancelAnimationFrame(hoverRaf); hoverRaf = 0; }
+    if (onHover) onHover(null);
+  }
 
   const STATUS_COLORS_LIGHT = {
     0: '#6e737b', // IDLE
@@ -70,7 +87,7 @@ window.GTGrid = (() => {
 
   function init(canvasEl, opts) {
     canvas = canvasEl;
-    ctx = canvas.getContext('2d');
+    ctx = canvas.getContext('2d', { alpha: false }) || canvas.getContext('2d');
     getState = opts.getState;
     onCellTap = opts.onCellTap;
     onNodeTap = opts.onNodeTap;
@@ -188,7 +205,7 @@ window.GTGrid = (() => {
         dragStart = { x: px, y: py, camX, camY, btn: e.button };
         movedDist = 0;
         hoverTile = screenToTile(px, py);
-        if (onHover) onHover(null);
+        clearHover();
       } else if (activePointers.size === 2) {
         const pts = [...activePointers.values()];
         pinchStartDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
@@ -203,7 +220,7 @@ window.GTGrid = (() => {
       if (!activePointers.has(e.pointerId)) {
         if (e.pointerType === 'mouse') {
           hoverTile = screenToTile(px, py);
-          emitHover(px, py);
+          scheduleHover(px, py);
         }
         return;
       }
@@ -226,7 +243,7 @@ window.GTGrid = (() => {
           camX = Math.round(dragStart.camX + dx);
           camY = Math.round(dragStart.camY + dy);
           hoverTile = null;
-          if (onHover) onHover(null);
+          clearHover();
         } else {
           hoverTile = screenToTile(px, py);
         }
@@ -245,21 +262,21 @@ window.GTGrid = (() => {
       if (activePointers.size < 2) pinchStartDist = 0;
       if (activePointers.size === 0) dragStart = null;
       if (wasTap) handleTap(start.x, start.y);
-      else if (e.pointerType === 'mouse' && activePointers.size === 0) emitHover(px, py);
+      else if (e.pointerType === 'mouse' && activePointers.size === 0) scheduleHover(px, py);
     };
     canvas.addEventListener('pointerup', endPtr);
     canvas.addEventListener('pointercancel', endPtr);
     canvas.addEventListener('lostpointercapture', endPtr);
     canvas.addEventListener('pointerleave', () => {
       if (activePointers.size === 0) hoverTile = null;
-      if (onHover) onHover(null);
+      clearHover();
     });
     canvas.addEventListener('contextmenu', e => e.preventDefault());
     window.addEventListener('blur', () => {
       activePointers.clear();
       dragStart = hoverTile = null;
       pinchStartDist = 0;
-      if (onHover) onHover(null);
+      clearHover();
     });
 
     canvas.addEventListener('wheel', (e) => {

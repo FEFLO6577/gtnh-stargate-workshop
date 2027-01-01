@@ -3087,47 +3087,81 @@
     if (lineSearchEl) lineSearchEl.oninput = (e) => { lineQuery = e.target.value; renderLines(); };
     document.getElementById('meSearch').oninput = (e) => { meQuery = e.target.value; renderME(); };
 
+    let lastTipKey = '';
+    let lastTipW = 180;
+    let lastTipH = 64;
+    let lastTipVis = false;
+    let lastStageW = 0;
+    let lastStageH = 0;
+    function hideGridTooltip() {
+      if (!lastTipVis) return;
+      const tip = document.getElementById('gridTooltip');
+      if (!tip) return;
+      lastTipVis = false;
+      tip.classList.remove('visible');
+    }
     function renderGridTooltip(info) {
       const tip = document.getElementById('gridTooltip');
       if (!tip) return;
       if (!info || !snap || !catalog || sheetKind || currentTab !== 'grid') {
-        tip.classList.add('hidden');
+        hideGridTooltip();
         return;
       }
       const { sx, sy, tx, ty, node, valid, brushName } = info;
-      const stage = tip.parentElement;
-      const sw = stage ? stage.clientWidth : window.innerWidth;
-      const sh = stage ? stage.clientHeight : window.innerHeight;
+      let key = '';
       let html = '';
       if (brushName) {
-        html = `<div class="gt-head"><span class="mono">(${tx}, ${ty})</span><span class="gt-badge ${valid ? 'ok' : 'err'}">${valid ? '可放置' : '空间冲突'}</span></div><div class="gt-title">${esc(brushName)}</div>`;
+        key = `b:${tx},${ty},${valid ? 1 : 0},${brushName}`;
+        if (key !== lastTipKey) {
+          html = `<div class="gt-head"><span class="mono">(${tx}, ${ty})</span><span class="gt-badge ${valid ? 'ok' : 'err'}">${valid ? '可放置' : '空间冲突'}</span></div><div class="gt-title">${esc(brushName)}</div>`;
+        }
       } else if (node) {
-        const m = catalog.machines[node.mIdx];
-        const r = node.activeIdx >= 0 ? catalog.recipes[node.activeIdx] : null;
-        const tObj = catalog.tiers[Math.min(node.vTier, catalog.tiers.length - 1)];
-        const stCls = node.status === 1 ? 'ok' : (node.status === 2 || node.status === 5 || node.status === 6 ? 'err' : (node.status === 3 || node.status === 4 ? 'warn' : ''));
-        const bItem = node.bItem >= 0 ? catalog.items[node.bItem] : null;
-        html = `<div class="gt-head"><span class="mono">${esc(tObj.code)} · (${node.x},${node.y})</span><span class="gt-badge ${stCls}">${esc(STATUS_TEXT[node.status] || '')}</span></div>
-          <div class="gt-title">${esc(m.name)}${node.stack > 1 ? ` ×${node.stack}` : ''}${node.cpu ? ' <span class="gt-me">ME</span>' : ''}</div>
-          <div class="gt-sub">${r ? esc(r.name) : '未设置配方'} · <span class="mono tnum">${fmt(node.cps)}/s</span></div>
-          ${bItem && [2,3].includes(node.status) ? `<div class="gt-sub gt-alert">${node.status===2?'缺少':'满仓'}: ${esc(bItem.name)}</div>` : ''}`;
+        const rateStr = fmt(node.cps);
+        key = `n:${node.id},${node.status},${node.activeIdx},${node.stack},${rateStr},${node.bItem},${node.cpu ? 1 : 0}`;
+        if (key !== lastTipKey) {
+          const m = catalog.machines[node.mIdx];
+          const r = node.activeIdx >= 0 ? catalog.recipes[node.activeIdx] : null;
+          const tObj = catalog.tiers[Math.min(node.vTier, catalog.tiers.length - 1)];
+          const stCls = node.status === 1 ? 'ok' : (node.status === 2 || node.status === 5 || node.status === 6 ? 'err' : (node.status === 3 || node.status === 4 ? 'warn' : ''));
+          const bItem = node.bItem >= 0 ? catalog.items[node.bItem] : null;
+          html = `<div class="gt-head"><span class="mono">${esc(tObj.code)} · (${node.x},${node.y})</span><span class="gt-badge ${stCls}">${esc(STATUS_TEXT[node.status] || '')}</span></div>
+            <div class="gt-title">${esc(m.name)}${node.stack > 1 ? ` ×${node.stack}` : ''}${node.cpu ? ' <span class="gt-me">ME</span>' : ''}</div>
+            <div class="gt-sub">${r ? esc(r.name) : '未设置配方'} · <span class="mono tnum">${rateStr}/s</span></div>
+            ${bItem && [2,3].includes(node.status) ? `<div class="gt-sub gt-alert">${node.status===2?'缺少':'满仓'}: ${esc(bItem.name)}</div>` : ''}`;
+        }
       } else {
-        tip.classList.add('hidden');
+        hideGridTooltip();
         return;
       }
-      tip.innerHTML = html;
-      tip.classList.remove('hidden');
-      const tw = tip.offsetWidth || 180;
-      const th = tip.offsetHeight || 64;
-      let left = sx + 14;
-      let top = sy + 14;
-      if (left + tw > sw - 8) left = Math.max(8, sx - tw - 12);
-      if (top + th > sh - 8) top = Math.max(8, sy - th - 12);
-      tip.style.left = `${left}px`;
-      tip.style.top = `${top}px`;
+      if (key !== lastTipKey) {
+        lastTipKey = key;
+        tip.innerHTML = html;
+        lastTipW = tip.offsetWidth || 180;
+        lastTipH = tip.offsetHeight || 64;
+        const stage = tip.parentElement;
+        lastStageW = stage ? stage.clientWidth : window.innerWidth;
+        lastStageH = stage ? stage.clientHeight : window.innerHeight;
+      } else if (!lastStageW || !lastStageH) {
+        const stage = tip.parentElement;
+        lastStageW = stage ? stage.clientWidth : window.innerWidth;
+        lastStageH = stage ? stage.clientHeight : window.innerHeight;
+      }
+      let left = Math.round(sx + 14);
+      let top = Math.round(sy + 14);
+      if (left + lastTipW > lastStageW - 8) left = Math.max(8, Math.round(sx - lastTipW - 12));
+      if (top + lastTipH > lastStageH - 8) top = Math.max(8, Math.round(sy - lastTipH - 12));
+      tip.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+      if (!lastTipVis) {
+        lastTipVis = true;
+        tip.classList.add('visible');
+      }
     }
 
-    window.addEventListener('resize', () => GTGrid.resize());
+    window.addEventListener('resize', () => {
+      lastStageW = 0;
+      lastStageH = 0;
+      GTGrid.resize();
+    });
 
     pollSnapshot();
     GTGrid.centerView(snap ? snap.zSz[0] : 12);
@@ -3144,8 +3178,7 @@
         lastDraw = now;
         GTGrid.draw(now);
       } else if (currentTab !== 'grid' || sheetKind) {
-        const tip = document.getElementById('gridTooltip');
-        if (tip && !tip.classList.contains('hidden')) tip.classList.add('hidden');
+        hideGridTooltip();
       }
       requestAnimationFrame(raf);
     };

@@ -1,6 +1,13 @@
 """Qt desktop client. One private simulation process per game window."""
 import os, sys, tempfile, subprocess, time
 from pathlib import Path
+
+# Prevent Chromium DirectComposition swapchain flicker on frameless Windows QtWebEngine windows
+if sys.platform == 'win32':
+    flags = os.environ.get('QTWEBENGINE_CHROMIUM_FLAGS', '')
+    if '--disable-direct-composition' not in flags:
+        os.environ['QTWEBENGINE_CHROMIUM_FLAGS'] = (flags + ' --disable-direct-composition').strip()
+
 from PySide6.QtCore import Qt, QTimer, QUrl, QEvent
 from PySide6.QtGui import QIcon, QShortcut, QDesktopServices
 from PySide6.QtWidgets import QApplication, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QMessageBox
@@ -90,6 +97,8 @@ class Window(QWidget):
         self.web.loadFinished.connect(self.loaded)
         self.status_timer=QTimer(self)
         self.status_timer.timeout.connect(self.sync_status)
+        self._last_status=None
+        self._last_edge=Qt.Edge(0)
         self.process=None
         self.closing=False
         self.connected=False
@@ -140,11 +149,12 @@ class Window(QWidget):
     def sync_status(self):
         if self.closing or not self.connected:return
         self.web.page().runJavaScript(
-            "(() => { try { const p = JSON.parse(GTBridge.getSnapshot()).paused; return p ? 'PAUSED' : 'RUNNING'; } catch { return 'LOCAL'; } })()",
+            "(() => { const b = document.getElementById('pauseBtn'); return !b ? 'LOCAL' : (b.dataset.icon === 'play' ? 'PAUSED' : 'RUNNING'); })()",
             0,self._apply_status)
 
     def _apply_status(self,st):
-        if self.closing:return
+        if self.closing or st==self._last_status:return
+        self._last_status=st
         if st=='PAUSED':
             self.state.setText('●  PAUSED')
             self.state.setStyleSheet('color:#e59f1a;font:bold 11px Consolas;padding:0 6px')
@@ -224,11 +234,13 @@ class Window(QWidget):
             if x>=self.width()-5:edge|=Qt.Edge.RightEdge
             if y<5:edge|=Qt.Edge.TopEdge
             if y>=self.height()-5:edge|=Qt.Edge.BottomEdge
-            if edge:
-                cursors={1:Qt.SizeVerCursor,2:Qt.SizeHorCursor,4:Qt.SizeHorCursor,8:Qt.SizeVerCursor}
-                self.setCursor(cursors.get(edge.value,Qt.SizeFDiagCursor if edge.value in (3,12) else Qt.SizeBDiagCursor))
-                if e.type()==QEvent.Type.MouseButtonPress:return self.windowHandle().startSystemResize(edge)
-            else:self.unsetCursor()
+            if edge!=self._last_edge:
+                self._last_edge=edge
+                if edge:
+                    cursors={1:Qt.SizeVerCursor,2:Qt.SizeHorCursor,4:Qt.SizeHorCursor,8:Qt.SizeVerCursor}
+                    self.setCursor(cursors.get(edge.value,Qt.SizeFDiagCursor if edge.value in (3,12) else Qt.SizeBDiagCursor))
+                else:self.unsetCursor()
+            if edge and e.type()==QEvent.Type.MouseButtonPress:return self.windowHandle().startSystemResize(edge)
         if obj is self.bar or (isinstance(obj,QLabel) and obj.parent() is self.bar):
             if e.button()==Qt.LeftButton:
                 if e.type()==QEvent.Type.MouseButtonDblClick:self.maximize();return True
