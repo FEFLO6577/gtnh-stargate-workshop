@@ -761,6 +761,47 @@
   let lastSeenAeDoneSeq = null;
   let aeDoneCards = [];
   let __lastAeHudHtml = '';
+  let pendingAeBuilds = [];
+  try {
+    const savedBuilds = JSON.parse(localStorage.getItem('gtnh_ae_pending_builds') || '[]');
+    if (Array.isArray(savedBuilds)) pendingAeBuilds = savedBuilds.filter(x => x && x.mId && x.cost);
+  } catch { pendingAeBuilds = []; }
+  function savePendingBuilds() {
+    try { localStorage.setItem('gtnh_ae_pending_builds', JSON.stringify(pendingAeBuilds)); } catch {}
+  }
+  function addPendingBuild(ctx) {
+    if (!ctx || ctx.kind !== 'place' || !ctx.mId || !ctx.cost) return;
+    const key = `${ctx.mId}|${ctx.tier}|${ctx.rId || ''}`;
+    pendingAeBuilds = pendingAeBuilds.filter(x => `${x.mId}|${x.tier}|${x.rId || ''}` !== key);
+    pendingAeBuilds.unshift({ mId: ctx.mId, tier: Number(ctx.tier) || 0, rId: ctx.rId || '', cost: { ...ctx.cost }, readyNotified: false });
+    if (pendingAeBuilds.length > 6) pendingAeBuilds = pendingAeBuilds.slice(0, 6);
+    savePendingBuilds();
+    renderAeHud();
+  }
+  function removePendingBuild(idx) {
+    pendingAeBuilds.splice(idx, 1);
+    savePendingBuilds();
+    renderAeHud();
+  }
+  function triggerPendingPlace(idx) {
+    const item = pendingAeBuilds[idx];
+    if (!item) return;
+    const m = catalog.machineById[item.mId];
+    if (!m) { removePendingBuild(idx); return; }
+    if (!canAffordMap(item.cost)) {
+      openMissingCraftSheet(item.cost, `${catalog.tiers[item.tier]?.code || ''} · ${m.name}`, { kind: 'place', mId: item.mId, tier: item.tier, rId: item.rId, cost: item.cost });
+      return;
+    }
+    brushMachineId = item.mId;
+    brushTier = item.tier;
+    brushRecipeId = item.rId || null;
+    movingNodeId = preview = null;
+    removePendingBuild(idx);
+    closeSheet();
+    switchTab('grid');
+    syncBrushBanner();
+    toast(`已载入 ${catalog.tiers[item.tier]?.code || ''} · ${m.name}，选址后点确认放置`, 'ok');
+  }
 
   function renderAeHud() {
     const hud = document.getElementById('aeHud');
@@ -798,7 +839,27 @@
       byCpu.get(c).push(j);
     }
 
-    if (!byCpu.size && !aeDoneCards.length) {
+    const validBuilds = pendingAeBuilds.filter(b => catalog.machineById[b.mId]);
+    if (validBuilds.length !== pendingAeBuilds.length) {
+      pendingAeBuilds = validBuilds;
+      savePendingBuilds();
+    }
+    let buildReadyChanged = false;
+    for (const b of pendingAeBuilds) {
+      const ready = canAffordMap(b.cost);
+      if (ready && !b.readyNotified) {
+        b.readyNotified = true;
+        buildReadyChanged = true;
+        const m = catalog.machineById[b.mId];
+        toast(`材料已齐：${catalog.tiers[b.tier]?.code || ''} · ${m.name} 可直接放置`, 'ok');
+      } else if (!ready && b.readyNotified) {
+        b.readyNotified = false;
+        buildReadyChanged = true;
+      }
+    }
+    if (buildReadyChanged) savePendingBuilds();
+
+    if (!byCpu.size && !aeDoneCards.length && !pendingAeBuilds.length) {
       if (!hud.classList.contains('hidden')) {
         hud.classList.add('hidden');
         hud.innerHTML = '';
@@ -807,6 +868,32 @@
       return;
     }
     hud.classList.remove('hidden');
+
+    const buildsHtml = pendingAeBuilds.map((b, bi) => {
+      const m = catalog.machineById[b.mId];
+      const tObj = catalog.tiers[Math.min(b.tier || 0, catalog.tiers.length - 1)];
+      const ready = canAffordMap(b.cost);
+      const miss = ready ? [] : missingEntriesOf(b.cost);
+      const missSub = ready
+        ? '材料已齐全，点击直接放置'
+        : `待补 ${miss.length} 项：${miss.slice(0, 2).map(([id, q]) => `${catalog.itemById[id]?.name || id}×${fmt(q)}`).join('、')}${miss.length > 2 ? '…' : ''}`;
+      return `<div class="ae-hud-build ${ready ? 'ready' : ''}">
+        <img class="ae-hud-ic" src="${GTSprites.getMachineThumbUrl(m, tObj?.color)}" alt="" />
+        <div class="ae-hud-bmain">
+          <div class="ae-hud-top">
+            <span class="ae-hud-tier mono" style="color:${tObj?.color};">${tObj?.code}</span>
+            <span class="ae-hud-name">${esc(m.name)}</span>
+          </div>
+          <div class="ae-hud-sub" style="opacity:0.9;"><span>${esc(missSub)}</span></div>
+        </div>
+        <div class="ae-hud-bacts">
+          ${ready
+            ? `<button type="button" class="ae-hud-place" data-ae-place="${bi}">放置</button>`
+            : `<button type="button" class="ae-hud-retry" data-ae-place="${bi}">补料</button>`}
+          <button type="button" class="pin-unpin" data-ae-brm="${bi}" title="移除提醒" aria-label="移除待放置提醒">×</button>
+        </div>
+      </div>`;
+    }).join('');
 
     const activeHtml = [...byCpu.entries()].sort((a, b) => a[0] - b[0]).map(([c, list]) => {
       const j = list[0];
@@ -847,14 +934,22 @@
     const fullHtml = `
       <div class="ae-hud-head mono">
         <span>AE2 合成监控</span>
-        <b>${byCpu.size ? `进行中 ${jobs.length}` : '已完成'}</b>
+        <b>${byCpu.size ? `进行中 ${jobs.length}` : (pendingAeBuilds.length ? `待放 ${pendingAeBuilds.length}` : '已完成')}</b>
       </div>
-      ${doneHtml}${activeHtml}
+      ${buildsHtml}${doneHtml}${activeHtml}
     `;
     if (fullHtml === __lastAeHudHtml) return;
     __lastAeHudHtml = fullHtml;
     hud.innerHTML = fullHtml;
     hud.querySelectorAll('[data-ae-hud-jobs]').forEach(b => b.onclick = () => showJobs());
+    hud.querySelectorAll('[data-ae-place]').forEach(b => b.onclick = e => {
+      e.stopPropagation();
+      triggerPendingPlace(Number(b.dataset.aePlace));
+    });
+    hud.querySelectorAll('[data-ae-brm]').forEach(b => b.onclick = e => {
+      e.stopPropagation();
+      removePendingBuild(Number(b.dataset.aeBrm));
+    });
   }
 
   function renderHUD() {
@@ -1112,7 +1207,8 @@
       const m = catalog.machineById[b.dataset.craftMiss];
       if (!m) return;
       const t = tierOf(m);
-      openMissingCraftSheet(modelCost(m, t), `${catalog.tiers[t].code} · ${m.name}`);
+      const cost = modelCost(m, t);
+      openMissingCraftSheet(cost, `${catalog.tiers[t].code} · ${m.name}`, { kind: 'place', mId: m.id, tier: t, rId: '', cost });
     });
     body.querySelectorAll('[data-pick-m]').forEach(b => b.onclick = () => {
       brushMachineId = b.dataset.pickM;
@@ -1682,32 +1778,69 @@
     openSheet(`${it.name}  ${it.formula}`, 'item');
     const row = itemStateByIdx.get(it.idx);
     const st = row ? row[1] : 0, net = row ? row[2] : 0, vf = row ? row[6] === 1 : false;
-    const producers = catalog.recipes.filter(r => r.out[itemId] !== undefined);
+
+    const deployedByMach = new Map();
+    for (const n of nodesById.values()) {
+      if (!deployedByMach.has(n.mIdx)) deployedByMach.set(n.mIdx, []);
+      deployedByMach.get(n.mIdx).push(n);
+    }
+
+    const producers = catalog.recipes.filter(r => r.out[itemId] !== undefined).sort((a, b) => {
+      const aDet = a.outChance?.[itemId] ? 0 : 1;
+      const bDet = b.outChance?.[itemId] ? 0 : 1;
+      if (aDet !== bDet) return bDet - aDet;
+      const aHas = a.machines.some(mid => (deployedByMach.get(catalog.machineById[mid]?.idx)?.length || 0) > 0) ? 1 : 0;
+      const bHas = b.machines.some(mid => (deployedByMach.get(catalog.machineById[mid]?.idx)?.length || 0) > 0) ? 1 : 0;
+      if (aHas !== bHas) return bHas - aHas;
+      return (a.tier || 0) - (b.tier || 0);
+    });
     const consumers = catalog.recipes.filter(r => r.in[itemId] !== undefined);
-    const orderMachines = [...nodesById.values()].filter(n=>!n.cpu && catalog.recipes[n.rIdx]?.out[itemId]);
+    const relatedNodes = [...nodesById.values()].filter(n => {
+      const m = catalog.machines[n.mIdx];
+      const r = catalog.recipes[n.rIdx];
+      return (r && r.out[itemId] !== undefined) || (n.cpu && !n.plock && producers.some(pr => pr.machines.includes(m.id) && supports(pr, n.vTier)));
+    });
     const tc = catalog.tiers[it.tier]?.color;
 
     const renderRecList = (arr, isProd) => arr.map(r => {
-      const ms = r.machines.map(mid => catalog.machineById[mid].name).join(' / ');
-      const firstM = r.machines.find(id => {
-        const m=catalog.machineById[id];
-        const tier=supports(r,m.minTier)?m.minTier:r.tier;
-        return canAffordMap(modelCost(m,tier));
-      }) || r.machines[0];
-      return `<div class="card">
+      const machActions = isProd ? r.machines.map(mid => {
+        const m = catalog.machineById[mid];
+        if (!m) return '';
+        const tier = supports(r, m.minTier) ? m.minTier : r.tier;
+        const cost = modelCost(m, tier);
+        const ok = canAffordMap(cost);
+        const existing = (deployedByMach.get(m.idx) || []).filter(n => supports(r, n.vTier));
+        const meNode = existing.find(n => n.cpu && n.en);
+        const firstNode = meNode || existing[0];
+        if (firstNode) {
+          return `<button type="button" class="item-mach-btn ${meNode ? 'me' : 'built'}" data-jump-node="${firstNode.id}" title="跳转至已部署的 #${firstNode.id} ${esc(m.name)}">
+            <span>${esc(m.name)}</span>
+            <b class="mono">${meNode ? 'ME' : '已建'} #${firstNode.id}</b>
+          </button>`;
+        }
+        return `<div class="item-mach-pair">
+          <button type="button" class="item-mach-btn ${ok ? 'ready' : 'miss'}" data-quick-brush="${m.id}|${r.id}" title="${ok ? '点击直接部署该机器并预设本配方' : '点击查看缺料或用 AE 补齐'}">
+            <span>${esc(m.name)} <small class="mono">${catalog.tiers[tier]?.code || ''}</small></span>
+            <b>${ok ? '部署' : '缺料'}</b>
+          </button>
+          ${ok ? '' : `<button type="button" class="btn sm btn-ae-miss item-mach-ae" data-item-ae="${m.id}|${tier}|${r.id}">AE补齐</button>`}
+        </div>`;
+      }).join('') : `<div class="sub">${r.circuit!=null?'电路 '+r.circuit+' · ':''}${esc(r.machines.map(mid => catalog.machineById[mid].name).join(' / '))}</div>`;
+
+      return `<div class="card item-rec-card">
         <div class="card-row">
-          <span style="font-weight:700;font-size:12.5px;">${esc(r.name)}</span>
-          ${isProd ? `<button data-quick-brush="${firstM}|${r.id}" class="btn sm primary">部署产线</button>` : ''}
+          <span style="font-weight:700;font-size:12.5px;">${r.circuit != null ? `<span class="tag mono">C${r.circuit}</span> ` : ''}${esc(r.name)}</span>
+          <span class="tier-chip" style="color:${catalog.tiers[r.tier]?.color};">${catalog.tiers[r.tier]?.code || ''}</span>
         </div>
-        <div class="sub">${r.circuit!=null?'电路 '+r.circuit+' · ':''}${esc(ms)}</div>
         <div class="io-pills" style="margin-top:2px;">
-          ${Object.entries(r.in).map(([id,q]) => `<span class="io-pill">${esc(catalog.itemById[id].name)}×${fmt(q)}</span>`).join('') || '<span class="io-pill">无原料</span>'}
+          ${Object.entries(r.in).map(([id,q]) => `<button type="button" class="io-pill io-link" data-chain-item="${esc(id)}">${esc(catalog.itemById[id].name)}×${fmt(q)}</button>`).join('') || '<span class="io-pill">无原料</span>'}
           <span class="sub">→</span>
           ${Object.entries(r.out).map(([id,q]) => {
             const ct = chanceText(r, id, 0);
-            return `<span class="io-pill ${ct?'chance':'out'}">${esc(catalog.itemById[id].name)}×${fmt(q)}${ct}</span>`;
+            return `<button type="button" class="io-pill io-link ${ct?'chance':'out'}" data-chain-item="${esc(id)}">${esc(catalog.itemById[id].name)}×${fmt(q)}${ct}</button>`;
           }).join('')}
         </div>
+        ${isProd ? `<div class="item-mach-grid">${machActions}</div>` : machActions}
       </div>`;
     }).join('') || '<div class="sub">暂无相关配方</div>';
 
@@ -1728,9 +1861,15 @@
           </div>
         </div>
       </div>
-      <div class="micro-code mono">ME 下单 · 已设好配方的机器</div>
-      ${orderMachines.map(n=>`<button class="btn" data-order-machine="${n.id}">#${n.id} ${esc(catalog.machines[n.mIdx].name)} · ${n.en?esc(orderLabel(n)):'已暂停'}</button>`).join('') || '<div class="sub">请先部署下方产线或设置已有机器的配方。</div>'}
-      <div class="micro-code mono" style="padding-top:2px;">PRODUCERS // ${producers.length}</div>
+      <div class="micro-code mono">EXISTING UNITS // 已部署可用机器 (${relatedNodes.length})</div>
+      <div class="item-existing-list">
+        ${relatedNodes.map(n=>{
+          const m = catalog.machines[n.mIdx];
+          const isCur = catalog.recipes[n.rIdx]?.out[itemId] !== undefined;
+          return `<button class="btn sm ${n.cpu?'ok':''}" data-order-machine="${n.id}" data-is-cpu="${n.cpu?1:0}">#${n.id} ${esc(m.name)} (${ZONE_NAMES[n.zone]}) · ${n.cpu?'ME 兼容':(isCur?esc(orderLabel(n)):'可设配方')}</button>`;
+        }).join('') || '<div class="sub">暂无已部署的可用机器，可在下方直接选择机器部署或 AE 补齐。</div>'}
+      </div>
+      <div class="micro-code mono" style="padding-top:2px;">PRODUCERS // ${producers.length}（已优先置顶确定产出与已建机器）</div>
       ${renderRecList(producers, true)}
       <div class="micro-code mono" style="padding-top:4px;">CONSUMERS // ${consumers.length}</div>
       ${renderRecList(consumers, false)}
@@ -1745,10 +1884,28 @@
       btn.onclick=()=>terminal(it);
       body.prepend(btn);
     }
-    body.querySelectorAll('[data-order-machine]').forEach(b=>b.onclick=()=>{
-      openNodeSheet(Number(b.dataset.orderMachine));
-      document.getElementById('orderBtn').click();
-      document.getElementById('orderItem').value=itemId;
+    body.querySelectorAll('[data-chain-item]').forEach(b => b.onclick = () => {
+      if (b.dataset.chainItem && b.dataset.chainItem !== itemId) openItemSheet(b.dataset.chainItem);
+    });
+    body.querySelectorAll('[data-jump-node]').forEach(b => b.onclick = () => {
+      const n = nodesById.get(Number(b.dataset.jumpNode));
+      if (!n) return;
+      currentZone = n.zone;
+      syncZoneTabs();
+      closeSheet();
+      switchTab('grid');
+      GTGrid.focusNode(n, catalog.machines[n.mIdx]);
+      openNodeSheet(n.id);
+    });
+    body.querySelectorAll('[data-order-machine]').forEach(b => b.onclick = () => {
+      const nid = Number(b.dataset.orderMachine);
+      const isCpu = b.dataset.isCpu === '1';
+      openNodeSheet(nid);
+      if (!isCpu && document.getElementById('orderBtn') && !document.getElementById('orderBtn').disabled) {
+        document.getElementById('orderBtn').click();
+        const ordSel = document.getElementById('orderItem');
+        if (ordSel) ordSel.value = itemId;
+      }
     });
     document.getElementById('itemPinBtn').onclick = () => {
       togglePin(itemId);
@@ -1759,15 +1916,24 @@
       pollSnapshot();
       openItemSheet(itemId);
     };
+    body.querySelectorAll('[data-item-ae]').forEach(b => b.onclick = () => {
+      const [mId, tierStr, rId] = b.dataset.itemAe.split('|');
+      const m = catalog.machineById[mId];
+      if (!m) return;
+      const t = Number(tierStr);
+      const cost = modelCost(m, t);
+      openMissingCraftSheet(cost, `${catalog.tiers[t].code} · ${m.name}`, { kind: 'place', mId, tier: t, rId, cost });
+    });
     body.querySelectorAll('[data-quick-brush]').forEach(b => b.onclick = () => {
       const [mId, rId] = b.dataset.quickBrush.split('|');
       const m = catalog.machineById[mId], r = catalog.recipeById[rId];
-      brushTier = supports(r,m.minTier) ? m.minTier : r.tier;
-      const cost=modelCost(m,brushTier);
+      const tier = supports(r,m.minTier) ? m.minTier : r.tier;
+      const cost = modelCost(m, tier);
       if (!canAffordMap(cost)) {
-        const missing=Object.entries(cost).filter(([id,qty])=>stockOf(catalog.itemById[id].idx)<qty);
-        return toast('缺少 '+missing.map(([id])=>catalog.itemById[id].name).join('、'),'warn');
+        openMissingCraftSheet(cost, `${catalog.tiers[tier].code} · ${m.name}`, { kind: 'place', mId, tier: tier, rId, cost });
+        return;
       }
+      brushTier = tier;
       preview = null;
       brushMachineId = mId;
       brushRecipeId = rId;
@@ -2012,7 +2178,7 @@
     return out;
   }
 
-  function openMissingCraftSheet(costMap, title) {
+  function openMissingCraftSheet(costMap, title, context = null) {
     const entries = missingEntriesOf(costMap);
     if (!entries.length) { toast('当前材料已齐全，无需补料', 'ok'); return; }
     const numCpus = snap?.numCpus || 4;
@@ -2121,6 +2287,7 @@
         const res = bridgeCall('craft', 'submitBatch:' + aeSelectedCpu, JSON.stringify(pairs), 0);
         toast(res?.msg || '提交失败', res?.ok ? 'ok' : 'err');
         if (res?.ok) {
+          if (context && context.kind === 'place') addPendingBuild(context);
           haptic(14);
           pollSnapshot();
           if (track) showJobs();
