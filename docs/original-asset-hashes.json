@@ -1,0 +1,101 @@
+{
+  "apk_sha256": "9c7db15a36acfcc01169e5448e0df71eec9e148275682fa87b67101d2cb2366e",
+  "files": {
+    "app/src/main/assets/app.js": {
+      "sha256": "5158036a450666677be8f7a4d74ba029c4cdc180b4d028ff32ead26552054951",
+      "bytes": 86841
+    },
+    "app/src/main/assets/atlas_items.png": {
+      "sha256": "213c6634773510a8443d6076671f278acfb88e00746649e96a1991253b0ec0ef",
+      "bytes": 63018
+    },
+    "app/src/main/assets/atlas_machines.png": {
+      "sha256": "d95db0785c3343eabb114b832cf0ddf860ac1978b8b5930b6a953984bd6868b4",
+      "bytes": 15150
+    },
+    "app/src/main/assets/atlas_meta.json": {
+      "sha256": "c71bc4eb655881cd8f64a4c4783ce8b0d157114f9e04b16800e698dd3a1a7422",
+      "bytes": 472
+    },
+    "app/src/main/assets/catalog.json": {
+      "sha256": "ca484f1cf4bc7b9ddd3a32016e878b7405dd07527cf2ee3088475e4e748a8391",
+      "bytes": 142112
+    },
+    "app/src/main/assets/grid.js": {
+      "sha256": "1a3a9434ecd0d2df0a36d3d5a915db06d3d67623f7caa86d0bf18d4acb655763",
+      "bytes": 19901
+    },
+    "app/src/main/assets/index.html": {
+      "sha256": "6d358e4157b4ff1498d54c75f6085bb3228ec6d8ed012736368128b039d65b92",
+      "bytes": 10600
+    },
+    "app/src/main/assets/sprites.js": {
+      "sha256": "d6594a4fefec5221eb1fe97e8f28427056dc68546c988c371db6b3ad6af0ad9e",
+      "bytes": 19253
+    },
+    "app/src/main/assets/styles.css": {
+      "sha256": "41306804e1684119511662c0b07b3d765882a8b38e348f2689b8e483df88303e",
+      "bytes": 26437
+    },
+    "app/src/main/res/mipmap-mdpi/ic_launcher.png": {
+      "sha256": "df3ea3223d5dd035ce4f5dee78b111fdb1090a1bf147e7dab2ea2a015b2be1cb",
+      "bytes": 4600
+    },
+    "app/src/main/res/mipmap-mdpi/ic_launcher_foreground.png": {
+      "sha256": "d579a2df92fa7e652d1f6e24921793d6f437d9322e806e450e4b56965ffbfcea",
+      "bytes": 8922
+    },
+    "app/src/main/res/mipmap-mdpi/ic_launcher_round.png": {
+      "sha256": "49f47d3f34f3e6f567a297dabdaab543b7e9ae860a2a58a1003edb3f688cc584",
+      "bytes": 5071
+    },
+    "app/src/main/res/mipmap-hdpi/ic_launcher.png": {
+      "sha256": "4c4112181948f87ef8082615f3819f887aef90e0d161d29f72aef547daba778b",
+      "bytes": 8731
+    },
+    "app/src/main/res/mipmap-hdpi/ic_launcher_foreground.png": {
+      "sha256": "c4fdf9ae41a1f970ab8fc711fa941d8b58110549af493131e69dc3d2030daefa",
+      "bytes": 17033
+    },
+    "app/src/main/res/mipmap-hdpi/ic_launcher_round.png": {
+      "sha256": "8a7ca5b95825f53e9b03e34fe20f3f39cdfb9afd5dafde3d4cdf37e692321cec",
+      "bytes": 9269
+    },
+    "app/src/main/res/mipmap-xhdpi/ic_launcher.png": {
+      "sha256": "9ddf9daa12dc501cf02801743ada9ecfd3f0ddd7631016026135246016b891de",
+      "bytes": 13634
+    },
+    "app/src/main/res/mipmap-xhdpi/ic_launcher_foreground.png": {
+      "sha256": "d1b05fff03cc18fb3ed40422807865472b870424a0d7a72354e2d8162ecde780",
+      "bytes": 26756
+    },
+    "app/src/main/res/mipmap-xhdpi/ic_launcher_round.png": {
+      "sha256": "a912f21d9ccf4139f9c74a1de5e6d380a37d3f83b8a1b4783caa3dece3e21195",
+      "bytes": 14508
+    },
+    "app/src/main/res/mipmap-xxhdpi/ic_launcher.png": {
+      "sha256": "89e7279f79f61c8b6d8ed1d9669d1e205ed79eac18882a5dd50724c35d5b2213",
+      "bytes": 25741
+    },
+    "app/src/main/res/mipmap-xxhdpi/ic_launcher_foreground.png": {
+      "sha256": "4c5b0364ecbf05ef731c2c8ec3caf80686f4530464cd222f7f35f313dcb1b87b",
+      "bytes": 52677
+    },
+    "app/src/main/res/mipmap-xxhdpi/ic_launcher_round.png": {
+      "sha256": "c20558c53f6cdf6542eb284ddc094d09ae426fc1f45a20c2fc7af8d736d8a92c",
+      "bytes": 26335
+    },
+    "app/src/main/res/mipmap-xxxhdpi/ic_launcher.png": {
+      "sha256": "13f9515684744d3dd8a9c504339cbb9f437357bfee00d61b4ce3be1c5f23d84a",
+      "bytes": 41095
+    },
+    "app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png": {
+      "sha256": "491928fd1b8e40e3581b8f2ebddf9dfea1b2e6659e5456654c0ef833ac397b2f",
+      "bytes": 88023
+    },
+    "app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png": {
+      "sha256": "669f7d58a281b53019785b9c48bdb411a0960c400a4883c7296f1d4fe1a5e14f",
+      "bytes": 40142
+    }
+  }
+}

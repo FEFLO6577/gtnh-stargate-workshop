@@ -1,0 +1,1733 @@
+/* =====================================================================
+   GTNH: Stargate Grid — Mobile UI Controller
+   Connects to Android ART native background SimulationEngine via GTBridge
+   (with an automatic read-only demo mock if opened in desktop browser QA).
+===================================================================== */
+(() => {
+  'use strict';
+
+  const ZONE_NAMES = ['主工业区', '石化铂系', '魔法生态', '聚变巨构'];
+  const STATUS_TEXT = {
+    0: '待机（未选配方）',
+    1: '满载运行',
+    2: '缺料停滞',
+    3: '副产满仓堵线',
+    4: '电网/蒸汽不足降频',
+    5: '电高炉线圈温度不足',
+    6: '机器电压等级不足',
+    7: '已手动暂停',
+  };
+  const LINE_LABELS = {
+    all: '全部', alert: '仅看瓶颈', steam: '蒸汽', mine: '采矿', power: '发电',
+    metal: '冶金', petro: '石化', chem: '化工', plat: '铂系', rare: '独居石',
+    water: '超纯水', naq: '硅岩', fusion: '聚变', circuit: '电路',
+    endgame: '终局巨构', stargate: '星门', magic: '魔法', bio: '养蜂杂交',
+  };
+  const CAT_LABELS = {
+    all: '全部', short: '短缺(-)', active: '流转中', part: '板杆零件', ore: '矿石', metal: '金属',
+    plat: '铂系', rare: '稀土', chem: '化工', water: '超纯水', naq: '硅岩聚变',
+    circuit: '电路', comp: '部件星门', magic: '魔法', bee: '养蜂', crop: '杂交',
+  };
+  const BUILD_CATS = [
+    ['all', '全部'], ['GTNL', 'GTNL'], ['TST', 'TST'], ['MAGIC', '魔法'],
+    ['BEE', '养蜂'], ['CROP', '杂交'], ['power', '发电'], ['mine', '采矿'],
+    ['metal', '冶金'], ['chem', '化工'], ['circuit', '电路'], ['endgame', '巨构'],
+  ];
+
+  let catalog = null;
+  let snap = null;
+  let itemStateByIdx = new Map();
+  let nodesById = new Map();
+  let currentTab = 'grid';
+  let currentZone = 0;
+  let selectedNodeId = null;
+  let confirmRemoveNodeId = null;
+  let movingNodeId = null;
+  let brushMachineId = null;
+  let brushRecipeId = null;
+  let pendingBuildTile = null;
+  let lineFilter = 'all';
+  let meFilter = 'active';
+  let meQuery = '';
+  let buildFilter = 'all';
+  let buildQuery = '';
+  let questChapterId = 'ch_steam';
+  let showSavePanel = false;
+  let manualTab = 'basic';
+  let tutActive = false;
+  let tutStep = 0;
+  let tutAutoChecked = false;
+  let sheetKind = null; // 'build' | 'node' | 'item' | 'save' | 'victory' | 'manual'
+  let sheetItemId = null;
+  let stargateAlertShown = false;
+  let themeLight = localStorage.getItem('gtnh_theme') !== 'dark';
+
+  /* ---------- Bridge Wrapper (Native Android ART or Browser Preview Fallback) ---------- */
+  const hasNative = !!(window.GTBridge && typeof window.GTBridge.getSnapshot === 'function');
+  let mockState = null;
+
+  function bridgeCall(fn, ...args) {
+    if (hasNative) {
+      const raw = window.GTBridge[fn](...args);
+      if (typeof raw === 'string' && (raw.startsWith('{') || raw.startsWith('['))) {
+        try { return JSON.parse(raw); } catch { return raw; }
+      }
+      return raw;
+    }
+    return mockCall(fn, ...args);
+  }
+
+  function initBrowserMock() {
+    const items = [];
+    const starters = { bronze: 48, iron: 96, copper: 24, tin: 12, coal: 40, coke: 48, wood: 40, water: 2000, steam: 2400, steel: 24, sticky_resin: 16 };
+    for (const [id, v] of Object.entries(starters)) {
+      const it = catalog.itemById[id];
+      if (it) items.push([it.idx, v, id === 'iron' ? 2 : (id === 'steam' ? 180 : 0), id === 'iron' ? 2 : 0, 0, v, id === 'water' || id === 'steam' ? 1 : 0, it.fluid ? 100000 : 5000]);
+    }
+    const mkNode = (id, z, x, y, mId, rId, vt) => [
+      id, z, x, y, catalog.machineById[mId].idx, catalog.recipeById[rId].idx, vt, 0, 1, 1, 1, -1, 0.5, 0, 1, 0.4
+    ];
+    mockState = {
+      tier: 0, coil: 0, bee: 0, crop: 1, gf: 0, eoh: [1,1,1,0], storMult: 1,
+      euSup: 0, euDem: 0, euScale: 1, stSup: 240, stDem: 64, stScale: 1,
+      playSec: 120, tickUs: 18.4, sg: false, tut: false, paused: false, offSec: 0, offGain: 0,
+      zSz: [12,12,12,12], wTuned: [0,0,0,0,0,0,0,0], qDone: new Array(catalog.quests.length).fill(0),
+      items,
+      nodes: [
+        mkNode(1, 0, 1, 1, 'ore_drill', 'r_pump_water', 0),
+        mkNode(2, 0, 2, 1, 'coal_boiler', 'r_boil_coal', 0),
+        mkNode(3, 0, 3, 1, 'ore_drill', 'r_mine_basic', 0),
+        mkNode(4, 0, 4, 1, 'steam_furnace', 'r_smelt_basic', 0),
+        mkNode(5, 0, 1, 3, 'coke_oven', 'r_coke_coal', 0),
+        mkNode(6, 0, 3, 3, 'crop_field', 'r_crop_rubber', 0),
+      ]
+    };
+  }
+
+  function mockGrantItem(id, qty) {
+    const it = catalog.itemById[id];
+    if (!it) return;
+    const row = mockState.items.find(x => x[0] === it.idx);
+    if (row) { row[1] += qty; row[5] += qty; }
+    else mockState.items.push([it.idx, qty, 0, 0, 0, qty, 0, it.fluid ? 100000 : 5000]);
+  }
+
+  function mockCall(fn, ...args) {
+    if (fn === 'getSnapshot') {
+      mockState.playSec += 0.25;
+      mockState.nodes.forEach(n => { n[15] = (n[15] + 0.08) % 1; });
+      return mockState;
+    }
+    if (fn === 'place') {
+      const [z, x, y, mId, rId, vt] = args;
+      const m = catalog.machineById[mId];
+      const r = rId ? catalog.recipeById[rId] : catalog.recipes.find(x => x.machines.includes(mId));
+      const nid = mockState.nodes.length + 10;
+      mockState.nodes.push([nid, z, x, y, m.idx, r ? r.idx : -1, Math.max(m.minTier, vt || 0), 0, 1, 1, 1, -1, 0.5, 0, 0, 0]);
+      return { ok: true, msg: `已部署 ${m.name}`, id: nid };
+    }
+    if (fn === 'remove') {
+      const nid = args[0];
+      mockState.nodes = mockState.nodes.filter(x => x[0] !== nid);
+      return { ok: true, msg: '已拆除并 100% 返还建材', id: nid };
+    }
+    if (fn === 'move') {
+      const [nid, x, y] = args;
+      const nd = mockState.nodes.find(a => a[0] === nid);
+      if (nd) { nd[2] = x; nd[3] = y; }
+      return { ok: true, msg: '已搬迁至新位置', id: nid };
+    }
+    if (fn === 'claimQuest') {
+      const idx = args[0];
+      const q = catalog.quests[idx];
+      if (!q || mockState.qDone[idx]) return { ok: false, msg: '奖励已领取' };
+      mockState.qDone[idx] = 1;
+      for (const [k, v] of Object.entries(q.reward || {})) mockGrantItem(k, v);
+      if (q.tier > mockState.tier) mockState.tier = q.tier;
+      return { ok: true, msg: '任务完成，已发放补给', id: idx };
+    }
+    if (fn === 'claimChapter') {
+      const chId = args[0];
+      let c = 0;
+      catalog.quests.forEach((q, idx) => {
+        if (q.ch !== chId || mockState.qDone[idx]) return;
+        const ev = evalQuestState(q, idx);
+        if (ev.ready) {
+          mockState.qDone[idx] = 1;
+          for (const [k, v] of Object.entries(q.reward || {})) mockGrantItem(k, v);
+          c++;
+        }
+      });
+      return c > 0 ? { ok: true, msg: `已批量领取 ${c} 项任务补给`, id: c } : { ok: false, msg: '当前章节暂无可领取项' };
+    }
+    if (fn === 'setTutorialDone') { mockState.tut = !!args[0]; return true; }
+    if (fn === 'hardReset') { initBrowserMock(); return true; }
+    if (fn === 'togglePause') { mockState.paused = !mockState.paused; return true; }
+    return { ok: true, msg: '演示环境操作已执行' };
+  }
+
+  /* ---------- Monoline Industrial SVG Icons ---------- */
+  const ICON_PATHS = {
+    pause: '<rect x="6" y="5" width="4" height="14" fill="currentColor" stroke="none"/><rect x="14" y="5" width="4" height="14" fill="currentColor" stroke="none"/>',
+    play: '<polygon points="6,4 20,12 6,20" fill="currentColor" stroke="none"/>',
+    bolt: '<polygon points="13,2 4,14 11,14 10,22 20,10 13,10" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="miter"/>',
+    warn: '<polygon points="12,3 22,20 2,20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="miter"/><line x1="12" y1="9" x2="12" y2="14" stroke="currentColor" stroke-width="2"/><rect x="11" y="16" width="2" height="2" fill="currentColor" stroke="none"/>',
+    check: '<polyline points="4,13 9,18 20,6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square" stroke-linejoin="miter"/>',
+    lock: '<rect x="5" y="11" width="14" height="10" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4" fill="none" stroke="currentColor" stroke-width="2"/>',
+    copy: '<rect x="9" y="9" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 15H4V4h11v1" fill="none" stroke="currentColor" stroke-width="2"/>',
+    move: '<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="square"/>',
+    plus: '<path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"/>',
+    gear: '<rect x="8" y="8" width="8" height="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="square"/>',
+    book: '<rect x="4" y="3" width="16" height="18" fill="none" stroke="currentColor" stroke-width="2"/><line x1="8" y1="8" x2="16" y2="8" stroke="currentColor" stroke-width="1.8"/><line x1="8" y1="12" x2="16" y2="12" stroke="currentColor" stroke-width="1.8"/><line x1="8" y1="16" x2="13" y2="16" stroke="currentColor" stroke-width="1.8"/>',
+    flame: '<polygon points="12,3 19,12 16,20 8,20 5,12" fill="none" stroke="currentColor" stroke-width="2"/><polygon points="12,10 15,15 12,18 9,15" fill="currentColor" stroke="none"/>',
+    drop: '<path d="M12 3l6.5 9.5a6.5 6.5 0 1 1-13 0z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="miter"/>',
+    hex: '<polygon points="12,3 20,7.5 20,16.5 12,21 4,16.5 4,7.5" fill="none" stroke="currentColor" stroke-width="2"/>',
+    leaf: '<polygon points="12,3 20,12 12,21 4,12" fill="none" stroke="currentColor" stroke-width="2"/><line x1="12" y1="3" x2="12" y2="21" stroke="currentColor" stroke-width="1.5"/>',
+    sun: '<rect x="8" y="8" width="8" height="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke="currentColor" stroke-width="2" stroke-linecap="square"/>',
+    orbit: '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="2.5" fill="currentColor" stroke="none"/>',
+    db: '<rect x="4" y="4" width="16" height="5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="4" y="10" width="16" height="5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="4" y="16" width="16" height="4" fill="none" stroke="currentColor" stroke-width="1.8"/>',
+    ring: '<polygon points="12,2 19,5 22,12 19,19 12,22 5,19 2,12 5,5" fill="none" stroke="currentColor" stroke-width="2"/><polygon points="12,7 16,12 12,17 8,12" fill="none" stroke="currentColor" stroke-width="1.6"/>',
+  };
+  function ic(name, sz = 12) {
+    const p = ICON_PATHS[name];
+    if (!p) return '';
+    return `<svg class="inline-ic" width="${sz}" height="${sz}" viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
+  }
+
+  /* ---------- Number Formatting ---------- */
+  function fmt(n) {
+    if (!Number.isFinite(n)) return '0';
+    const abs = Math.abs(n);
+    const s = n < 0 ? '-' : '';
+    if (abs < 1000) return s + (abs < 10 && abs !== Math.floor(abs) ? abs.toFixed(1) : Math.floor(abs).toString());
+    if (abs < 1e6) return s + (abs / 1e3).toFixed(abs < 1e4 ? 2 : 1).replace(/\.0+$/, '') + 'k';
+    if (abs < 1e9) return s + (abs / 1e6).toFixed(abs < 1e7 ? 2 : 1).replace(/\.0+$/, '') + 'M';
+    if (abs < 1e12) return s + (abs / 1e9).toFixed(abs < 1e10 ? 2 : 1).replace(/\.0+$/, '') + 'G';
+    if (abs < 1e15) return s + (abs / 1e12).toFixed(1).replace(/\.0+$/, '') + 'T';
+    return s + abs.toExponential(2).replace('+', '');
+  }
+
+  function fmtDur(sec) {
+    sec = Math.max(0, Math.floor(sec));
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    if (h > 0) return `${h}时${m}分`;
+    if (m > 0) return `${m}分${s}秒`;
+    return `${s}秒`;
+  }
+
+  function resolveToneColor(tone) {
+    if (!tone) return '';
+    if (tone === 'ok') return '#32c37a';
+    if (tone === 'err') return '#ef5350';
+    if (tone === 'warn') return '#e59f1a';
+    if (tone === 'accent') return '#ece000';
+    return tone;
+  }
+
+  function toast(msg, tone) {
+    const layer = document.getElementById('toastLayer');
+    const el = document.createElement('div');
+    el.className = 'toast-pill';
+    const col = resolveToneColor(tone);
+    if (col) el.style.borderLeftColor = col;
+    el.innerHTML = (col ? `<span class="dot" style="background:${col};"></span>` : '') + `<span>${esc(msg)}</span>`;
+    layer.appendChild(el);
+    setTimeout(() => el.remove(), 2600);
+  }
+
+  function esc(str) {
+    return String(str ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+  }
+
+  function haptic(ms = 8) {
+    if (hasNative) try { window.GTBridge.vibrate(ms); } catch {}
+  }
+
+  function applyTheme() {
+    document.documentElement.setAttribute('data-theme', themeLight ? 'light' : 'dark');
+    localStorage.setItem('gtnh_theme', themeLight ? 'light' : 'dark');
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', themeLight ? '#e5e5e0' : '#0e0f11');
+    if (hasNative) try { window.GTBridge.setBarTheme(themeLight); } catch {}
+  }
+
+  function stockOf(itemIdx) {
+    const row = itemStateByIdx.get(itemIdx);
+    return row ? row[1] : 0;
+  }
+
+  function totalProdOf(itemIdx) {
+    const row = itemStateByIdx.get(itemIdx);
+    return row ? row[5] : 0;
+  }
+
+  function canAffordMap(costMap) {
+    for (const [id, qty] of Object.entries(costMap)) {
+      const it = catalog.itemById[id];
+      if (!it || stockOf(it.idx) + 1e-6 < qty) return false;
+    }
+    return true;
+  }
+
+  function renderCostPills(costMap) {
+    return Object.entries(costMap).map(([id, qty]) => {
+      const it = catalog.itemById[id];
+      if (!it) return '';
+      const have = stockOf(it.idx);
+      const ok = have + 1e-6 >= qty;
+      const tc = catalog.tiers[it.tier]?.color;
+      return `<span class="io-pill ${ok ? '' : 'missing'} tnum">
+        <img class="item-icon sm" src="${GTSprites.getItemIconUrl(it, tc)}" alt="" />
+        <span>${esc(it.name)} ${fmt(qty)}</span>
+      </span>`;
+    }).join('');
+  }
+
+  function unpackNode(arr) {
+    return {
+      id: arr[0], zone: arr[1], x: arr[2], y: arr[3], mIdx: arr[4], rIdx: arr[5],
+      vTier: arr[6], pCores: arr[7], stack: arr[8], en: arr[9] === 1,
+      status: arr[10], bItem: arr[11], cps: arr[12], euFlow: arr[13], ws: arr[14] === 1, prog: arr[15],
+    };
+  }
+
+  function pollSnapshot() {
+    const raw = bridgeCall('getSnapshot');
+    if (!raw || !raw.items) return;
+    snap = raw;
+    itemStateByIdx.clear();
+    for (let i = 0; i < snap.items.length; i++) {
+      itemStateByIdx.set(snap.items[i][0], snap.items[i]);
+    }
+    nodesById.clear();
+    for (let i = 0; i < snap.nodes.length; i++) {
+      const n = unpackNode(snap.nodes[i]);
+      nodesById.set(n.id, n);
+    }
+
+    if (snap.offSec >= 20) {
+      toast(`离线结算 ${fmtDur(snap.offSec)} · 累计产出 ${fmt(snap.offGain)} 单位`, 'ok');
+      bridgeCall('clearOffline');
+    }
+    if (snap.sg && !stargateAlertShown) {
+      stargateAlertShown = true;
+      openVictorySheet();
+    }
+    renderHUD();
+    if (currentTab === 'lines') renderLines();
+    else if (currentTab === 'me') renderME();
+    else if (currentTab === 'special') renderSpecial();
+    else if (currentTab === 'quests') renderQuests();
+    if (sheetKind === 'node' && selectedNodeId) renderNodeSheet(selectedNodeId);
+  }
+
+  /* ---------- HUD & Zone Controls ---------- */
+  function renderHUD() {
+    if (!snap) return;
+    const tObj = catalog.tiers[Math.min(snap.tier, catalog.tiers.length - 1)];
+    const pill = document.getElementById('hudTierPill');
+    pill.textContent = tObj.code;
+    pill.style.color = tObj.color;
+    pill.style.background = '#141517';
+    pill.style.borderColor = themeLight ? '#141517' : 'rgba(236,236,230,0.28)';
+
+    document.getElementById('hudPerf').textContent = `${(snap.tickUs / 1000).toFixed(2)}ms`;
+    const pBtn = document.getElementById('pauseBtn');
+    const wantIcon = snap.paused ? 'play' : 'pause';
+    if (pBtn.dataset.icon !== wantIcon) {
+      pBtn.dataset.icon = wantIcon;
+      pBtn.innerHTML = ic(wantIcon, 13);
+    }
+
+    const euPct = snap.euDem <= 0 ? 0 : Math.min(100, (snap.euDem / Math.max(1, snap.euSup)) * 100);
+    document.getElementById('hudEuText').textContent = `${fmt(snap.euSup)}/${fmt(snap.euDem)} EU/t`;
+    const euFill = document.getElementById('hudEuFill');
+    euFill.style.width = `${snap.euDem > snap.euSup ? 100 : euPct}%`;
+    euFill.style.background = snap.euScale < 0.98 ? 'var(--err)' : (euPct > 85 ? 'var(--warn)' : 'var(--ok)');
+
+    const stPct = snap.stDem <= 0 ? 0 : Math.min(100, (snap.stDem / Math.max(1, snap.stSup)) * 100);
+    document.getElementById('hudStText').textContent = `${fmt(snap.stSup)}/${fmt(snap.stDem)} mB/s`;
+    const stFill = document.getElementById('hudStFill');
+    stFill.style.width = `${snap.stDem > snap.stSup ? 100 : stPct}%`;
+    stFill.style.background = snap.stScale < 0.98 ? 'var(--warn)' : 'var(--accent-ink)';
+
+    let zCount = 0, alerts = 0;
+    nodesById.forEach(n => {
+      if (n.zone === currentZone) zCount++;
+      if (n.en && (n.status === 2 || n.status === 3 || n.status === 4 || n.status === 5 || n.status === 6)) alerts++;
+    });
+    const dim = snap.zSz[currentZone] || 12;
+    document.getElementById('zoneInfoBadge').textContent = `${dim}x${dim} / ${zCount} UNIT`;
+    document.getElementById('dot-lines').classList.toggle('hidden', alerts === 0);
+
+    let claimable = false;
+    for (let i = 0; i < catalog.quests.length; i++) {
+      if (evalQuestState(catalog.quests[i], i).ready) { claimable = true; break; }
+    }
+    document.getElementById('dot-quests').classList.toggle('hidden', !claimable);
+  }
+
+  function hasMachineOrUpgrade(mId) {
+    const target = catalog.machineById[mId];
+    if (!target) return false;
+    for (const n of nodesById.values()) {
+      let cur = catalog.machines[n.mIdx];
+      let hops = 0;
+      while (cur && hops++ < 6) {
+        if (cur.id === mId) return true;
+        cur = cur.replaces ? catalog.machineById[cur.replaces] : null;
+      }
+    }
+    return false;
+  }
+
+  function evalQuestState(q, idx) {
+    const done = snap && snap.qDone[idx] === 1;
+    const deps = q.deps || [];
+    const missingDeps = [];
+    for (const did of deps) {
+      const dq = catalog.questById[did];
+      if (dq && (!snap || snap.qDone[dq.idx] !== 1)) missingDeps.push(dq);
+    }
+    const depsOk = missingDeps.length === 0;
+    const reqEntries = Object.entries(q.req || {});
+    const itemsOk = reqEntries.every(([id, qty]) => totalProdOf(catalog.itemById[id].idx) + 1e-6 >= qty);
+    const reqMach = q.reqMach || [];
+    const machOk = reqMach.every(mid => hasMachineOrUpgrade(mid));
+    const sp = q.reqSpec || {};
+    let specOk = true;
+    const tunedW = snap ? snap.wTuned.reduce((a, b) => a + (b ? 1 : 0), 0) : 0;
+    const eohSum = snap ? (snap.eoh[0] + snap.eoh[1] + snap.eoh[2]) : 3;
+    if (sp.coil && (!snap || snap.coil < sp.coil)) specOk = false;
+    if (sp.water && tunedW < sp.water) specOk = false;
+    if (sp.bee && (!snap || snap.bee < sp.bee)) specOk = false;
+    if (sp.crop && (!snap || snap.crop < sp.crop)) specOk = false;
+    if (sp.gf && (!snap || snap.gf < sp.gf)) specOk = false;
+    if (sp.eoh && eohSum < sp.eoh) specOk = false;
+    return { done, unlocked: depsOk, ready: !done && depsOk && itemsOk && machOk && specOk, depsOk, itemsOk, machOk, specOk, missingDeps, tunedW, eohSum };
+  }
+
+  function syncBrushBanner() {
+    const banner = document.getElementById('brushBanner');
+    const quick = document.getElementById('gridQuickBuild');
+    const modeTag = document.getElementById('brushModeTag');
+    if (brushMachineId) {
+      const m = catalog.machineById[brushMachineId];
+      banner.classList.remove('hidden');
+      quick.classList.add('hidden');
+      if (modeTag) modeTag.textContent = 'DEPLOY // CONTINUOUS';
+      document.getElementById('brushTitle').textContent = `${m.name} (${m.w}x${m.h})`;
+      document.getElementById('brushSub').textContent = '点击空地连续放置，双指缩放';
+    } else if (movingNodeId) {
+      const n = nodesById.get(movingNodeId);
+      const m = n ? catalog.machines[n.mIdx] : null;
+      banner.classList.remove('hidden');
+      quick.classList.add('hidden');
+      if (modeTag) modeTag.textContent = 'RELOCATE // UNIT';
+      document.getElementById('brushTitle').textContent = `搬迁: ${m ? m.name : ''}`;
+      document.getElementById('brushSub').textContent = '点击目标网格完成搬迁';
+    } else {
+      banner.classList.add('hidden');
+      quick.classList.remove('hidden');
+    }
+  }
+
+  /* ---------- Bottom Sheet Helpers ---------- */
+  const SHEET_CODES = {
+    build: 'BUILD // CATALOG',
+    node: 'UNIT // INSPECTOR',
+    item: 'ITEM // INDEX',
+    save: 'DATA // ARCHIVE',
+    victory: 'SYS // COMPLETE',
+    manual: 'OPS // MANUAL',
+  };
+  function openSheet(title, kind) {
+    sheetKind = kind;
+    const codeEl = document.getElementById('sheetCode');
+    if (codeEl) codeEl.textContent = SHEET_CODES[kind] || 'PANEL';
+    document.getElementById('sheetTitle').textContent = title;
+    document.getElementById('sheetScrim').classList.remove('hidden');
+    if (tutActive) renderTutorial();
+  }
+  function closeSheet() {
+    sheetKind = null;
+    sheetItemId = null;
+    confirmRemoveNodeId = null;
+    document.getElementById('sheetScrim').classList.add('hidden');
+    if (tutActive) renderTutorial();
+  }
+
+  /* ---------- Build Picker Sheet ---------- */
+  function openBuildSheet(tx, ty) {
+    pendingBuildTile = (typeof tx === 'number') ? { x: tx, y: ty } : null;
+    openSheet(pendingBuildTile ? `在 (${tx}, ${ty}) 部署机器` : '机器建造目录', 'build');
+    renderBuildSheet();
+  }
+
+  function renderBuildSheet() {
+    const body = document.getElementById('sheetBody');
+    const filterHtml = `<input id="buildSearchInput" class="search-input" placeholder="检索机器（电高炉 / GTNL / TST / 铂 / 蜂）" value="${esc(buildQuery)}" />
+      <div class="filter-strip">${BUILD_CATS.map(([k, lbl]) => `<button data-bf="${k}" class="chip ${buildFilter === k ? 'active' : ''}">${lbl}</button>`).join('')}</div>`;
+
+    const q = buildQuery.trim().toLowerCase();
+    const list = catalog.machines.filter(m => {
+      if (buildFilter !== 'all') {
+        if (['GTNL','TST','MAGIC','BEE','CROP'].includes(buildFilter)) {
+          if (m.mod !== buildFilter) return false;
+        } else if (m.cat !== buildFilter) return false;
+      }
+      if (q && !(m.name.toLowerCase().includes(q) || m.desc.toLowerCase().includes(q) || m.mod.toLowerCase().includes(q))) return false;
+      return true;
+    }).sort((a, b) => a.minTier - b.minTier);
+
+    const cards = list.map(m => {
+      const tObj = catalog.tiers[Math.min(m.minTier, catalog.tiers.length - 1)];
+      const ok = canAffordMap(m.cost);
+      const thumb = GTSprites.getMachineThumbUrl(m, tObj.color);
+      const modTag = m.mod !== 'GTNH' ? `<span class="tag mod-${m.mod}">${m.mod}</span>` : '';
+      const repTag = m.replaces ? `<span class="tag">替换 ${esc(catalog.machineById[m.replaces].name)}</span>` : '';
+      return `<div class="card" style="${ok ? '' : 'opacity:0.68;'}">
+        <div class="card-row" style="align-items:flex-start;">
+          <img class="machine-thumb" src="${thumb}" alt="" />
+          <div style="flex:1;min-width:0;">
+            <div style="display:flex;align-items:center;flex-wrap:wrap;gap:4px;">
+              <span class="card-title" style="font-size:13px;">${esc(m.name)}</span>
+              <span class="tier-chip" style="color:${tObj.color};">${tObj.code}</span>
+              <span class="tag mono">${m.w}x${m.h}</span>
+              ${modTag}${repTag}
+            </div>
+            <div class="sub" style="margin-top:2px;">${esc(m.desc)}</div>
+          </div>
+        </div>
+        <div class="card-divider"></div>
+        <div class="card-row">
+          <div class="io-pills" style="flex:1;">${renderCostPills(m.cost)}</div>
+          <button data-pick-m="${m.id}" class="btn ${ok ? 'primary' : ''}" ${ok ? '' : 'disabled'}>${pendingBuildTile ? '部署' : '选用'}</button>
+        </div>
+      </div>`;
+    }).join('');
+
+    body.innerHTML = filterHtml + (cards || '<div class="sub" style="text-align:center;padding:24px;">无匹配机器</div>');
+
+    const inp = document.getElementById('buildSearchInput');
+    inp.oninput = () => { buildQuery = inp.value; renderBuildSheet(); document.getElementById('buildSearchInput').focus(); };
+    body.querySelectorAll('[data-bf]').forEach(b => b.onclick = () => { buildFilter = b.dataset.bf; renderBuildSheet(); });
+    body.querySelectorAll('[data-pick-m]').forEach(b => b.onclick = () => {
+      const mId = b.dataset.pickM;
+      if (pendingBuildTile) {
+        const res = bridgeCall('place', currentZone, pendingBuildTile.x, pendingBuildTile.y, mId, '', snap.tier);
+        toast(res.msg, res.ok ? 'ok' : 'err');
+        if (res.ok) { haptic(12); closeSheet(); notifyTutorialAction('place_machine'); pollSnapshot(); }
+      } else {
+        brushMachineId = mId;
+        brushRecipeId = null;
+        movingNodeId = null;
+        syncBrushBanner();
+        closeSheet();
+        toast('点击空地可连续部署', 'accent');
+      }
+    });
+  }
+
+  /* ---------- Machine Node Inspector Sheet ---------- */
+  function openNodeSheet(nodeId) {
+    selectedNodeId = nodeId;
+    confirmRemoveNodeId = null;
+    const n = nodesById.get(nodeId);
+    if (!n) return;
+    const m = catalog.machines[n.mIdx];
+    openSheet(`${m.name}  #${n.id}`, 'node');
+    renderNodeSheet(nodeId);
+  }
+
+  function renderNodeSheet(nodeId) {
+    const n = nodesById.get(nodeId);
+    if (!n) { closeSheet(); return; }
+    const m = catalog.machines[n.mIdx];
+    const r = n.rIdx >= 0 ? catalog.recipes[n.rIdx] : null;
+    const tObj = catalog.tiers[Math.min(n.vTier, catalog.tiers.length - 1)];
+    const thumb = GTSprites.getMachineThumbUrl(m, tObj.color);
+
+    const replacers = catalog.machines.filter(cand => cand.replaces === m.id);
+
+    let alertHtml = '';
+    if (n.status === 2 && n.bItem >= 0) {
+      const bi = catalog.items[n.bItem];
+      alertHtml = `<div class="card alert-err">
+        <div class="card-row">
+          <span style="color:var(--err);font-weight:700;font-size:11.5px;display:inline-flex;align-items:center;gap:5px;">${ic('warn', 12)} 缺料停滞: ${esc(bi.name)} (${esc(bi.formula)})</span>
+          <button data-jump-item="${bi.id}" class="btn sm danger">查上游</button>
+        </div>
+      </div>`;
+    } else if (n.status === 3 && n.bItem >= 0) {
+      const bi = catalog.items[n.bItem];
+      alertHtml = `<div class="card alert-warn">
+        <div class="card-row">
+          <span style="color:var(--warn);font-weight:700;font-size:11.5px;display:inline-flex;align-items:center;gap:5px;">${ic('warn', 12)} 副产满仓: ${esc(bi.name)}</span>
+          <button data-void-item="${bi.id}" class="btn sm warn">开溢流阀</button>
+        </div>
+      </div>`;
+    } else if (n.status === 4) {
+      alertHtml = `<div class="card alert-warn" style="font-size:11.5px;color:var(--warn);flex-direction:row;align-items:center;gap:6px;">
+        ${ic('warn', 12)} <span>供电/蒸汽不足，当前按比例降频运行</span>
+      </div>`;
+    } else if (n.status === 5) {
+      alertHtml = `<div class="card alert-err">
+        <div class="card-row">
+          <span style="color:var(--err);font-size:11.5px;font-weight:700;display:inline-flex;align-items:center;gap:5px;">${ic('warn', 12)} 电高炉线圈温度不足</span>
+          <button id="goCoilBtn" class="btn sm danger">升级线圈</button>
+        </div>
+      </div>`;
+    }
+
+    const repHtml = replacers.map(rep => {
+      return `<div class="card accent-panel">
+        <div class="card-row">
+          <div style="min-width:0;">
+            <div class="micro-code mono" style="color:var(--accent-ink);">UPGRADE // ${rep.mod}</div>
+            <div style="font-size:12.5px;font-weight:800;color:var(--fg);">原地替换为 ${esc(rep.name)} (${rep.w}x${rep.h})</div>
+            <div class="sub">${esc(rep.desc)}</div>
+          </div>
+          <button data-replace-to="${rep.id}" class="btn primary">替换</button>
+        </div>
+        <div class="io-pills">${renderCostPills(rep.cost)}</div>
+      </div>`;
+    }).join('');
+
+    const allowed = catalog.recipes.filter(rec => rec.machines.includes(m.id));
+    const recHtml = allowed.map(rec => {
+      const cur = rec.idx === n.rIdx;
+      const inP = Object.entries(rec.in).map(([id, q]) => `${catalog.itemById[id].name}×${fmt(q)}`).join(' + ') || '无原料';
+      const outP = Object.entries(rec.out).map(([id, q]) => `${catalog.itemById[id].name}×${fmt(q)}`).join(' + ') || (rec.eu < 0 ? `发电 +${fmt(-rec.eu)} EU/t` : '产蒸汽');
+      const rt = catalog.tiers[Math.min(rec.tier, catalog.tiers.length - 1)];
+      return `<button data-set-rec="${rec.id}" class="rec-btn ${cur ? 'active' : ''}">
+        <div class="card-row">
+          <span style="font-weight:700;font-size:12.5px;color:var(--fg);">${esc(rec.name)}</span>
+          <span class="tier-chip" style="color:${rt.color};">${rt.code}${rec.eu > 0 ? ' · ' + fmt(rec.eu) + 'EU/t' : ''}</span>
+        </div>
+        <div class="sub tnum">${esc(inP)} → ${esc(outP)} (${rec.dur}s)</div>
+      </button>`;
+    }).join('');
+
+    const parallelTotal = Math.round(m.parallelBase * (1 + n.pCores * 2) * n.stack);
+    const body = document.getElementById('sheetBody');
+    body.innerHTML = `
+      <div class="card">
+        <div class="card-row" style="align-items:flex-start;">
+          <img class="machine-thumb" src="${thumb}" alt="" />
+          <div style="flex:1;min-width:0;">
+            <div style="display:flex;align-items:center;flex-wrap:wrap;gap:5px;">
+              <span class="dot dot-${n.status}"></span>
+              <span class="card-title" style="font-size:13px;">${STATUS_TEXT[n.status]}</span>
+              <span class="tier-chip" style="color:${tObj.color};">${tObj.code}</span>
+              ${n.ws ? '<span class="tag active mono">WS +15%</span>' : ''}
+            </div>
+            <div class="sub tnum" style="margin-top:3px;">
+              并行 ${parallelTotal} (叠放x${n.stack} / 核心${n.pCores}/16) · ${m.perfectOC ? '4/4 无损超频' : '2/4 标准超频'}
+            </div>
+            <div class="sub tnum">
+              实效 ${fmt(n.cps)} 次/秒 · ${n.euFlow >= 0 ? '发电 +' + fmt(n.euFlow) : '耗电 ' + fmt(n.euFlow)} EU/t
+            </div>
+          </div>
+        </div>
+        <div class="card-divider"></div>
+        <div class="grid-3">
+          <button id="actVoltBtn" class="btn primary" ${n.vTier >= m.maxTier ? 'disabled' : ''}>${ic('bolt', 11)}升压</button>
+          <button id="actCoreBtn" class="btn">${ic('plus', 11)}并行核心</button>
+          <button id="actStackBtn" class="btn">${ic('plus', 11)}堆叠x${n.stack + 1}</button>
+          <button id="actCloneBtn" class="btn">${ic('copy', 11)}克隆</button>
+          <button id="actMoveBtn" class="btn">${ic('move', 11)}搬迁</button>
+          <button id="actToggleBtn" class="btn ${n.en ? 'warn' : 'ok'}">${ic(n.en ? 'pause' : 'play', 10)}${n.en ? '暂停' : '启动'}</button>
+        </div>
+        ${confirmRemoveNodeId === n.id
+          ? `<div class="card alert-err" style="padding:8px 10px;gap:6px;">
+              <div style="font-size:11.5px;font-weight:700;color:var(--err);">确认拆除 ${esc(m.name)} (#${n.id})？将 100% 返还建材</div>
+              <div class="grid-2">
+                <button id="cancelRemoveBtn" class="btn sm">取消</button>
+                <button id="confirmRemoveBtn" class="btn sm danger">确认拆除</button>
+              </div>
+            </div>`
+          : `<button id="actRemoveBtn" class="btn danger" style="width:100%;">拆除机器（100% 返还建材）</button>`}
+      </div>
+      ${alertHtml}
+      ${repHtml}
+      <div class="micro-code mono" style="padding-top:4px;">RECIPES // ${allowed.length} AVAILABLE</div>
+      ${recHtml}
+    `;
+
+    document.getElementById('actVoltBtn').onclick = () => { const res = bridgeCall('upgradeVoltage', n.id); toast(res.msg, res.ok ? 'ok' : 'err'); if (res.ok) { haptic(12); pollSnapshot(); } };
+    document.getElementById('actCoreBtn').onclick = () => { const res = bridgeCall('addCore', n.id); toast(res.msg, res.ok ? 'accent' : 'err'); if (res.ok) { haptic(10); pollSnapshot(); } };
+    document.getElementById('actStackBtn').onclick = () => { const res = bridgeCall('addStack', n.id); toast(res.msg, res.ok ? 'ok' : 'err'); if (res.ok) { haptic(10); pollSnapshot(); } };
+    document.getElementById('actToggleBtn').onclick = () => { const res = bridgeCall('toggleNode', n.id); toast(res.msg); pollSnapshot(); };
+    document.getElementById('actCloneBtn').onclick = () => {
+      brushMachineId = m.id;
+      brushRecipeId = r ? r.id : null;
+      movingNodeId = null;
+      closeSheet();
+      syncBrushBanner();
+      toast(`已载入 ${m.name} 蓝图`, 'accent');
+    };
+    document.getElementById('actMoveBtn').onclick = () => {
+      movingNodeId = n.id;
+      brushMachineId = null;
+      closeSheet();
+      syncBrushBanner();
+      toast('点击目标位置完成搬迁', 'accent');
+    };
+    const remBtn = document.getElementById('actRemoveBtn');
+    if (remBtn) remBtn.onclick = () => {
+      confirmRemoveNodeId = n.id;
+      renderNodeSheet(n.id);
+    };
+    const cancelRemBtn = document.getElementById('cancelRemoveBtn');
+    if (cancelRemBtn) cancelRemBtn.onclick = () => {
+      confirmRemoveNodeId = null;
+      renderNodeSheet(n.id);
+    };
+    const confirmRemBtn = document.getElementById('confirmRemoveBtn');
+    if (confirmRemBtn) confirmRemBtn.onclick = () => {
+      confirmRemoveNodeId = null;
+      const res = bridgeCall('remove', n.id);
+      toast(res.msg, 'warn');
+      selectedNodeId = null;
+      closeSheet();
+      pollSnapshot();
+    };
+    const gcb = document.getElementById('goCoilBtn');
+    if (gcb) gcb.onclick = () => { closeSheet(); switchTab('special'); };
+
+    body.querySelectorAll('[data-set-rec]').forEach(b => b.onclick = () => {
+      const res = bridgeCall('setRecipe', n.id, b.dataset.setRec);
+      toast(res.msg, 'accent');
+      pollSnapshot();
+    });
+    body.querySelectorAll('[data-replace-to]').forEach(b => b.onclick = () => {
+      const res = bridgeCall('replaceNode', n.id, b.dataset.replaceTo);
+      toast(res.msg, res.ok ? 'ok' : 'err');
+      if (res.ok) { haptic(18); pollSnapshot(); }
+    });
+    body.querySelectorAll('[data-void-item]').forEach(b => b.onclick = () => {
+      const res = bridgeCall('toggleVoid', b.dataset.voidItem);
+      toast(res.msg, 'warn');
+      pollSnapshot();
+    });
+    body.querySelectorAll('[data-jump-item]').forEach(b => b.onclick = () => openItemSheet(b.dataset.jumpItem));
+  }
+
+  /* ---------- Item Recipe Lookup Sheet ---------- */
+  function openItemSheet(itemId) {
+    const it = catalog.itemById[itemId];
+    if (!it) return;
+    sheetItemId = itemId;
+    openSheet(`${it.name}  ${it.formula}`, 'item');
+    const row = itemStateByIdx.get(it.idx);
+    const st = row ? row[1] : 0, net = row ? row[2] : 0, vf = row ? row[6] === 1 : false;
+    const producers = catalog.recipes.filter(r => r.out[itemId] !== undefined);
+    const consumers = catalog.recipes.filter(r => r.in[itemId] !== undefined);
+    const tc = catalog.tiers[it.tier]?.color;
+
+    const renderRecList = (arr, isProd) => arr.map(r => {
+      const ms = r.machines.map(mid => catalog.machineById[mid].name).join(' / ');
+      const firstM = r.machines[0];
+      return `<div class="card">
+        <div class="card-row">
+          <span style="font-weight:700;font-size:12.5px;">${esc(r.name)}</span>
+          ${isProd ? `<button data-quick-brush="${firstM}|${r.id}" class="btn sm primary">部署产线</button>` : ''}
+        </div>
+        <div class="sub">机器: ${esc(ms)}</div>
+        <div class="io-pills" style="margin-top:2px;">
+          ${Object.entries(r.in).map(([id,q]) => `<span class="io-pill">${esc(catalog.itemById[id].name)}×${fmt(q)}</span>`).join('') || '<span class="io-pill">无原料</span>'}
+          <span class="sub">→</span>
+          ${Object.entries(r.out).map(([id,q]) => `<span class="io-pill out">${esc(catalog.itemById[id].name)}×${fmt(q)}</span>`).join('')}
+        </div>
+      </div>`;
+    }).join('') || '<div class="sub">暂无相关配方</div>';
+
+    const body = document.getElementById('sheetBody');
+    body.innerHTML = `
+      <div class="card">
+        <div class="card-row">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <img class="item-icon" src="${GTSprites.getItemIconUrl(it, tc)}" alt="" />
+            <div>
+              <div class="card-title tnum">库存 ${fmt(st)}${it.fluid ? ' L' : ''}</div>
+              <div class="sub tnum" style="color:${net < 0 ? 'var(--err)' : 'var(--ok)'};">净流速 ${net >= 0 ? '+' : ''}${fmt(net)}/s</div>
+            </div>
+          </div>
+          <button id="itemVoidBtn" class="btn ${vf ? 'warn' : ''}">${vf ? '溢流阀: 开' : '溢流阀: 关'}</button>
+        </div>
+      </div>
+      <div class="micro-code mono" style="padding-top:2px;">PRODUCERS // ${producers.length}</div>
+      ${renderRecList(producers, true)}
+      <div class="micro-code mono" style="padding-top:4px;">CONSUMERS // ${consumers.length}</div>
+      ${renderRecList(consumers, false)}
+    `;
+
+    document.getElementById('itemVoidBtn').onclick = () => {
+      const res = bridgeCall('toggleVoid', itemId);
+      toast(res.msg, 'warn');
+      pollSnapshot();
+      openItemSheet(itemId);
+    };
+    body.querySelectorAll('[data-quick-brush]').forEach(b => b.onclick = () => {
+      const [mId, rId] = b.dataset.quickBrush.split('|');
+      brushMachineId = mId;
+      brushRecipeId = rId;
+      movingNodeId = null;
+      closeSheet();
+      switchTab('grid');
+      syncBrushBanner();
+      toast(`已选 ${catalog.machineById[mId].name}，点击空地部署`, 'accent');
+    });
+  }
+
+  /* ---------- TAB 2: Production Lines Overview ---------- */
+  function renderLines() {
+    if (!snap) return;
+    const fBox = document.getElementById('lineFilters');
+    fBox.innerHTML = Object.entries(LINE_LABELS).map(([k, lbl]) =>
+      `<button data-lf="${k}" class="chip ${lineFilter === k ? 'active' : ''}">${lbl}</button>`
+    ).join('');
+    fBox.querySelectorAll('[data-lf]').forEach(b => b.onclick = () => { lineFilter = b.dataset.lf; renderLines(); });
+
+    const all = [...nodesById.values()].filter(n => {
+      if (lineFilter === 'all') return true;
+      if (lineFilter === 'alert') return n.en && n.status >= 2 && n.status <= 6;
+      const r = n.rIdx >= 0 ? catalog.recipes[n.rIdx] : null;
+      return r && r.line === lineFilter;
+    });
+
+    const box = document.getElementById('linesList');
+    if (all.length === 0) {
+      box.innerHTML = `<div class="card"><div class="sub" style="text-align:center;padding:18px;">当前筛选下无机器记录</div></div>`;
+      return;
+    }
+
+    box.innerHTML = all.map(n => {
+      const m = catalog.machines[n.mIdx];
+      const r = n.rIdx >= 0 ? catalog.recipes[n.rIdx] : null;
+      const tObj = catalog.tiers[Math.min(n.vTier, catalog.tiers.length - 1)];
+      const bItem = n.bItem >= 0 ? catalog.items[n.bItem] : null;
+      const stCol = n.status === 1 ? 'var(--ok)' : (n.status >= 2 && n.status <= 6 ? 'var(--warn)' : 'var(--muted)');
+      const borderCol = n.status === 2 || n.status === 5 || n.status === 6 ? 'var(--err)' : (n.status === 3 || n.status === 4 ? 'var(--warn)' : (n.status === 1 ? 'var(--ok)' : 'var(--line)'));
+      return `<div class="card tappable" data-line-node="${n.id}" style="padding:8px 10px;border-left:3px solid ${borderCol};">
+        <div class="card-row">
+          <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+            <img class="machine-thumb sm" src="${GTSprites.getMachineThumbUrl(m, tObj.color)}" alt="" />
+            <div style="min-width:0;">
+              <div style="display:flex;align-items:center;gap:5px;">
+                <span class="card-title" style="font-size:12.5px;">${esc(m.name)}${n.stack > 1 ? ' x' + n.stack : ''}</span>
+                <span class="tier-chip" style="color:${tObj.color};">${tObj.code}</span>
+              </div>
+              <div class="sub">${r ? esc(r.name) : '未选配方'} · ${ZONE_NAMES[n.zone]}</div>
+            </div>
+          </div>
+          <div style="text-align:right;flex-shrink:0;" class="tnum">
+            <div style="font-size:11px;font-weight:800;color:${stCol};">${STATUS_TEXT[n.status].slice(0,4)}</div>
+            <div class="sub mono" style="font-size:10.5px;">${bItem ? '缺:' + esc(bItem.name) : fmt(n.cps) + '/s'}</div>
+          </div>
+        </div>
+      </div>`;
+    }).join('');
+
+    box.querySelectorAll('[data-line-node]').forEach(el => el.onclick = () => {
+      const n = nodesById.get(parseInt(el.dataset.lineNode, 10));
+      if (!n) return;
+      currentZone = n.zone;
+      syncZoneTabs();
+      switchTab('grid');
+      GTGrid.focusNode(n, catalog.machines[n.mIdx]);
+      openNodeSheet(n.id);
+    });
+  }
+
+  /* ---------- TAB 3: ME Storage Network ---------- */
+  function renderME() {
+    if (!snap) return;
+    const fBox = document.getElementById('meFilters');
+    fBox.innerHTML = Object.entries(CAT_LABELS).map(([k, lbl]) =>
+      `<button data-mf="${k}" class="chip ${meFilter === k ? 'active' : ''}">${lbl}</button>`
+    ).join('');
+    fBox.querySelectorAll('[data-mf]').forEach(b => b.onclick = () => { meFilter = b.dataset.mf; renderME(); });
+
+    const q = meQuery.trim().toLowerCase();
+    const list = catalog.items.filter(it => {
+      const row = itemStateByIdx.get(it.idx);
+      if (meFilter === 'active' && !row) return false;
+      if (meFilter === 'short' && (!row || row[2] >= -1e-4)) return false;
+      if (!['all','active','short'].includes(meFilter) && it.cat !== meFilter) return false;
+      if (q && !(it.name.toLowerCase().includes(q) || it.formula.toLowerCase().includes(q) || it.id.toLowerCase().includes(q))) return false;
+      return true;
+    }).slice(0, 260);
+
+    const box = document.getElementById('meList');
+    if (list.length === 0) {
+      box.innerHTML = `<div class="card"><div class="sub" style="text-align:center;padding:16px;">无匹配物品（切换「全部」可浏览 253 种物品与零件）</div></div>`;
+      return;
+    }
+
+    box.innerHTML = list.map(it => {
+      const row = itemStateByIdx.get(it.idx);
+      const st = row ? row[1] : 0, net = row ? row[2] : 0, vf = row ? row[6] === 1 : false, cap = row ? row[7] : (it.fluid ? 100000 : 5000);
+      const pct = Math.min(100, (st / Math.max(1, cap)) * 100);
+      const tc = catalog.tiers[it.tier]?.color;
+      const rowCls = net < -1e-4 ? 'short' : (vf ? 'voiding' : '');
+      return `<div class="me-row ${rowCls}" data-open-item="${it.id}">
+        <div class="card-row">
+          <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+            <img class="item-icon" src="${GTSprites.getItemIconUrl(it, tc)}" alt="" />
+            <div style="min-width:0;">
+              <div style="display:flex;align-items:center;gap:5px;">
+                <span style="font-weight:700;font-size:12.5px;">${esc(it.name)}</span>
+                <span class="sub mono" style="font-size:10px;">${esc(it.formula)}</span>
+                ${vf ? '<span class="tag warn mono">VOID</span>' : ''}
+              </div>
+              <div class="bar-track" style="width:128px;height:3px;margin-top:4px;"><div class="bar-fill" style="width:${pct}%;background:${pct > 95 ? 'var(--warn)' : 'var(--accent-ink)'};"></div></div>
+            </div>
+          </div>
+          <div style="text-align:right;flex-shrink:0;" class="tnum">
+            <div class="mono" style="font-weight:700;font-size:12.5px;">${fmt(st)}${it.fluid ? 'L' : ''}</div>
+            <div class="mono" style="font-size:10.5px;color:${net < -1e-4 ? 'var(--err)' : (net > 1e-4 ? 'var(--ok)' : 'var(--muted)')};">${net >= 0 ? '+' : ''}${fmt(net)}/s</div>
+          </div>
+        </div>
+      </div>`;
+    }).join('');
+    box.querySelectorAll('[data-open-item]').forEach(el => el.onclick = () => openItemSheet(el.dataset.openItem));
+  }
+
+  /* ---------- TAB 4: Specialized Megastructures & Side Systems ---------- */
+  function renderSpecial() {
+    if (!snap) return;
+    const curCoil = catalog.coils[snap.coil];
+    const nextCoil = catalog.coils[snap.coil + 1];
+    const sgHave = stockOf(catalog.itemById.stargate.idx);
+    const box = document.getElementById('specialList');
+
+    box.innerHTML = `
+      <div class="card">
+        <div class="card-row">
+          <div style="min-width:0;">
+            <div class="micro-code mono" style="display:flex;align-items:center;gap:4px;">${ic('flame', 10)} SYS-01 // COIL TIER</div>
+            <div class="card-title">电高炉线圈体系</div>
+            <div class="sub">当前: ${esc(curCoil.name)} · EBF 速度 x${curCoil.bonusSpeed}</div>
+          </div>
+          ${nextCoil ? `<button data-spec="coil|0" class="btn primary">升至 ${esc(nextCoil.name.split(' ')[0])}</button>` : '<span class="tag ok mono">MAX</span>'}
+        </div>
+        ${nextCoil ? `<div class="card-divider"></div><div class="io-pills">${renderCostPills(nextCoil.cost)}</div>` : ''}
+      </div>
+
+      <div class="card">
+        <div>
+          <div class="micro-code mono" style="display:flex;align-items:center;gap:4px;">${ic('drop', 10)} SYS-02 // WATERLINE</div>
+          <div class="card-title">1-8 级超纯水线调谐</div>
+          <div class="sub">每级累计产出 400L 后可校准参数，对应等级产出 x3</div>
+        </div>
+        <div class="grid-4">
+          ${[0,1,2,3,4,5,6,7].map(i => {
+            const done = snap.wTuned[i] === 1;
+            return `<button data-spec="water|${i}" class="btn sm mono ${done ? 'ok' : ''}" ${done ? 'disabled' : ''}>G${i+1}${done ? ' OK' : ''}</button>`;
+          }).join('')}
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="micro-code mono" style="display:flex;align-items:center;gap:4px;">${ic('hex', 10)} SYS-03 // BEE</div>
+          <div class="card-title tnum">养蜂基因 Lv.${snap.bee}/5</div>
+          <div class="sub">蜂箱/蜂房产出 x${1 + snap.bee}</div>
+          <button data-spec="bee|0" class="btn primary" style="margin-top:auto;" ${snap.bee >= 5 ? 'disabled' : ''}>${snap.bee >= 5 ? '已满级' : '培育升级'}</button>
+        </div>
+        <div class="card">
+          <div class="micro-code mono" style="display:flex;align-items:center;gap:4px;">${ic('leaf', 10)} SYS-04 // CROP</div>
+          <div class="card-title tnum">杂交 ${snap.crop}/${snap.crop}/${snap.crop}</div>
+          <div class="sub">农田与伊甸园 x${(1 + (snap.crop - 1) * 0.15).toFixed(1)}</div>
+          <button data-spec="crop|0" class="btn primary" style="margin-top:auto;" ${snap.crop >= 31 ? 'disabled' : ''}>${snap.crop >= 31 ? '已满基因' : '选育升级'}</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-row">
+          <div style="min-width:0;">
+            <div class="micro-code mono" style="display:flex;align-items:center;gap:4px;">${ic('sun', 10)} SYS-05 // GODFORGE</div>
+            <div class="card-title tnum">神之锻炉 Lv.${snap.gf}/5</div>
+            <div class="sub">引力子碎片推进 充能→转化→催化→构成→END，神炉产出 x${(1 + snap.gf * 0.85).toFixed(2)}</div>
+          </div>
+          <button data-spec="godforge|0" class="btn primary" ${snap.gf >= 5 ? 'disabled' : ''}>${snap.gf >= 5 ? 'END' : '升级'}</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div>
+          <div class="micro-code mono" style="display:flex;align-items:center;gap:4px;">${ic('orbit', 10)} SYS-06 // EYE OF HARMONY</div>
+          <div class="card-title tnum">鸿蒙之眼 ${snap.eoh[0]}/${snap.eoh[1]}/${snap.eoh[2]} · 阵列 x${snap.eoh[3]}</div>
+          <div class="sub">升级三重力场发生器（时空流体）与星辰阵列（宇宙素）</div>
+        </div>
+        <div class="grid-2">
+          <button data-spec="eoh_comp|0" class="btn" ${snap.eoh[0] >= 9 ? 'disabled' : ''}>压缩力场 ${snap.eoh[0]}/9</button>
+          <button data-spec="eoh_dil|0" class="btn" ${snap.eoh[1] >= 9 ? 'disabled' : ''}>时间膨胀 ${snap.eoh[1]}/9</button>
+          <button data-spec="eoh_stab|0" class="btn" ${snap.eoh[2] >= 9 ? 'disabled' : ''}>稳定力场 ${snap.eoh[2]}/9</button>
+          <button data-spec="astral|0" class="btn primary" ${snap.eoh[3] >= 8 ? 'disabled' : ''}>+ 星辰阵列 ${snap.eoh[3]}/8</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-row">
+          <div style="min-width:0;">
+            <div class="micro-code mono" style="display:flex;align-items:center;gap:4px;">${ic('db', 10)} SYS-07 // STORAGE</div>
+            <div class="card-title tnum">ME 驱动器容量 x${fmt(snap.storMult)}</div>
+            <div class="sub">降低高吞吐副产触顶堵机频率</div>
+          </div>
+          <button data-spec="storage|0" class="btn">容量 x4</button>
+        </div>
+      </div>
+
+      <div class="card stargate-panel">
+        <div class="micro-code mono" style="display:flex;align-items:center;gap:4px;color:var(--accent-ink);">${ic('ring', 11)} ENDGAME // STARGATE</div>
+        <div class="card-title">终极目标: 星门总装</div>
+        <div class="sub">${sgHave >= 1 ? '星门已完成激活，全部阶段通关。' : '在「聚变巨构」部署星门总装台，集齐 9 符文扣 / 16 框架 / 2 奇点核心 / 64 引力子碎片 / 8 普朗克电路。'}</div>
+        <div class="io-pills">
+          ${['sg_chevron','sg_frame','sg_core','graviton_shard','circ_max'].map(id => {
+            const it = catalog.itemById[id];
+            return `<span class="io-pill tnum mono">${esc(it.name)} ${fmt(stockOf(it.idx))}</span>`;
+          }).join('')}
+        </div>
+      </div>
+    `;
+
+    box.querySelectorAll('[data-spec]').forEach(b => b.onclick = () => {
+      const [k, p] = b.dataset.spec.split('|');
+      const res = bridgeCall('upgradeSpecial', k, parseInt(p, 10));
+      toast(res.msg, res.ok ? 'ok' : 'err');
+      if (res.ok) { haptic(14); pollSnapshot(); }
+    });
+  }
+
+  /* ---------- TAB 5: Authentic GTNH BetterQuesting Quest Book ---------- */
+  function renderQuests() {
+    if (!snap) return;
+    const box = document.getElementById('questsList');
+    const chapters = catalog.questChapters || [];
+    if (!chapters.some(c => c.id === questChapterId) && chapters.length) {
+      questChapterId = chapters[0].id;
+    }
+
+    let totalDone = 0, totalReady = 0;
+    const chStats = new Map();
+    chapters.forEach(c => chStats.set(c.id, { total: 0, done: 0, ready: 0 }));
+    const evals = catalog.quests.map((q, idx) => {
+      const ev = evalQuestState(q, idx);
+      const st = chStats.get(q.ch);
+      if (st) {
+        st.total++;
+        if (ev.done) st.done++;
+        if (ev.ready) st.ready++;
+      }
+      if (ev.done) totalDone++;
+      if (ev.ready) totalReady++;
+      return ev;
+    });
+
+    const totalPct = Math.round((totalDone / Math.max(1, catalog.quests.length)) * 100);
+    const curCh = chapters.find(c => c.id === questChapterId) || chapters[0];
+    const curChNum = String(chapters.indexOf(curCh) + 1).padStart(2, '0');
+    const curSt = chStats.get(curCh.id) || { total: 0, done: 0, ready: 0 };
+    const chPct = Math.round((curSt.done / Math.max(1, curSt.total)) * 100);
+
+    // 1. Dossier Summary Header (clean non-wrapping layout at 390px)
+    const summaryHtml = `
+      <div class="bq-summary">
+        <div class="card-row" style="align-items:flex-end;">
+          <div>
+            <div class="micro-code mono">BETTERQUESTING // ARCHIVE</div>
+            <div class="card-title" style="font-size:15px;margin-top:2px;">GTNH 任务书</div>
+            <div class="sub tnum">已完成 ${totalDone} / ${catalog.quests.length} 项${totalReady > 0 ? ` · <span style="color:var(--ok);font-weight:700;">${totalReady} 项待领取</span>` : ''}</div>
+          </div>
+          <div style="text-align:right;">
+            <div class="bq-pct tnum">${totalPct}%</div>
+            <div class="micro-code mono">PROGRESS</div>
+          </div>
+        </div>
+        <div class="bar-track seg-bg" style="height:6px;">
+          <div class="bar-fill" style="width:${totalPct}%;background:var(--accent-ink);"></div>
+        </div>
+        <div class="grid-3" style="padding-top:2px;">
+          <button id="qOpenManualBtn" class="btn sm primary">${ic('book', 11)}操作手册</button>
+          <button id="qReplayTutBtn" class="btn sm">新手引导</button>
+          <button id="qToggleSaveBtn" class="btn sm">${ic('gear', 11)}${showSavePanel ? '收起存档' : '存档管理'}</button>
+        </div>
+      </div>
+    `;
+
+    const saveCard = showSavePanel ? `
+      <div class="card">
+        <div class="micro-code mono">DATA // ENGINE STATUS</div>
+        <div class="sub tnum">运行时长 ${fmtDur(snap.playSec)} · 已部署 ${snap.nodes.length} 台 · Tick ${(snap.tickUs / 1000).toFixed(2)} ms</div>
+        <div class="grid-3">
+          <button id="expSaveBtn" class="btn sm">导出存档</button>
+          <button id="impSaveBtn" class="btn sm">导入存档</button>
+          <button id="resetSaveBtn" class="btn sm danger">重置存档</button>
+        </div>
+      </div>
+    ` : '';
+
+    // 2. Horizontal 12-Chapter Sector Strip
+    const CH_SHORT = {
+      ch_steam: '蒸汽革命',
+      ch_lv: '电气黎明',
+      ch_mv: '铝业线圈',
+      ch_hv: '石化钢材',
+      ch_ev: '提钛铂源',
+      ch_iv: '铂系稀土',
+      ch_luv_zpm: '硅岩聚变',
+      ch_uv_uhv: '太空纳米',
+      ch_uev_uiv: '超维神炉',
+      ch_endgame: '鸿蒙星门',
+      ch_magic: '魔法支线',
+      ch_bio: '生态支线',
+    };
+    const chStripHtml = `
+      <div class="bq-chapters">
+        ${chapters.map((c, ci) => {
+          const st = chStats.get(c.id);
+          const tObj = catalog.tiers[Math.min(c.tier, catalog.tiers.length - 1)];
+          const active = c.id === curCh.id;
+          const shortTitle = CH_SHORT[c.id] || c.name.replace(/^支线 · /, '').slice(0, 4);
+          return `<button data-bq-ch="${c.id}" class="bq-ch-pill ${active ? 'active' : ''}">
+            ${st.ready > 0 ? '<span class="bq-ch-dot"></span>' : ''}
+            <div style="display:flex;align-items:center;gap:4px;">
+              <span class="micro-code mono" style="font-size:8.5px;">CH${String(ci + 1).padStart(2, '0')}</span>
+              <span class="tier-chip" style="color:${tObj.color};padding:0 4px;font-size:8.5px;">${esc(c.code)}</span>
+            </div>
+            <span style="font-size:11.5px;font-weight:800;color:var(--fg);white-space:nowrap;">${esc(shortTitle)}</span>
+            <span class="sub mono tnum" style="font-size:9.5px;">${st.done}/${st.total}</span>
+          </button>`;
+        }).join('')}
+      </div>
+    `;
+
+    // 3. Active Chapter Band
+    const chHeadHtml = `
+      <div class="card" style="padding:9px 11px;">
+        <div class="card-row">
+          <div style="min-width:0;">
+            <div class="micro-code mono">CHAPTER ${curChNum} // ${esc(curCh.code)}</div>
+            <div class="card-title" style="font-size:13.5px;">${esc(curCh.name)} <span class="sub mono tnum">(${curSt.done}/${curSt.total})</span></div>
+            <div class="sub">${esc(curCh.subtitle)}</div>
+          </div>
+          ${curSt.ready > 0 ? `<button id="claimChBtn" class="btn sm primary">全部领取 (${curSt.ready})</button>` : ''}
+        </div>
+        <div class="bar-track seg-bg" style="height:4px;"><div class="bar-fill" style="width:${chPct}%;background:var(--ok);"></div></div>
+      </div>
+    `;
+
+    // 4. Quest Dependency Tree Cards
+    const chQuests = catalog.quests.map((q, idx) => ({ q, idx, ev: evals[idx] })).filter(x => x.q.ch === curCh.id);
+    const SPEC_LABELS = {
+      coil: v => `电高炉线圈 >= Lv.${v} (${snap.coil}/${v})`,
+      water: v => `超纯水调谐 >= ${v} 级 (${snap.wTuned.filter(Boolean).length}/${v})`,
+      bee: v => `养蜂基因 >= Lv.${v} (${snap.bee}/${v})`,
+      crop: v => `杂交基因 >= ${v}/${v}/${v} (${snap.crop}/${v})`,
+      gf: v => `神之锻炉 >= Lv.${v} (${snap.gf}/${v})`,
+      eoh: v => `鸿蒙力场总和 >= ${v} (${snap.eoh[0]+snap.eoh[1]+snap.eoh[2]}/${v})`,
+    };
+
+    const qTreeHtml = `<div class="bq-tree">` + chQuests.map(({ q, idx, ev }, pos) => {
+      const tObj = catalog.tiers[Math.min(q.tier, catalog.tiers.length - 1)];
+      const reqEntries = Object.entries(q.req || {});
+      const rewEntries = Object.entries(q.reward || {});
+      const reqMach = q.reqMach || [];
+      const reqSpec = Object.entries(q.reqSpec || {});
+      const deps = q.deps || [];
+      const qCode = `Q-${curChNum}-${String(pos + 1).padStart(2, '0')}`;
+
+      const stateCls = ev.done ? 'done' : (ev.ready ? 'ready' : (!ev.unlocked ? 'locked' : ''));
+      const statusBadge = ev.done
+        ? `<span class="tag ok mono">${ic('check', 10)}DONE</span>`
+        : (ev.ready
+          ? `<button data-claim-q="${idx}" class="btn sm primary">领取补给</button>`
+          : (!ev.unlocked
+            ? `<span class="tag locked mono">${ic('lock', 9)}LOCKED</span>`
+            : `<span class="tag active mono">ACTIVE</span>`));
+
+      const depHtml = deps.length ? `<div class="bq-req-line">
+        <span class="micro-code mono">REQ</span>
+        ${deps.map(did => {
+          const dq = catalog.questById[did];
+          const ok = dq && snap.qDone[dq.idx] === 1;
+          return `<span class="bq-req-item ${ok ? 'ok' : ''}">${ok ? '[OK]' : '[--]'} ${esc(dq ? dq.title : did)}</span>`;
+        }).join('')}
+      </div>` : '';
+
+      const itemPills = reqEntries.map(([id, qty]) => {
+        const it = catalog.itemById[id];
+        const got = totalProdOf(it.idx);
+        const ok = got + 1e-6 >= qty;
+        const tc = catalog.tiers[it.tier]?.color;
+        return `<span class="io-pill tnum ${ok ? 'ok' : ''}">
+          <img class="item-icon sm" src="${GTSprites.getItemIconUrl(it, tc)}" alt="" />
+          <span>${esc(it.name)} ${fmt(Math.min(got, qty))}/${fmt(qty)}</span>
+        </span>`;
+      }).join('');
+
+      const machPills = reqMach.map(mid => {
+        const m = catalog.machineById[mid];
+        const ok = hasMachineOrUpgrade(mid);
+        return `<span class="io-pill ${ok ? 'ok' : ''}">
+          <span>${ok ? '[OK]' : '部署'} ${esc(m ? m.name : mid)}</span>
+          ${!ok && ev.unlocked && !ev.done ? `<button data-jump-build="${mid}" class="tag link-btn" style="margin-left:2px;">前往</button>` : ''}
+        </span>`;
+      }).join('');
+
+      const specPills = reqSpec.map(([sk, sv]) => {
+        const ok = (sk === 'coil' && snap.coil >= sv)
+          || (sk === 'water' && ev.tunedW >= sv)
+          || (sk === 'bee' && snap.bee >= sv)
+          || (sk === 'crop' && snap.crop >= sv)
+          || (sk === 'gf' && snap.gf >= sv)
+          || (sk === 'eoh' && ev.eohSum >= sv);
+        return `<span class="io-pill tnum ${ok ? 'ok' : 'warn'}">
+          <span>${ok ? '[OK] ' : ''}${SPEC_LABELS[sk](sv)}</span>
+          ${!ok && ev.unlocked && !ev.done ? `<button data-jump-spec="1" class="tag link-btn" style="margin-left:2px;">前往</button>` : ''}
+        </span>`;
+      }).join('');
+
+      const rewHtml = rewEntries.length ? `<div class="bq-rew-bar">
+        <span class="micro-code mono">SUPPLY</span>
+        <div class="io-pills" style="align-items:center;">
+          ${rewEntries.map(([id, qty]) => {
+            const it = catalog.itemById[id];
+            const tc = catalog.tiers[it.tier]?.color;
+            return `<span style="display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:700;color:var(--fg);" class="tnum"><img class="item-icon sm" src="${GTSprites.getItemIconUrl(it, tc)}" alt="" /><span>${esc(it.name)}×${fmt(qty)}</span></span>`;
+          }).join('')}
+        </div>
+      </div>` : '';
+
+      const conn = pos > 0 ? `<div class="bq-connector ${ev.unlocked ? 'done' : ''}"></div>` : '';
+      return `${conn}<div class="card bq-card ${stateCls}">
+        <div class="card-row" style="align-items:flex-start;">
+          <div style="min-width:0;">
+            <div style="display:flex;align-items:center;gap:5px;margin-bottom:2px;">
+              <span class="micro-code mono">${qCode}</span>
+              <span class="tier-chip" style="color:${tObj.color};padding:0 4px;font-size:8.5px;">${tObj.code}</span>
+            </div>
+            <div class="card-title" style="font-size:13px;">${esc(q.title)}</div>
+          </div>
+          ${statusBadge}
+        </div>
+        ${depHtml}
+        <div class="sub strong">${esc(q.desc)}</div>
+        <div class="io-pills">${machPills}${specPills}${itemPills}</div>
+        ${q.tip && !ev.done ? `<div class="bq-tip"><span class="micro-code mono" style="color:var(--accent-ink);">NOTE</span><span>${esc(q.tip)}</span></div>` : ''}
+        ${rewHtml}
+      </div>`;
+    }).join('') + `</div>`;
+
+    box.innerHTML = summaryHtml + saveCard + chStripHtml + chHeadHtml + qTreeHtml;
+
+    document.getElementById('qOpenManualBtn').onclick = () => openManualSheet('basic');
+    document.getElementById('qReplayTutBtn').onclick = () => startTutorial(true);
+    document.getElementById('qToggleSaveBtn').onclick = () => { showSavePanel = !showSavePanel; renderQuests(); };
+
+    box.querySelectorAll('[data-bq-ch]').forEach(b => b.onclick = () => {
+      questChapterId = b.dataset.bqCh;
+      renderQuests();
+    });
+
+    const claimChBtn = document.getElementById('claimChBtn');
+    if (claimChBtn) {
+      claimChBtn.onclick = () => {
+        const res = bridgeCall('claimChapter', curCh.id);
+        toast(res.msg, res.ok ? 'ok' : 'err');
+        if (res.ok) { haptic(18); pollSnapshot(); }
+      };
+    }
+
+    box.querySelectorAll('[data-claim-q]').forEach(b => b.onclick = () => {
+      const res = bridgeCall('claimQuest', parseInt(b.dataset.claimQ, 10));
+      toast(res.msg, res.ok ? 'ok' : 'err');
+      if (res.ok) { haptic(16); notifyTutorialAction('claim_quest'); pollSnapshot(); }
+    });
+
+    box.querySelectorAll('[data-jump-build]').forEach(b => b.onclick = () => {
+      const m = catalog.machineById[b.dataset.jumpBuild];
+      switchTab('grid');
+      buildFilter = 'all';
+      buildQuery = m ? m.name.slice(0, 6) : '';
+      openBuildSheet(null, null);
+    });
+
+    box.querySelectorAll('[data-jump-spec]').forEach(b => b.onclick = () => switchTab('special'));
+
+    if (showSavePanel) {
+      document.getElementById('expSaveBtn').onclick = () => {
+        const code = bridgeCall('exportBase64') || '';
+        openSheet('导出存档码', 'save');
+        document.getElementById('sheetBody').innerHTML = `
+          <div class="sub">复制下方 Base64 存档码，用于备份或迁移设备:</div>
+          <textarea id="expBox" class="textarea-box mono" readonly>${esc(code)}</textarea>
+          <button id="copyCodeBtn" class="btn primary">复制到剪贴板</button>
+        `;
+        document.getElementById('copyCodeBtn').onclick = () => {
+          if (hasNative) window.GTBridge.copyText(code);
+          else try { navigator.clipboard.writeText(code); } catch {}
+          toast('存档码已复制', 'ok');
+          closeSheet();
+        };
+      };
+
+      document.getElementById('impSaveBtn').onclick = () => {
+        openSheet('导入存档码', 'save');
+        document.getElementById('sheetBody').innerHTML = `
+          <div class="sub">粘贴存档码（将覆盖当前进度）:</div>
+          <textarea id="impBox" class="textarea-box mono" placeholder="粘贴 Base64 存档码"></textarea>
+          <button id="doImpBtn" class="btn primary">确认导入</button>
+        `;
+        document.getElementById('doImpBtn').onclick = () => {
+          const txt = (document.getElementById('impBox').value || '').trim();
+          if (!txt) return;
+          const ok = bridgeCall('importBase64', txt);
+          toast(ok ? '存档已导入' : '存档码格式无效', ok ? 'ok' : 'err');
+          if (ok) { closeSheet(); pollSnapshot(); }
+        };
+      };
+
+      document.getElementById('resetSaveBtn').onclick = () => {
+        openSheet('确认重置存档', 'save');
+        document.getElementById('sheetBody').innerHTML = `
+          <div class="sub">将清空所有机器、库存与任务进度，回到蒸汽时代初始状态。</div>
+          <button id="confirmResetBtn" class="btn danger">确认重置</button>
+        `;
+        document.getElementById('confirmResetBtn').onclick = () => {
+          bridgeCall('hardReset');
+          localStorage.removeItem('gtnh_tut_done');
+          stargateAlertShown = false;
+          closeSheet();
+          toast('存档已重置', 'accent');
+          pollSnapshot();
+          startTutorial(false);
+        };
+      };
+    }
+  }
+
+  /* ---------- Built-in Operation Manual (5-Tab Field Guide) ---------- */
+  const MANUAL_TABS = [
+    ['basic', '基础操作'],
+    ['power', '电力超频'],
+    ['jam', '堵机排查'],
+    ['addon', 'GTNL/TST'],
+    ['spec', '特化任务'],
+  ];
+
+  function openManualSheet(tab) {
+    if (tab) manualTab = tab;
+    openSheet('格雷星门工坊 · 操作手册', 'manual');
+    renderManualSheet();
+  }
+
+  function renderManualSheet() {
+    const body = document.getElementById('sheetBody');
+    const navHtml = `
+      <div class="filter-strip" style="flex-shrink:0;">
+        ${MANUAL_TABS.map(([k, lbl]) => `<button data-mtab="${k}" class="chip ${manualTab === k ? 'active' : ''}">${lbl}</button>`).join('')}
+      </div>
+      <div class="card-row" style="padding:2px 0;">
+        <span class="sub">可随时重播交互式引导流程</span>
+        <button id="manStartTutBtn" class="btn sm primary" style="flex-shrink:0;">启动新手引导</button>
+      </div>
+    `;
+
+    let content = '';
+    if (manualTab === 'basic') {
+      content = `
+        <div class="manual-card">
+          <h4><span class="micro-code mono">01</span>工厂网格操作</h4>
+          <div class="manual-kv">
+            <span class="manual-k">单指拖动</span><span>平移画布；双指捏合或右下角 +/- 缩放，准星按钮居中。</span>
+            <span class="manual-k">建造机器</span><span>仅点击左下角「+ 建造机器」后进入部署模式；点「退出」后点击空地不会再误触新建。</span>
+            <span class="manual-k">点击机器</span><span>切换配方、升压、装并行核心、克隆、搬迁或拆除（需二次确认）。</span>
+            <span class="manual-k">搬迁机器</span><span>仅可通过点击机器弹出的菜单内「搬迁」按钮进入，放置后自动退出。</span>
+            <span class="manual-k">拆除返还</span><span>确认拆除后 <strong>100% 返还建材</strong>，便于调整布局。</span>
+          </div>
+        </div>
+        <div class="manual-card">
+          <h4><span class="micro-code mono">02</span>厂区与贴墙共享</h4>
+          <ul>
+            <li>顶部提供<strong>主工业区 / 石化铂系 / 魔法生态 / 聚变巨构</strong>四个独立车间，共享全局 ME 仓储，无需跨区拉管。每区可从 12x12 扩建至 20x20。</li>
+            <li><strong>贴墙共享 (WS)</strong>: 同型机器或多方块紧邻摆放时右上角亮起 <strong>WS</strong> 标记，获得 <strong>+15% 速度 / -10% 耗电</strong>。</li>
+            <li><strong>鸿蒙联动</strong>: GTNL「鸿蒙之眼注入器」紧邻「鸿蒙之眼 (EoH)」时，额外获得 <strong>+45%</strong> 速度加成。</li>
+          </ul>
+        </div>
+        <div class="manual-card">
+          <h4><span class="micro-code mono">03</span>离线结算与存档</h4>
+          <ul>
+            <li>纯离线本地原生引擎，切后台与操作后自动原子保存，重开时按实际离线时长结算产线产出。</li>
+            <li>可在「任务书 → 存档管理」导出 Base64 存档码用于备份或换机。</li>
+          </ul>
+        </div>
+      `;
+    } else if (manualTab === 'power') {
+      content = `
+        <div class="manual-card">
+          <h4><span class="micro-code mono">01</span>15 阶电压梯度 (Steam - MAX)</h4>
+          <p class="mono" style="font-size:10.5px;line-height:1.6;">Steam → ULV(8) → LV(32) → MV(128) → HV(512) → EV(2k) → IV(8k) → LuV(32k) → ZPM(131k) → UV(524k) → UHV(2M) → UEV(8M) → UIV(33M) → UMV(134M) → UXV(536M) → MAX(2.1G EU/t)</p>
+        </div>
+        <div class="manual-card">
+          <h4><span class="micro-code mono">02</span>超频与并行机制</h4>
+          <ul>
+            <li>机器详情页点击「升压」提升电压等级，每高出配方 1 级耗电 x4。</li>
+            <li><strong>2/4 标准超频</strong>: 耗电 x4，速度 x2。</li>
+            <li><strong>4/4 无损超频</strong>（LCR / 巨型高炉 / 终局巨构）: 耗电 x4，速度 x4。</li>
+            <li><strong>并行核心 / 堆叠</strong>: 每颗 GTNL 并行控制核心增加 200% 基础并行；同格堆叠可提升单位占地吞吐。</li>
+          </ul>
+        </div>
+        <div class="manual-card">
+          <h4><span class="micro-code mono">03</span>供能不足降频保护</h4>
+          <p>电网 EU/t 或蒸汽供不应求时，机器不会爆炸，而是按供需比例自动降频并亮琥珀灯提示。补建发电或锅炉即可恢复满速。</p>
+        </div>
+      `;
+    } else if (manualTab === 'jam') {
+      content = `
+        <div class="manual-card">
+          <h4><span class="micro-code mono">01</span>机器状态指示灯</h4>
+          <div class="manual-kv">
+            <span class="manual-k"><span class="legend-sq" style="background:var(--ok);"></span>绿灯</span><span>满载正常运行。</span>
+            <span class="manual-k"><span class="legend-sq" style="background:var(--warn);"></span>琥珀灯</span><span>副产满仓堵线，或供电/蒸汽不足降频。</span>
+            <span class="manual-k"><span class="legend-sq" style="background:var(--err);"></span>红灯</span><span>缺料停滞、电高炉线圈温度或电压等级不足。</span>
+            <span class="manual-k"><span class="legend-sq" style="background:var(--muted);"></span>灰灯</span><span>手动暂停或尚未指定配方。</span>
+          </div>
+        </div>
+        <div class="manual-card">
+          <h4><span class="micro-code mono">02</span>副产满仓排查</h4>
+          <ul>
+            <li>化工、电解与铂系配方常伴随多副产物。任一产物触及 ME 上限，机器即停止运行。</li>
+            <li><strong>方式一</strong>: 点开堵机详情或进入「ME 仓储」打开对应物品，启用<strong>溢流阀</strong>自动销毁溢出部分。</li>
+            <li><strong>方式二</strong>: 在「巨构特化」中执行「ME 驱动器容量 x4」。</li>
+            <li>在「产线」页切换「仅看瓶颈」，可集中列出所有异常机器。</li>
+          </ul>
+        </div>
+      `;
+    } else if (manualTab === 'addon') {
+      content = `
+        <div class="manual-card">
+          <h4><span class="micro-code mono">01</span>GTNL 拓展与结构替换</h4>
+          <ul>
+            <li><strong>蒸汽阶段多方块</strong>: 可建造大型蒸汽破碎机、大型蒸汽熔炉、大型蒸汽电路组装机与大型蒸汽压缩机，以 32 并行加速前期生产。</li>
+            <li><strong>原地结构替换</strong>: 点开可升级的旧机器（如蒸汽炉、EBF、真空冷冻机、蒸馏塔、LCR、装配线、虚空矿机、LNR、神秘祭坛、精灵门、杂交农田等），详情页顶部会出现黄条提示 <strong>UPGRADE // GTNL / TST</strong>，点击即可保留位置与配方完成升级。</li>
+            <li><strong>专属巨构</strong>: 坠星采矿场、化工复合体、真·湮灭发电机、鸿蒙之眼注入器、克尔·纽曼均质仪、“伊甸”生态奇点、工业奥术装配室、精灵传送法阵。</li>
+          </ul>
+        </div>
+        <div class="manual-card">
+          <h4><span class="micro-code mono">02</span>TST 拓展设备</h4>
+          <ul>
+            <li><strong>前中期</strong>: 大型太阳能锅炉、巨型砖高炉（64 并行）、武德之眼（木炭与苯）、瓶中混沌。</li>
+            <li><strong>后期巨构</strong>: 深度化学扭曲仪 (ICD)、不可视之触、奇迹顶点、大型中子振荡器、戴森球计划 (DSP)、极限时空转换仪、奇迹之门。</li>
+          </ul>
+        </div>
+      `;
+    } else {
+      content = `
+        <div class="manual-card">
+          <h4><span class="micro-code mono">01</span>特化成长系统（「巨构特化」页）</h4>
+          <ul>
+            <li><strong>电高炉线圈</strong>: 铜镍(1800K) → 铁铬铝(2700K) → 钨钢(4500K) → 硅岩合金(7200K) → 超维度永恒(13500K)，解锁高温配方并加速 EBF。</li>
+            <li><strong>超纯水线 (G1-G8)</strong>: 每级累计产出 400L 后可调谐参数，对应等级产出 x3。</li>
+            <li><strong>养蜂与杂交</strong>: 养蜂基因最高 Lv.5；杂交基因从 1/1/1 选育至 31/31/31，可补充铂系与稀土产线。</li>
+            <li><strong>神之锻炉</strong>: 消耗引力子碎片升级至 Lv.5 (END)，解锁 QGP 与磁物质。</li>
+            <li><strong>鸿蒙之眼</strong>: 三重力场升至 9/9/9 并扩建星辰阵列，量产白矮/黑矮星物质与宇宙素。</li>
+          </ul>
+        </div>
+        <div class="manual-card">
+          <h4><span class="micro-code mono">02</span>任务书结构</h4>
+          <ul>
+            <li>按 BetterQuesting 还原 <strong>12 章节、59 项前置依赖任务</strong>，覆盖 Steam 至 MAX 与魔法、生态支线。</li>
+            <li>任务卡提供目标机器跳转按钮、NOTE 提示与补给奖励；绿色角标表示存在可领取项，支持整章批量领取。</li>
+          </ul>
+        </div>
+      `;
+    }
+
+    body.innerHTML = navHtml + content;
+    body.querySelectorAll('[data-mtab]').forEach(b => b.onclick = () => {
+      manualTab = b.dataset.mtab;
+      renderManualSheet();
+    });
+    document.getElementById('manStartTutBtn').onclick = () => {
+      closeSheet();
+      startTutorial(true);
+    };
+  }
+
+  /* ---------- Interactive 6-Step Onboarding Briefing ---------- */
+  const TUT_STEPS = [
+    {
+      title: '系统初始化完毕',
+      body: '目标是从蒸汽时代推进至 15 阶电压与星门总装。顶部实时显示当前电压等级、电网 (PWR) 与蒸汽 (STM) 负载；供能不足仅触发降频，不会炸机。',
+      target: '.hud',
+      pos: 'bottom',
+      cta: '下一步',
+    },
+    {
+      title: '检视已部署机器',
+      body: '主工业区已预置基础蒸汽产线（水泵、锅炉、矿机、蒸汽炉、焦炉、杂交农田）。<strong>点击网格上的「焦炉」或任意机器</strong>，可切换配方、升压、搬迁，或在条件满足时执行结构替换。',
+      target: '#factoryCanvas',
+      pos: 'bottom',
+      waitAct: 'inspect_node',
+      cta: '下一步',
+    },
+    {
+      title: '建造与连续部署',
+      body: '点击左下角黄色<strong>「建造机器」</strong>按钮打开目录，可按 GTNH / GTNL / TST / 魔法 / 养蜂筛选并部署新设备；点击「退出」后点空地不会误触新建。',
+      target: '#openBuildBtn',
+      pos: 'top',
+      waitAct: 'place_machine',
+      cta: '下一步',
+    },
+    {
+      title: '产线诊断与 ME 仓储',
+      body: '切换底部<strong>「产线」</strong>可筛选缺料或降频瓶颈；<strong>「ME仓储」</strong>收录 253 种物品、零件与流体。若副产满仓导致停机，点开对应物品开启<strong>溢流阀</strong>即可恢复运转。',
+      target: '.nav-btn[data-tab="me"]',
+      pos: 'top',
+      waitAct: 'visit_me',
+      cta: '下一步',
+    },
+    {
+      title: '任务书进度追踪',
+      body: '切换底部<strong>「任务书」</strong>查看 12 章节 59 项前置任务树。按任务目标与 NOTE 提示推进，可领取开局与跨阶补给。',
+      target: '.nav-btn[data-tab="quests"]',
+      pos: 'top',
+      waitAct: 'visit_quests',
+      cta: '下一步',
+    },
+    {
+      title: '手册与离线保存',
+      body: '右上角 <strong>?</strong> 按钮可随时查阅 5 章操作手册或重播本引导。后台切出时自动保存并按离线时长结算产出。',
+      target: '#helpBtn',
+      pos: 'bottom',
+      cta: '开始运行',
+    },
+  ];
+
+  function clearTutPulse() {
+    document.querySelectorAll('.tut-pulse').forEach(el => el.classList.remove('tut-pulse'));
+  }
+
+  function startTutorial(force) {
+    if (!force && (localStorage.getItem('gtnh_tut_done') === '1' || (snap && snap.tut))) return;
+    tutActive = true;
+    tutStep = 0;
+    if (currentTab !== 'grid') switchTab('grid');
+    renderTutorial();
+  }
+
+  function finishTutorial(silent) {
+    tutActive = false;
+    clearTutPulse();
+    document.getElementById('tutCoach').classList.add('hidden');
+    localStorage.setItem('gtnh_tut_done', '1');
+    bridgeCall('setTutorialDone', true);
+    if (!silent) toast('引导已完成，右上角 ? 可随时打开手册', 'ok');
+  }
+
+  function notifyTutorialAction(act) {
+    if (!tutActive) return;
+    const step = TUT_STEPS[tutStep];
+    if (step && step.waitAct === act) {
+      tutStep++;
+      if (tutStep >= TUT_STEPS.length) finishTutorial(false);
+      else renderTutorial();
+    }
+  }
+
+  function renderTutorial() {
+    const coach = document.getElementById('tutCoach');
+    clearTutPulse();
+    if (!tutActive) { coach.classList.add('hidden'); return; }
+    if (sheetKind) { coach.classList.add('hidden'); return; }
+
+    const step = TUT_STEPS[tutStep];
+    if (!step) { finishTutorial(true); return; }
+
+    coach.classList.remove('hidden');
+    coach.classList.toggle('pos-top', step.pos === 'top');
+
+    if (step.target) {
+      const el = document.querySelector(step.target);
+      if (el) el.classList.add('tut-pulse');
+    }
+
+    const pct = Math.round(((tutStep + 1) / TUT_STEPS.length) * 100);
+    coach.innerHTML = `
+      <div class="tut-head">
+        <div>
+          <span class="tut-badge tnum">BRIEF ${String(tutStep + 1).padStart(2, '0')}/${String(TUT_STEPS.length).padStart(2, '0')}</span>
+          <div class="card-title" style="font-size:13px;margin-top:4px;">${esc(step.title)}</div>
+        </div>
+        <button id="tutSkipBtn" class="sub mono" style="font-size:10.5px;padding:2px 4px;">SKIP</button>
+      </div>
+      <div class="bar-track seg-bg" style="height:4px;"><div class="bar-fill" style="width:${pct}%;background:var(--accent-ink);"></div></div>
+      <div class="tut-body">${step.body}</div>
+      <div class="tut-actions">
+        <button id="tutPrevBtn" class="btn sm" ${tutStep === 0 ? 'disabled' : ''}>上一步</button>
+        <button id="tutNextBtn" class="btn sm primary">${esc(step.cta)}</button>
+      </div>
+    `;
+
+    document.getElementById('tutSkipBtn').onclick = () => finishTutorial(false);
+    document.getElementById('tutPrevBtn').onclick = () => {
+      if (tutStep > 0) {
+        tutStep--;
+        if (tutStep <= 2 && currentTab !== 'grid') switchTab('grid', true);
+        else if (tutStep === 3 && currentTab !== 'me') switchTab('me', true);
+        else if (tutStep === 4 && currentTab !== 'quests') switchTab('quests', true);
+        renderTutorial();
+      }
+    };
+    document.getElementById('tutNextBtn').onclick = () => {
+      if (tutStep + 1 >= TUT_STEPS.length) {
+        finishTutorial(false);
+      } else {
+        tutStep++;
+        if (tutStep === 3 && currentTab !== 'me') switchTab('me', true);
+        else if (tutStep === 4 && currentTab !== 'quests') switchTab('quests', true);
+        else if (tutStep === 5 && currentTab !== 'grid') switchTab('grid', true);
+        renderTutorial();
+      }
+    };
+  }
+
+  function openVictorySheet() {
+    openSheet('星门已激活', 'victory');
+    document.getElementById('sheetBody').innerHTML = `
+      <div class="card stargate-panel" style="text-align:center;padding:18px 14px;">
+        <div class="micro-code mono" style="color:var(--accent-ink);">STATUS // COMPLETED</div>
+        <div class="mono" style="font-size:18px;font-weight:800;letter-spacing:0.06em;margin-top:4px;">STARGATE ACTIVATED</div>
+        <div class="sub" style="margin-top:6px;">已完成 15 阶电压、石化/铂系/独居石/超纯水/硅岩/聚变/魔法/养蜂/杂交、神之锻炉与鸿蒙之眼全部主线并总装星门。</div>
+        <div class="card-title mono tnum" style="margin-top:10px;">TOTAL TIME: ${fmtDur(snap.playSec)}</div>
+      </div>
+      <button id="contPlayBtn" class="btn primary">继续运行工坊</button>
+    `;
+    document.getElementById('contPlayBtn').onclick = closeSheet;
+  }
+
+  /* ---------- Navigation & Events ---------- */
+  function switchTab(tab, fromTut) {
+    currentTab = tab;
+    ['grid','lines','me','special','quests'].forEach(t => {
+      document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tab);
+    });
+    document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+    if (tab === 'grid') GTGrid.resize();
+    if (tab === 'lines') { renderLines(); if (!fromTut) notifyTutorialAction('visit_me'); }
+    if (tab === 'me') { renderME(); if (!fromTut) notifyTutorialAction('visit_me'); }
+    if (tab === 'special') renderSpecial();
+    if (tab === 'quests') { renderQuests(); if (!fromTut) notifyTutorialAction('visit_quests'); }
+  }
+
+  function syncZoneTabs() {
+    document.querySelectorAll('.zone-chip').forEach(b => b.classList.toggle('active', parseInt(b.dataset.zone, 10) === currentZone));
+  }
+
+  window.__handleBack = () => {
+    if (sheetKind) { closeSheet(); renderTutorial(); return true; }
+    if (brushMachineId || movingNodeId) { brushMachineId = null; movingNodeId = null; syncBrushBanner(); return true; }
+    if (currentTab !== 'grid') { switchTab('grid'); return true; }
+    return false;
+  };
+
+  /* ---------- Boot ---------- */
+  async function boot() {
+    applyTheme();
+    const [res] = await Promise.all([
+      fetch('./catalog.json'),
+      GTSprites.loadAtlases(),
+    ]);
+    catalog = await res.json();
+    catalog.itemById = {};
+    catalog.items.forEach(it => catalog.itemById[it.id] = it);
+    catalog.machineById = {};
+    catalog.machines.forEach((m, i) => { m.idx = i; catalog.machineById[m.id] = m; });
+    catalog.recipeById = {};
+    catalog.recipes.forEach((r, i) => { r.idx = i; catalog.recipeById[r.id] = r; });
+    catalog.questById = {};
+    catalog.quests.forEach((q, i) => { q.idx = i; catalog.questById[q.id] = q; });
+
+    if (!hasNative) initBrowserMock();
+
+    GTGrid.init(document.getElementById('factoryCanvas'), {
+      getState: () => ({
+        catalog, snap, zone: currentZone, selectedNodeId, movingNodeId, brushMachineId, isLight: themeLight,
+        zoneNodes: [...nodesById.values()].filter(n => n.zone === currentZone),
+      }),
+      onCellTap: (tx, ty) => {
+        if (brushMachineId) {
+          const r = bridgeCall('place', currentZone, tx, ty, brushMachineId, brushRecipeId || '', snap ? snap.tier : 0);
+          toast(r.msg, r.ok ? 'ok' : 'err');
+          if (r.ok) { haptic(10); notifyTutorialAction('place_machine'); pollSnapshot(); }
+          return;
+        }
+        if (movingNodeId) {
+          const r = bridgeCall('move', movingNodeId, tx, ty);
+          toast(r.msg, r.ok ? 'ok' : 'err');
+          if (r.ok) { movingNodeId = null; syncBrushBanner(); haptic(10); pollSnapshot(); }
+          return;
+        }
+        // Browse mode: tapping empty grid clears selection only (never opens build/move!)
+        selectedNodeId = null;
+      },
+      onNodeTap: (n) => {
+        haptic(6);
+        notifyTutorialAction('inspect_node');
+        openNodeSheet(n.id);
+      },
+    });
+
+    document.querySelectorAll('.nav-btn').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
+    document.querySelectorAll('.zone-chip').forEach(b => b.onclick = () => {
+      currentZone = parseInt(b.dataset.zone, 10);
+      syncZoneTabs();
+      GTGrid.centerView(snap ? snap.zSz[currentZone] : 12);
+      renderHUD();
+    });
+    document.getElementById('expandZoneBtn').onclick = () => {
+      const r = bridgeCall('expandZone', currentZone);
+      toast(r.msg, r.ok ? 'ok' : 'err');
+      if (r.ok) pollSnapshot();
+    };
+    document.getElementById('flowToggleBtn').onclick = () => {
+      const next = !GTGrid.getShowFlows();
+      GTGrid.setShowFlows(next);
+      document.getElementById('flowToggleBtn').textContent = next ? '物流线: 开' : '物流线: 关';
+    };
+    document.getElementById('openBuildBtn').onclick = () => openBuildSheet(null, null);
+    document.getElementById('cancelBrushBtn').onclick = () => { brushMachineId = null; brushRecipeId = null; movingNodeId = null; selectedNodeId = null; syncBrushBanner(); };
+    document.getElementById('zoomInBtn').onclick = () => GTGrid.zoomBy(1.18);
+    document.getElementById('zoomOutBtn').onclick = () => GTGrid.zoomBy(0.84);
+    document.getElementById('centerBtn').onclick = () => GTGrid.centerView(snap ? snap.zSz[currentZone] : 12);
+    document.getElementById('helpBtn').onclick = () => openManualSheet('basic');
+    document.getElementById('pauseBtn').onclick = () => { bridgeCall('togglePause'); pollSnapshot(); };
+    document.getElementById('themeBtn').onclick = () => { themeLight = !themeLight; applyTheme(); renderHUD(); };
+    document.getElementById('sheetCloseBtn').onclick = () => { closeSheet(); renderTutorial(); };
+    document.getElementById('sheetScrim').onclick = (e) => { if (e.target.id === 'sheetScrim') { closeSheet(); renderTutorial(); } };
+    document.getElementById('meSearch').oninput = (e) => { meQuery = e.target.value; renderME(); };
+
+    window.addEventListener('resize', () => GTGrid.resize());
+
+    pollSnapshot();
+    GTGrid.centerView(snap ? snap.zSz[0] : 12);
+
+    if (!tutAutoChecked) {
+      tutAutoChecked = true;
+      startTutorial(false);
+    }
+
+    setInterval(pollSnapshot, 220);
+    const raf = (now) => {
+      if (currentTab === 'grid') GTGrid.draw(now);
+      requestAnimationFrame(raf);
+    };
+    requestAnimationFrame(raf);
+  }
+
+  boot().catch(err => toast('初始化异常: ' + err.message, 'err'));
+})();

@@ -1,0 +1,955 @@
+0000 move-object/from16   v1, v47
+0002 move-wide/from16     v2, v48
+0004 const-wide/16        v4, 0
+0006 cmpg-double          v0, v2, v4
+0008 if-gtz               v0, +003h
+000a return-void          
+000b invoke-static        Ljava/lang/System;->nanoTime()J
+000e move-result-wide     v6
+000f iget-object          v8, v1, Lcom/gtnh/stargate/SimulationEngine;->lock Ljava/lang/Object;
+0011 monitor-enter        v8
+0012 iget-boolean         v0, v1, Lcom/gtnh/stargate/SimulationEngine;->paused Z
+0014 if-eqz               v0, +004h
+0016 monitor-exit         v8
+0017 return-void          
+0018 iget-wide            v9, v1, Lcom/gtnh/stargate/SimulationEngine;->playSeconds D
+001a add-double/2addr     v9, v2
+001b iput-wide            v9, v1, Lcom/gtnh/stargate/SimulationEngine;->playSeconds D
+001d iget-object          v0, v1, Lcom/gtnh/stargate/SimulationEngine;->tempProd [D
+001f invoke-static        v0, v4, v5, Ljava/util/Arrays;->fill([D D)V
+0022 iget-object          v0, v1, Lcom/gtnh/stargate/SimulationEngine;->tempCons [D
+0024 invoke-static        v0, v4, v5, Ljava/util/Arrays;->fill([D D)V
+0027 iget-object          v0, v1, Lcom/gtnh/stargate/SimulationEngine;->nodes Ljava/util/List;
+0029 invoke-interface     v0, Ljava/util/List;->size()I
+002c move-result          v0
+002d new-array            v9, v0, [D
+002f new-array            v10, v0, [D
+0031 new-array            v11, v0, [D
+0033 new-array            v12, v0, [Z
+0035 move-wide            v15, v4
+0036 move-wide/from16     v17, v15
+0038 move-wide/from16     v19, v17
+003a move-wide/from16     v21, v19
+003c const/4              v14, 0
+003d const-wide           v26, 4427486594234968593
+0042 if-ge                v14, v0, +358h
+0044 iget-object          v5, v1, Lcom/gtnh/stargate/SimulationEngine;->nodes Ljava/util/List;
+0046 invoke-interface     v5, v14, Ljava/util/List;->get(I)Ljava/lang/Object;
+0049 move-result-object   v5
+004a check-cast           v5, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;
+004c move/from16          v30, v14
+004e const-wide/16        v13, 0
+0050 iput-wide            v13, v5, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->cyclesPerSec D
+0052 iput-wide            v13, v5, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->euFlow D
+0054 iput-wide            v13, v5, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->steamFlow D
+0056 const/4              v13, -1
+0057 iput                 v13, v5, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->bottleneckItem I
+0059 iget-boolean         v14, v5, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->enabled Z
+005b if-nez               v14, +01eh
+005d const/4              v14, 7
+005e iput                 v14, v5, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->status I
+0060 move/from16          v38, v0
+0062 move-wide            v4, v2
+0063 move-wide/from16     v34, v6
+0065 move-object/from16   v32, v9
+0067 move-object/from16   v33, v10
+0069 move-object/from16   v39, v11
+006b move-object/from16   v40, v12
+006d move-wide/from16     v43, v15
+006f move-wide/from16     v2, v19
+0071 move-wide/from16     v41, v21
+0073 const/4              v6, 0
+0074 move-object          v11, v1
+0075 move-object/from16   v16, v8
+0077 goto/16              +307h
+0079 iget                 v14, v5, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->recipeIdx I
+007b if-ltz               v14, +2e9h
+007d iget                 v14, v5, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->recipeIdx I
+007f iget-object          v13, v1, Lcom/gtnh/stargate/SimulationEngine;->recipes [Lcom/gtnh/stargate/SimulationEngine$RecipeDef;
+0081 array-length         v13, v13
+0082 if-lt                v14, v13, +01ch
+0084 move/from16          v38, v0
+0086 move-wide/from16     v34, v6
+0088 move-object/from16   v32, v9
+008a move-object/from16   v33, v10
+008c move-object/from16   v39, v11
+008e move-object/from16   v40, v12
+0090 move-wide/from16     v43, v15
+0092 move-wide/from16     v41, v21
+0094 const/4              v6, 0
+0095 move-object          v11, v1
+0096 move-object          v9, v5
+0097 move-object/from16   v16, v8
+0099 move-wide            v4, v2
+009a move-wide/from16     v2, v19
+009c goto/16              +2e0h
+009e iget-object          v13, v1, Lcom/gtnh/stargate/SimulationEngine;->machines [Lcom/gtnh/stargate/SimulationEngine$MachineDef;
+00a0 iget                 v14, v5, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->machineIdx I
+00a2 aget-object          v13, v13, v14
+00a4 iget-object          v14, v1, Lcom/gtnh/stargate/SimulationEngine;->recipes [Lcom/gtnh/stargate/SimulationEngine$RecipeDef;
+00a6 iget                 v4, v5, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->recipeIdx I
+00a8 aget-object          v4, v14, v4
+00aa iget                 v14, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->coilReq I
+00ac move-wide/from16     v32, v15
+00ae iget                 v15, v1, Lcom/gtnh/stargate/SimulationEngine;->coilTier I
+00b0 if-le                v14, v15, +032h
+00b2 const-string         v14, "ebf"
+00b4 iget-object          v15, v13, Lcom/gtnh/stargate/SimulationEngine$MachineDef;->id Ljava/lang/String;
+00b6 invoke-virtual       v14, v15, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+00b9 move-result          v14
+00ba if-nez               v14, +00ch
+00bc const-string         v14, "gtnl_mega_ebf"
+00be iget-object          v15, v13, Lcom/gtnh/stargate/SimulationEngine$MachineDef;->id Ljava/lang/String;
+00c0 invoke-virtual       v14, v15, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+00c3 move-result          v14
+00c4 if-eqz               v14, +01eh
+00c6 const/4              v4, 5
+00c7 iput                 v4, v5, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->status I
+00c9 move/from16          v38, v0
+00cb move-wide            v4, v2
+00cc move-wide/from16     v34, v6
+00ce move-object/from16   v16, v8
+00d0 move-object/from16   v39, v11
+00d2 move-object/from16   v40, v12
+00d4 move-wide/from16     v2, v19
+00d6 move-wide/from16     v41, v21
+00d8 move-wide/from16     v43, v32
+00da const/4              v6, 0
+00db move-object          v11, v1
+00dc move-object/from16   v32, v9
+00de move-object/from16   v33, v10
+00e0 goto/16              +29eh
+00e2 iget                 v14, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->tier I
+00e4 iget                 v15, v5, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->voltageTier I
+00e6 if-le                v14, v15, +018h
+00e8 iget                 v14, v13, Lcom/gtnh/stargate/SimulationEngine$MachineDef;->minTier I
+00ea if-nez               v14, +010h
+00ec iget                 v14, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->tier I
+00ee iget                 v15, v13, Lcom/gtnh/stargate/SimulationEngine$MachineDef;->maxTier I
+00f0 if-gt                v14, v15, +00ah
+00f2 iget-wide            v14, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->steam D
+00f4 const-wide/16        v24, 0
+00f6 cmpl-double          v14, v14, v24
+00f8 if-gtz               v14, +006h
+00fa const/4              v4, 6
+00fb iput                 v4, v5, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->status I
+00fd goto                 -34h
+00fe iget                 v14, v5, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->voltageTier I
+0100 iget                 v15, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->tier I
+0102 move-wide/from16     v34, v6
+0104 const/4              v6, 1
+0105 invoke-static        v6, v15, Ljava/lang/Math;->max(I I)I
+0108 move-result          v7
+0109 sub-int/2addr        v14, v7
+010a const/4              v6, 0
+010b invoke-static        v6, v14, Ljava/lang/Math;->max(I I)I
+010e move-result          v7
+010f iget-wide            v14, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->eu D
+0111 const-wide/16        v23, 0
+0113 cmpg-double          v14, v14, v23
+0115 if-gtz               v14, +00bh
+0117 iget                 v7, v5, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->voltageTier I
+0119 iget                 v14, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->tier I
+011b sub-int/2addr        v7, v14
+011c invoke-static        v6, v7, Ljava/lang/Math;->max(I I)I
+011f move-result          v7
+0120 const/4              v6, 6
+0121 invoke-static        v7, v6, Ljava/lang/Math;->min(I I)I
+0124 move-result          v6
+0125 iget-boolean         v7, v13, Lcom/gtnh/stargate/SimulationEngine$MachineDef;->perfectOC Z
+0127 if-eqz               v7, +00ch
+0129 int-to-double        v14, v6
+012a move-object/from16   v16, v8
+012c const-wide/high16    v7, 4616189618054758400
+012e invoke-static        v7, v8, v14, v15, Ljava/lang/Math;->pow(D D)D
+0131 move-result-wide     v14
+0132 goto                 +ch
+0133 move-object/from16   v16, v8
+0135 const-wide/high16    v7, 4616189618054758400
+0137 int-to-double        v14, v6
+0138 const-wide/high16    v7, 4611686018427387904
+013a invoke-static        v7, v8, v14, v15, Ljava/lang/Math;->pow(D D)D
+013d move-result-wide     v14
+013e int-to-double        v7, v6
+013f const-wide/high16    v2, 4616189618054758400
+0141 invoke-static        v2, v3, v7, v8, Ljava/lang/Math;->pow(D D)D
+0144 move-result-wide     v2
+0145 iget                 v7, v13, Lcom/gtnh/stargate/SimulationEngine$MachineDef;->parallelBase I
+0147 int-to-double        v7, v7
+0148 move/from16          v38, v0
+014a iget                 v0, v5, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->parallelCores I
+014c move-object/from16   v39, v11
+014e move-object/from16   v40, v12
+0150 int-to-double        v11, v0
+0151 const-wide/high16    v24, 4611686018427387904
+0153 mul-double           v11, v11, v24
+0155 const-wide/high16    v24, 4607182418800017408
+0157 add-double           v11, v11, v24
+0159 mul-double/2addr     v7, v11
+015a iget                 v0, v5, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->stackCount I
+015c int-to-double        v11, v0
+015d mul-double/2addr     v7, v11
+015e invoke-direct        v1, v13, v4, Lcom/gtnh/stargate/SimulationEngine;->getSpecialMult(Lcom/gtnh/stargate/SimulationEngine$MachineDef; Lcom/gtnh/stargate/SimulationEngine$RecipeDef;)D
+0161 move-result-wide     v11
+0162 iget-wide            v0, v13, Lcom/gtnh/stargate/SimulationEngine$MachineDef;->speedMult D
+0164 mul-double/2addr     v0, v7
+0165 mul-double/2addr     v0, v14
+0166 iget-wide            v14, v5, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->wallshareSpeed D
+0168 mul-double/2addr     v0, v14
+0169 mul-double/2addr     v0, v11
+016a iget-wide            v11, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->dur D
+016c div-double/2addr     v0, v11
+016d aput-wide            v0, v9, v30
+016f iget-wide            v11, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->eu D
+0171 const-wide/16        v14, 0
+0173 cmpg-double          v11, v11, v14
+0175 if-ltz               v11, +083h
+0177 iget-wide            v11, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->steam D
+0179 cmpg-double          v11, v11, v14
+017b if-gez               v11, +004h
+017d goto/16              +07bh
+017f const/4              v11, 1
+0180 iput                 v11, v5, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->status I
+0182 iget-wide            v0, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->eu D
+0184 cmpl-double          v0, v0, v14
+0186 if-lez               v0, +03ah
+0188 const-string         v0, "water_plant"
+018a iget-object          v1, v13, Lcom/gtnh/stargate/SimulationEngine$MachineDef;->id Ljava/lang/String;
+018c invoke-virtual       v0, v1, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+018f move-result          v0
+0190 if-eqz               v0, +012h
+0192 iget-object          v0, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->id Ljava/lang/String;
+0194 const-string         v1, "r_water_g"
+0196 invoke-virtual       v0, v1, Ljava/lang/String;->startsWith(Ljava/lang/String;)Z
+0199 move-result          v0
+019a if-eqz               v0, +008h
+019c const-wide           v0, 4604480259023595110
+01a1 goto                 +3h
+01a2 const-wide/high16    v0, 4607182418800017408
+01a4 iget-wide            v11, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->eu D
+01a6 mul-double/2addr     v11, v2
+01a7 iget                 v2, v5, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->parallelCores I
+01a9 int-to-double        v2, v2
+01aa const-wide           v14, 4604029899060858061
+01af mul-double/2addr     v2, v14
+01b0 const-wide/high16    v14, 4607182418800017408
+01b2 add-double/2addr     v2, v14
+01b3 mul-double/2addr     v11, v2
+01b4 iget                 v2, v5, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->stackCount I
+01b6 int-to-double        v2, v2
+01b7 mul-double/2addr     v11, v2
+01b8 iget-wide            v2, v13, Lcom/gtnh/stargate/SimulationEngine$MachineDef;->energyDiscount D
+01ba mul-double/2addr     v11, v2
+01bb iget-wide            v2, v5, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->wallshareEnergy D
+01bd mul-double/2addr     v11, v2
+01be mul-double/2addr     v0, v11
+01bf goto                 +3h
+01c0 const-wide/16        v0, 0
+01c2 iget-wide            v2, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->steam D
+01c4 const-wide/16        v11, 0
+01c6 cmpl-double          v2, v2, v11
+01c8 if-lez               v2, +015h
+01ca iget                 v2, v5, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->voltageTier I
+01cc const/4              v3, 1
+01cd if-gt                v2, v3, +010h
+01cf iget-wide            v0, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->steam D
+01d1 invoke-static        v7, v8, Ljava/lang/Math;->sqrt(D)D
+01d4 move-result-wide     v2
+01d5 mul-double/2addr     v0, v2
+01d6 iget-wide            v2, v13, Lcom/gtnh/stargate/SimulationEngine$MachineDef;->energyDiscount D
+01d8 mul-double/2addr     v0, v2
+01d9 move-wide            v2, v0
+01da const-wide/16        v0, 0
+01dc goto                 +3h
+01dd const-wide/16        v2, 0
+01df aput-wide            v0, v10, v30
+01e1 aput-wide            v2, v39, v30
+01e3 move-wide/from16     v11, v21
+01e5 add-double           v21, v11, v0
+01e7 move-wide/from16     v14, v32
+01e9 add-double           v0, v14, v2
+01eb const/4              v6, 0
+01ec move-object/from16   v11, v47
+01ee move-wide/from16     v4, v48
+01f0 move-wide/from16     v43, v0
+01f2 move-object/from16   v32, v9
+01f4 move-object/from16   v33, v10
+01f6 goto/16              +18ch
+01f8 move-wide/from16     v11, v21
+01fa move-wide/from16     v14, v32
+01fc const/4              v2, 1
+01fd aput-boolean         v2, v40, v30
+01ff move-object/from16   v32, v9
+0201 const/4              v2, 0
+0202 const/4              v3, -1
+0203 const-wide/high16    v21, 4607182418800017408
+0205 iget-object          v9, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->inItems [I
+0207 array-length         v9, v9
+0208 if-ge                v2, v9, +04ah
+020a iget-object          v9, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->inQtys [D
+020c aget-wide            v24, v9, v2
+020e mul-double           v24, v24, v0
+0210 move-object/from16   v33, v10
+0212 move-wide/from16     v9, v48
+0214 mul-double           v24, v24, v9
+0216 const-wide/16        v28, 0
+0218 cmpl-double          v31, v24, v28
+021a if-lez               v31, +029h
+021c move-wide/from16     v41, v11
+021e move-object/from16   v11, v47
+0220 iget-object          v12, v11, Lcom/gtnh/stargate/SimulationEngine;->stock [D
+0222 move-wide/from16     v43, v14
+0224 iget-object          v14, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->inItems [I
+0226 aget                 v14, v14, v2
+0228 aget-wide            v14, v12, v14
+022a cmpg-double          v12, v14, v24
+022c if-gez               v12, +01dh
+022e iget-object          v12, v11, Lcom/gtnh/stargate/SimulationEngine;->stock [D
+0230 iget-object          v14, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->inItems [I
+0232 aget                 v14, v14, v2
+0234 aget-wide            v14, v12, v14
+0236 div-double           v14, v14, v24
+0238 cmpg-double          v12, v14, v21
+023a if-gez               v12, +00fh
+023c iget-object          v3, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->inItems [I
+023e aget                 v3, v3, v2
+0240 move-wide/from16     v21, v14
+0242 goto                 +7h
+0243 move-wide/from16     v41, v11
+0245 move-wide/from16     v43, v14
+0247 move-object/from16   v11, v47
+0249 add-int/lit8         v2, v2, 1
+024b move-object/from16   v10, v33
+024d move-wide/from16     v11, v41
+024f move-wide/from16     v14, v43
+0251 goto                 -4ch
+0252 move-object/from16   v33, v10
+0254 move-wide/from16     v41, v11
+0256 move-wide/from16     v43, v14
+0258 move-object/from16   v11, v47
+025a move-wide/from16     v9, v48
+025c mul-double           v0, v0, v21
+025e cmpg-double          v2, v0, v26
+0260 if-gtz               v2, +00dh
+0262 const/4              v2, 2
+0263 iput                 v2, v5, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->status I
+0265 iput                 v3, v5, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->bottleneckItem I
+0267 move-wide            v4, v9
+0268 move-wide/from16     v2, v19
+026a const/4              v6, 0
+026b goto/16              +113h
+026d const/4              v2, 0
+026e iget-object          v12, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->inItems [I
+0270 array-length         v12, v12
+0271 if-ge                v2, v12, +043h
+0273 iget-object          v12, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->inQtys [D
+0275 aget-wide            v14, v12, v2
+0277 mul-double/2addr     v14, v0
+0278 mul-double/2addr     v14, v9
+0279 iget-object          v12, v11, Lcom/gtnh/stargate/SimulationEngine;->stock [D
+027b move/from16          v24, v3
+027d iget-object          v3, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->inItems [I
+027f aget                 v3, v3, v2
+0281 move-object/from16   v25, v13
+0283 iget-object          v13, v11, Lcom/gtnh/stargate/SimulationEngine;->stock [D
+0285 move-object/from16   v28, v5
+0287 iget-object          v5, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->inItems [I
+0289 aget                 v5, v5, v2
+028b aget-wide            v26, v13, v5
+028d sub-double           v13, v26, v14
+028f move                 v15, v6
+0290 const-wide/16        v5, 0
+0292 invoke-static        v5, v6, v13, v14, Ljava/lang/Math;->max(D D)D
+0295 move-result-wide     v13
+0296 aput-wide            v13, v12, v3
+0298 iget-object          v3, v11, Lcom/gtnh/stargate/SimulationEngine;->tempCons [D
+029a iget-object          v5, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->inItems [I
+029c aget                 v5, v5, v2
+029e aget-wide            v12, v3, v5
+02a0 iget-object          v6, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->inQtys [D
+02a2 aget-wide            v26, v6, v2
+02a4 mul-double           v26, v26, v0
+02a6 add-double           v12, v12, v26
+02a8 aput-wide            v12, v3, v5
+02aa add-int/lit8         v2, v2, 1
+02ac move                 v6, v15
+02ad move/from16          v3, v24
+02af move-object/from16   v13, v25
+02b1 move-object/from16   v5, v28
+02b3 goto                 -45h
+02b4 move/from16          v24, v3
+02b6 move-object/from16   v28, v5
+02b8 move                 v15, v6
+02b9 move-object/from16   v25, v13
+02bb const/4              v6, 0
+02bc iget-object          v2, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->outItems [I
+02be array-length         v2, v2
+02bf if-ge                v6, v2, +036h
+02c1 iget-object          v2, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->outItems [I
+02c3 aget                 v2, v2, v6
+02c5 iget-object          v3, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->outQtys [D
+02c7 aget-wide            v12, v3, v6
+02c9 mul-double/2addr     v12, v0
+02ca mul-double/2addr     v12, v9
+02cb move                 v3, v15
+02cc invoke-virtual       v11, v2, Lcom/gtnh/stargate/SimulationEngine;->getStorageCap(I)D
+02cf move-result-wide     v14
+02d0 iget-object          v5, v11, Lcom/gtnh/stargate/SimulationEngine;->stock [D
+02d2 aget-wide            v26, v5, v2
+02d4 add-double           v9, v26, v12
+02d6 invoke-static        v14, v15, v9, v10, Ljava/lang/Math;->min(D D)D
+02d9 move-result-wide     v9
+02da aput-wide            v9, v5, v2
+02dc iget-object          v5, v11, Lcom/gtnh/stargate/SimulationEngine;->totalProduced [D
+02de aget-wide            v9, v5, v2
+02e0 add-double/2addr     v9, v12
+02e1 aput-wide            v9, v5, v2
+02e3 iget-object          v5, v11, Lcom/gtnh/stargate/SimulationEngine;->tempProd [D
+02e5 aget-wide            v9, v5, v2
+02e7 iget-object          v12, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->outQtys [D
+02e9 aget-wide            v13, v12, v6
+02eb mul-double/2addr     v13, v0
+02ec add-double/2addr     v9, v13
+02ed aput-wide            v9, v5, v2
+02ef add-int/lit8         v6, v6, 1
+02f1 move-wide/from16     v9, v48
+02f3 move                 v15, v3
+02f4 goto                 -38h
+02f5 move                 v3, v15
+02f6 iget-wide            v5, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->eu D
+02f8 const-wide/16        v9, 0
+02fa cmpg-double          v2, v5, v9
+02fc if-gez               v2, +01fh
+02fe iget-wide            v5, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->eu D
+0300 neg-double           v5, v5
+0301 mul-double/2addr     v5, v7
+0302 move                 v2, v3
+0303 const/4              v3, 4
+0304 invoke-static        v2, v3, Ljava/lang/Math;->min(I I)I
+0307 move-result          v2
+0308 int-to-double        v2, v2
+0309 const-wide/high16    v9, 4611686018427387904
+030b invoke-static        v9, v10, v2, v3, Ljava/lang/Math;->pow(D D)D
+030e move-result-wide     v2
+030f mul-double/2addr     v5, v2
+0310 mul-double           v5, v5, v21
+0312 move-wide/from16     v2, v19
+0314 add-double           v19, v2, v5
+0316 move-object/from16   v9, v28
+0318 iput-wide            v5, v9, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->euFlow D
+031a goto                 +5h
+031b move-wide/from16     v2, v19
+031d move-object/from16   v9, v28
+031f iget-wide            v2, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->steam D
+0321 const-wide/16        v5, 0
+0323 cmpg-double          v2, v2, v5
+0325 if-gez               v2, +011h
+0327 iget-wide            v2, v4, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->steam D
+0329 neg-double           v2, v2
+032a mul-double/2addr     v2, v7
+032b move-object/from16   v4, v25
+032d iget-wide            v4, v4, Lcom/gtnh/stargate/SimulationEngine$MachineDef;->speedMult D
+032f mul-double/2addr     v2, v4
+0330 mul-double           v2, v2, v21
+0332 add-double           v17, v17, v2
+0334 iput-wide            v2, v9, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->steamFlow D
+0336 iput-wide            v0, v9, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->cyclesPerSec D
+0338 const-wide           v2, 4607173411600762667
+033d cmpg-double          v2, v21, v2
+033f if-gez               v2, +004h
+0341 const/4              v13, 2
+0342 goto                 +2h
+0343 const/4              v13, 1
+0344 iput                 v13, v9, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->status I
+0346 if-gez               v2, +006h
+0348 move/from16          v3, v24
+034a iput                 v3, v9, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->bottleneckItem I
+034c iget-wide            v2, v9, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->progress D
+034e move-wide/from16     v4, v48
+0350 mul-double/2addr     v0, v4
+0351 add-double/2addr     v2, v0
+0352 const-wide/high16    v0, 4607182418800017408
+0354 rem-double/2addr     v2, v0
+0355 iput-wide            v2, v9, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->progress D
+0357 move-wide/from16     v21, v41
+0359 const/4              v6, 0
+035a goto                 +28h
+035b move-exception       v0
+035c move-object/from16   v11, v47
+035e goto/16              +371h
+0360 move-exception       v0
+0361 move-object          v11, v1
+0362 goto/16              +36dh
+0364 move/from16          v38, v0
+0366 move-wide/from16     v34, v6
+0368 move-object/from16   v32, v9
+036a move-object/from16   v33, v10
+036c move-object/from16   v39, v11
+036e move-object/from16   v40, v12
+0370 move-wide/from16     v43, v15
+0372 move-wide/from16     v41, v21
+0374 move-object          v11, v1
+0375 move-object          v9, v5
+0376 move-object/from16   v16, v8
+0378 move-wide            v4, v2
+0379 move-wide/from16     v2, v19
+037b const/4              v6, 0
+037c iput                 v6, v9, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->status I
+037e move-wide/from16     v19, v2
+0380 move-wide/from16     v21, v41
+0382 add-int/lit8         v14, v30, 1
+0384 move-wide            v2, v4
+0385 move-object          v1, v11
+0386 move-object/from16   v8, v16
+0388 move-object/from16   v9, v32
+038a move-object/from16   v10, v33
+038c move-wide/from16     v6, v34
+038e move/from16          v0, v38
+0390 move-object/from16   v11, v39
+0392 move-object/from16   v12, v40
+0394 move-wide/from16     v15, v43
+0396 const-wide/16        v4, 0
+0398 goto/16              -35bh
+039a move/from16          v38, v0
+039c move-wide            v4, v2
+039d move-wide/from16     v34, v6
+039f move-object/from16   v32, v9
+03a1 move-object/from16   v33, v10
+03a3 move-object/from16   v39, v11
+03a5 move-object/from16   v40, v12
+03a7 move-wide/from16     v43, v15
+03a9 move-wide/from16     v2, v19
+03ab move-wide/from16     v41, v21
+03ad const/4              v6, 0
+03ae move-object          v11, v1
+03af move-object/from16   v16, v8
+03b1 iget-object          v0, v11, Lcom/gtnh/stargate/SimulationEngine;->itemMap Ljava/util/Map;
+03b3 const-string         v1, "steam"
+03b5 invoke-interface     v0, v1, Ljava/util/Map;->get(Ljava/lang/Object;)Ljava/lang/Object;
+03b8 move-result-object   v0
+03b9 check-cast           v0, Ljava/lang/Integer;
+03bb if-eqz               v0, +02eh
+03bd iget-object          v1, v11, Lcom/gtnh/stargate/SimulationEngine;->stock [D
+03bf invoke-virtual       v0, Ljava/lang/Integer;->intValue()I
+03c2 move-result          v7
+03c3 aget-wide            v7, v1, v7
+03c5 const-wide/high16    v9, 4607182418800017408
+03c7 cmpl-double          v1, v7, v9
+03c9 if-lez               v1, +020h
+03cb cmpl-double          v1, v43, v17
+03cd if-lez               v1, +01ch
+03cf sub-double           v7, v43, v17
+03d1 iget-object          v1, v11, Lcom/gtnh/stargate/SimulationEngine;->stock [D
+03d3 invoke-virtual       v0, Ljava/lang/Integer;->intValue()I
+03d6 move-result          v9
+03d7 aget-wide            v9, v1, v9
+03d9 const-wide           v12, 4591870180066957722
+03de invoke-static        v4, v5, v12, v13, Ljava/lang/Math;->max(D D)D
+03e1 move-result-wide     v12
+03e2 div-double/2addr     v9, v12
+03e3 invoke-static        v7, v8, v9, v10, Ljava/lang/Math;->min(D D)D
+03e6 move-result-wide     v7
+03e7 add-double           v17, v17, v7
+03e9 move-wide/from16     v7, v17
+03eb iput-wide            v2, v11, Lcom/gtnh/stargate/SimulationEngine;->euSupply D
+03ed move-wide/from16     v9, v41
+03ef iput-wide            v9, v11, Lcom/gtnh/stargate/SimulationEngine;->euDemand D
+03f1 const-wide           v12, 4472406533629990549
+03f6 cmpg-double          v1, v9, v12
+03f8 if-gtz               v1, +005h
+03fa const-wide/high16    v1, 4607182418800017408
+03fc goto                 +9h
+03fd div-double           v1, v2, v9
+03ff const-wide/high16    v9, 4607182418800017408
+0401 invoke-static        v9, v10, v1, v2, Ljava/lang/Math;->min(D D)D
+0404 move-result-wide     v1
+0405 iput-wide            v1, v11, Lcom/gtnh/stargate/SimulationEngine;->euScale D
+0407 iput-wide            v7, v11, Lcom/gtnh/stargate/SimulationEngine;->steamSupply D
+0409 move-wide/from16     v1, v43
+040b iput-wide            v1, v11, Lcom/gtnh/stargate/SimulationEngine;->steamDemand D
+040d cmpg-double          v3, v1, v12
+040f if-gtz               v3, +005h
+0411 const-wide/high16    v7, 4607182418800017408
+0413 goto                 +8h
+0414 div-double/2addr     v7, v1
+0415 const-wide/high16    v1, 4607182418800017408
+0417 invoke-static        v1, v2, v7, v8, Ljava/lang/Math;->min(D D)D
+041a move-result-wide     v7
+041b iput-wide            v7, v11, Lcom/gtnh/stargate/SimulationEngine;->steamScale D
+041d move/from16          v1, v38
+041f new-array            v2, v1, [Ljava/lang/Integer;
+0421 move                 v3, v6
+0422 if-ge                v3, v1, +00bh
+0424 invoke-static        v3, Ljava/lang/Integer;->valueOf(I)Ljava/lang/Integer;
+0427 move-result-object   v7
+0428 aput-object          v7, v2, v3
+042a add-int/lit8         v3, v3, 1
+042c goto                 -ah
+042d new-instance         v3, Lcom/gtnh/stargate/SimulationEngine$$ExternalSyntheticLambda0;
+042f invoke-direct        v3, v11, Lcom/gtnh/stargate/SimulationEngine$$ExternalSyntheticLambda0;-><init>(Lcom/gtnh/stargate/SimulationEngine;)V
+0432 invoke-static        v2, v3, Ljava/util/Arrays;->sort([Ljava/lang/Object; Ljava/util/Comparator;)V
+0435 move                 v3, v6
+0436 if-ge                v3, v1, +232h
+0438 aget-object          v7, v2, v3
+043a invoke-virtual       v7, Ljava/lang/Integer;->intValue()I
+043d move-result          v7
+043e aget-boolean         v8, v40, v7
+0440 if-eqz               v8, +00eh
+0442 move/from16          v38, v1
+0444 move-object/from16   v17, v2
+0446 move/from16          v20, v3
+0448 const-wide/16        v1, 0
+044a const/4              v3, 4
+044b const/4              v5, 2
+044c goto/16              +210h
+044e iget-object          v8, v11, Lcom/gtnh/stargate/SimulationEngine;->nodes Ljava/util/List;
+0450 invoke-interface     v8, v7, Ljava/util/List;->get(I)Ljava/lang/Object;
+0453 move-result-object   v8
+0454 check-cast           v8, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;
+0456 iget                 v9, v8, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->status I
+0458 const/4              v10, 7
+0459 if-eq                v9, v10, -017h
+045b iget                 v9, v8, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->status I
+045d if-eqz               v9, -01bh
+045f iget                 v9, v8, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->status I
+0461 const/4              v12, 5
+0462 if-eq                v9, v12, -020h
+0464 iget                 v9, v8, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->status I
+0466 const/4              v13, 6
+0467 if-ne                v9, v13, +003h
+0469 goto                 -27h
+046a iget-object          v9, v11, Lcom/gtnh/stargate/SimulationEngine;->recipes [Lcom/gtnh/stargate/SimulationEngine$RecipeDef;
+046c iget                 v14, v8, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->recipeIdx I
+046e aget-object          v9, v9, v14
+0470 aget-wide            v14, v33, v7
+0472 const-wide/16        v17, 0
+0474 cmpl-double          v14, v14, v17
+0476 if-lez               v14, +00bh
+0478 iget-wide            v14, v11, Lcom/gtnh/stargate/SimulationEngine;->euScale D
+047a const-wide/high16    v12, 4607182418800017408
+047c invoke-static        v12, v13, v14, v15, Ljava/lang/Math;->min(D D)D
+047f move-result-wide     v14
+0480 goto                 +3h
+0481 const-wide/high16    v14, 4607182418800017408
+0483 aget-wide            v12, v39, v7
+0485 const-wide/16        v17, 0
+0487 cmpl-double          v12, v12, v17
+0489 if-lez               v12, +008h
+048b iget-wide            v12, v11, Lcom/gtnh/stargate/SimulationEngine;->steamScale D
+048d invoke-static        v14, v15, v12, v13, Ljava/lang/Math;->min(D D)D
+0490 move-result-wide     v14
+0491 aget-wide            v12, v32, v7
+0493 mul-double/2addr     v12, v14
+0494 cmpg-double          v17, v12, v26
+0496 if-gtz               v17, +006h
+0498 const/4              v6, 4
+0499 iput                 v6, v8, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->status I
+049b goto                 -59h
+049c move/from16          v38, v1
+049e const/4              v6, 0
+049f const/4              v10, -1
+04a0 const-wide/high16    v45, 4607182418800017408
+04a2 iget-object          v1, v9, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->inItems [I
+04a4 array-length         v1, v1
+04a5 if-ge                v6, v1, +036h
+04a7 iget-object          v1, v9, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->inItems [I
+04a9 aget                 v1, v1, v6
+04ab move-object/from16   v17, v2
+04ad iget-object          v2, v9, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->inQtys [D
+04af aget-wide            v18, v2, v6
+04b1 mul-double           v18, v18, v12
+04b3 mul-double           v18, v18, v4
+04b5 const-wide/16        v20, 0
+04b7 cmpl-double          v2, v18, v20
+04b9 if-lez               v2, +019h
+04bb iget-object          v2, v11, Lcom/gtnh/stargate/SimulationEngine;->stock [D
+04bd aget-wide            v20, v2, v1
+04bf cmpg-double          v2, v20, v18
+04c1 if-gez               v2, +011h
+04c3 div-double           v20, v20, v18
+04c5 move/from16          v18, v1
+04c7 move-wide/from16     v1, v45
+04c9 cmpg-double          v19, v20, v1
+04cb if-gez               v19, +009h
+04cd move/from16          v10, v18
+04cf move-wide/from16     v45, v20
+04d1 goto                 +5h
+04d2 move-wide/from16     v1, v45
+04d4 move-wide/from16     v45, v1
+04d6 add-int/lit8         v6, v6, 1
+04d8 move-object/from16   v2, v17
+04da goto                 -38h
+04db move-object/from16   v17, v2
+04dd move-wide/from16     v1, v45
+04df move/from16          v20, v3
+04e1 move/from16          v21, v10
+04e3 move-wide/from16     v18, v14
+04e5 const/4              v3, -1
+04e6 const/4              v6, 0
+04e7 const-wide/high16    v14, 4607182418800017408
+04e9 iget-object          v10, v9, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->outItems [I
+04eb array-length         v10, v10
+04ec if-ge                v6, v10, +04ch
+04ee iget-object          v10, v9, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->outItems [I
+04f0 aget                 v10, v10, v6
+04f2 move/from16          v22, v3
+04f4 iget-object          v3, v11, Lcom/gtnh/stargate/SimulationEngine;->voidOverflow [Z
+04f6 aget-boolean         v3, v3, v10
+04f8 if-eqz               v3, +006h
+04fa move                 v3, v7
+04fb move-object/from16   v30, v8
+04fd goto                 +31h
+04fe invoke-virtual       v11, v10, Lcom/gtnh/stargate/SimulationEngine;->getStorageCap(I)D
+0501 move-result-wide     v36
+0502 iget-object          v3, v11, Lcom/gtnh/stargate/SimulationEngine;->stock [D
+0504 aget-wide            v41, v3, v10
+0506 move                 v3, v7
+0507 move-object/from16   v30, v8
+0509 sub-double           v7, v36, v41
+050b move/from16          v36, v10
+050d const-wide/16        v10, 0
+050f invoke-static        v10, v11, v7, v8, Ljava/lang/Math;->max(D D)D
+0512 move-result-wide     v7
+0513 iget-object          v10, v9, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->outQtys [D
+0515 aget-wide            v41, v10, v6
+0517 mul-double           v41, v41, v12
+0519 mul-double           v41, v41, v4
+051b const-wide/16        v10, 0
+051d cmpl-double          v37, v41, v10
+051f if-lez               v37, +00fh
+0521 cmpg-double          v10, v7, v41
+0523 if-gez               v10, +00bh
+0525 div-double           v7, v7, v41
+0527 cmpg-double          v10, v7, v14
+0529 if-gez               v10, +005h
+052b move-wide            v14, v7
+052c move/from16          v22, v36
+052e add-int/lit8         v6, v6, 1
+0530 move-object/from16   v11, v47
+0532 move                 v7, v3
+0533 move/from16          v3, v22
+0535 move-object/from16   v8, v30
+0537 goto                 -4eh
+0538 move/from16          v22, v3
+053a move                 v3, v7
+053b move-object/from16   v30, v8
+053d invoke-static        v1, v2, v14, v15, Ljava/lang/Math;->min(D D)D
+0540 move-result-wide     v6
+0541 mul-double/2addr     v12, v6
+0542 cmpl-double          v8, v12, v26
+0544 if-lez               v8, +0b4h
+0546 const/4              v8, 0
+0547 iget-object          v10, v9, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->inItems [I
+0549 array-length         v10, v10
+054a if-ge                v8, v10, +039h
+054c iget-object          v10, v9, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->inItems [I
+054e aget                 v10, v10, v8
+0550 iget-object          v11, v9, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->inQtys [D
+0552 aget-wide            v36, v11, v8
+0554 mul-double           v36, v36, v12
+0556 mul-double           v36, v36, v4
+0558 move-object/from16   v11, v47
+055a move-wide/from16     v41, v1
+055c iget-object          v1, v11, Lcom/gtnh/stargate/SimulationEngine;->stock [D
+055e aget-wide            v43, v1, v10
+0560 move-wide/from16     v45, v14
+0562 sub-double           v14, v43, v36
+0564 move-wide/from16     v36, v6
+0566 const-wide/16        v6, 0
+0568 invoke-static        v6, v7, v14, v15, Ljava/lang/Math;->max(D D)D
+056b move-result-wide     v14
+056c aput-wide            v14, v1, v10
+056e iget-object          v1, v11, Lcom/gtnh/stargate/SimulationEngine;->tempCons [D
+0570 aget-wide            v6, v1, v10
+0572 iget-object          v2, v9, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->inQtys [D
+0574 aget-wide            v14, v2, v8
+0576 mul-double/2addr     v14, v12
+0577 add-double/2addr     v6, v14
+0578 aput-wide            v6, v1, v10
+057a add-int/lit8         v8, v8, 1
+057c move-wide/from16     v6, v36
+057e move-wide/from16     v1, v41
+0580 move-wide/from16     v14, v45
+0582 goto                 -3bh
+0583 move-object/from16   v11, v47
+0585 move-wide/from16     v41, v1
+0587 move-wide/from16     v36, v6
+0589 move-wide/from16     v45, v14
+058b const/4              v6, 0
+058c iget-object          v1, v9, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->outItems [I
+058e array-length         v1, v1
+058f if-ge                v6, v1, +034h
+0591 iget-object          v1, v9, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->outItems [I
+0593 aget                 v1, v1, v6
+0595 iget-object          v2, v9, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->outQtys [D
+0597 aget-wide            v7, v2, v6
+0599 mul-double/2addr     v7, v12
+059a mul-double/2addr     v7, v4
+059b invoke-virtual       v11, v1, Lcom/gtnh/stargate/SimulationEngine;->getStorageCap(I)D
+059e move-result-wide     v14
+059f iget-object          v2, v11, Lcom/gtnh/stargate/SimulationEngine;->stock [D
+05a1 aget-wide            v43, v2, v1
+05a3 add-double           v4, v43, v7
+05a5 invoke-static        v14, v15, v4, v5, Ljava/lang/Math;->min(D D)D
+05a8 move-result-wide     v4
+05a9 aput-wide            v4, v2, v1
+05ab iget-object          v2, v11, Lcom/gtnh/stargate/SimulationEngine;->totalProduced [D
+05ad aget-wide            v4, v2, v1
+05af add-double/2addr     v4, v7
+05b0 aput-wide            v4, v2, v1
+05b2 iget-object          v2, v11, Lcom/gtnh/stargate/SimulationEngine;->tempProd [D
+05b4 aget-wide            v4, v2, v1
+05b6 iget-object          v7, v9, Lcom/gtnh/stargate/SimulationEngine$RecipeDef;->outQtys [D
+05b8 aget-wide            v14, v7, v6
+05ba mul-double/2addr     v14, v12
+05bb add-double/2addr     v4, v14
+05bc aput-wide            v4, v2, v1
+05be add-int/lit8         v6, v6, 1
+05c0 move-wide/from16     v4, v48
+05c2 goto                 -36h
+05c3 aget-wide            v1, v39, v3
+05c5 const-wide/16        v4, 0
+05c7 cmpl-double          v6, v1, v4
+05c9 if-lez               v6, +037h
+05cb if-eqz               v0, +035h
+05cd mul-double           v1, v1, v36
+05cf mul-double           v1, v1, v48
+05d1 iget-object          v4, v11, Lcom/gtnh/stargate/SimulationEngine;->stock [D
+05d3 invoke-virtual       v0, Ljava/lang/Integer;->intValue()I
+05d6 move-result          v5
+05d7 iget-object          v6, v11, Lcom/gtnh/stargate/SimulationEngine;->stock [D
+05d9 invoke-virtual       v0, Ljava/lang/Integer;->intValue()I
+05dc move-result          v7
+05dd aget-wide            v7, v6, v7
+05df sub-double/2addr     v7, v1
+05e0 const-wide/16        v1, 0
+05e2 invoke-static        v1, v2, v7, v8, Ljava/lang/Math;->max(D D)D
+05e5 move-result-wide     v6
+05e6 aput-wide            v6, v4, v5
+05e8 iget-object          v4, v11, Lcom/gtnh/stargate/SimulationEngine;->tempCons [D
+05ea invoke-virtual       v0, Ljava/lang/Integer;->intValue()I
+05ed move-result          v5
+05ee aget-wide            v6, v4, v5
+05f0 aget-wide            v8, v39, v3
+05f2 mul-double           v8, v8, v36
+05f4 add-double/2addr     v6, v8
+05f5 aput-wide            v6, v4, v5
+05f7 goto                 +bh
+05f8 move-object/from16   v11, v47
+05fa move-wide/from16     v41, v1
+05fc move-wide/from16     v36, v6
+05fe move-wide/from16     v45, v14
+0600 const-wide/16        v1, 0
+0602 move-object/from16   v8, v30
+0604 iput-wide            v12, v8, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->cyclesPerSec D
+0606 aget-wide            v4, v33, v3
+0608 neg-double           v4, v4
+0609 mul-double           v4, v4, v18
+060b mul-double           v4, v4, v36
+060d iput-wide            v4, v8, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->euFlow D
+060f aget-wide            v3, v39, v3
+0611 neg-double           v3, v3
+0612 mul-double           v3, v3, v18
+0614 mul-double           v3, v3, v36
+0616 iput-wide            v3, v8, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->steamFlow D
+0618 iget-wide            v3, v8, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->progress D
+061a mul-double           v12, v12, v48
+061c const-wide           v5, 4607092346807469998
+0621 invoke-static        v12, v13, v5, v6, Ljava/lang/Math;->min(D D)D
+0624 move-result-wide     v5
+0625 add-double/2addr     v3, v5
+0626 const-wide/high16    v5, 4607182418800017408
+0628 rem-double/2addr     v3, v5
+0629 iput-wide            v3, v8, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->progress D
+062b const-wide           v3, 4587366580439587226
+0630 cmpg-double          v3, v45, v3
+0632 if-gez               v3, +00bh
+0634 const/4              v3, 3
+0635 iput                 v3, v8, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->status I
+0637 move/from16          v3, v22
+0639 iput                 v3, v8, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->bottleneckItem I
+063b goto/16              -1f1h
+063d const-wide           v3, 4607002274814922588
+0642 cmpg-double          v5, v41, v3
+0644 if-gez               v5, +00bh
+0646 const/4              v5, 2
+0647 iput                 v5, v8, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->status I
+0649 move/from16          v10, v21
+064b iput                 v10, v8, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->bottleneckItem I
+064d const/4              v3, 4
+064e goto                 +eh
+064f const/4              v5, 2
+0650 cmpg-double          v3, v18, v3
+0652 if-gez               v3, +006h
+0654 const/4              v3, 4
+0655 iput                 v3, v8, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->status I
+0657 goto                 +5h
+0658 const/4              v3, 4
+0659 const/4              v4, 1
+065a iput                 v4, v8, Lcom/gtnh/stargate/SimulationEngine$PlacedNode;->status I
+065c add-int/lit8         v4, v20, 1
+065e move                 v3, v4
+065f move-object/from16   v2, v17
+0661 move/from16          v1, v38
+0663 const/4              v6, 0
+0664 move-wide/from16     v4, v48
+0666 goto/16              -230h
+0668 const/4              v13, 0
+0669 iget                 v0, v11, Lcom/gtnh/stargate/SimulationEngine;->numItems I
+066b if-ge                v13, v0, +032h
+066d iget-object          v0, v11, Lcom/gtnh/stargate/SimulationEngine;->prodRate [D
+066f iget-object          v1, v11, Lcom/gtnh/stargate/SimulationEngine;->tempProd [D
+0671 aget-wide            v2, v1, v13
+0673 aput-wide            v2, v0, v13
+0675 iget-object          v0, v11, Lcom/gtnh/stargate/SimulationEngine;->consRate [D
+0677 iget-object          v2, v11, Lcom/gtnh/stargate/SimulationEngine;->tempCons [D
+0679 aget-wide            v3, v2, v13
+067b aput-wide            v3, v0, v13
+067d iget-object          v0, v11, Lcom/gtnh/stargate/SimulationEngine;->netRate [D
+067f aget-wide            v3, v1, v13
+0681 aget-wide            v1, v2, v13
+0683 sub-double/2addr     v3, v1
+0684 aput-wide            v3, v0, v13
+0686 iget-object          v0, v11, Lcom/gtnh/stargate/SimulationEngine;->stock [D
+0688 aget-wide            v1, v0, v13
+068a const-wide/high16    v3, 4602678819172646912
+068c cmpl-double          v0, v1, v3
+068e if-lez               v0, +00ch
+0690 iget-object          v0, v11, Lcom/gtnh/stargate/SimulationEngine;->itemTier [I
+0692 aget                 v0, v0, v13
+0694 iget                 v1, v11, Lcom/gtnh/stargate/SimulationEngine;->currentTier I
+0696 if-le                v0, v1, +004h
+0698 iput                 v0, v11, Lcom/gtnh/stargate/SimulationEngine;->currentTier I
+069a add-int/lit8         v13, v13, 1
+069c goto                 -33h
+069d iget-object          v0, v11, Lcom/gtnh/stargate/SimulationEngine;->itemMap Ljava/util/Map;
+069f const-string         v1, "stargate"
+06a1 invoke-interface     v0, v1, Ljava/util/Map;->get(Ljava/lang/Object;)Ljava/lang/Object;
+06a4 move-result-object   v0
+06a5 check-cast           v0, Ljava/lang/Integer;
+06a7 if-eqz               v0, +013h
+06a9 iget-object          v1, v11, Lcom/gtnh/stargate/SimulationEngine;->stock [D
+06ab invoke-virtual       v0, Ljava/lang/Integer;->intValue()I
+06ae move-result          v0
+06af aget-wide            v0, v1, v0
+06b1 const-wide/high16    v2, 4607182418800017408
+06b3 cmpl-double          v0, v0, v2
+06b5 if-ltz               v0, +005h
+06b7 const/4              v0, 1
+06b8 iput-boolean         v0, v11, Lcom/gtnh/stargate/SimulationEngine;->stargateBuilt Z
+06ba monitor-exit         v16
+06bb invoke-static        Ljava/lang/System;->nanoTime()J
+06be move-result-wide     v0
+06bf sub-long             v0, v0, v34
+06c1 long-to-double       v0, v0
+06c2 const-wide           v2, 4652007308841189376
+06c7 div-double/2addr     v0, v2
+06c8 iput-wide            v0, v11, Lcom/gtnh/stargate/SimulationEngine;->lastTickMicros D
+06ca return-void          
+06cb move-exception       v0
+06cc move-object          v11, v1
+06cd move-object/from16   v16, v8
+06cf monitor-exit         v16
+06d0 throw                v0
+06d1 move-exception       v0
+06d2 goto                 -3h

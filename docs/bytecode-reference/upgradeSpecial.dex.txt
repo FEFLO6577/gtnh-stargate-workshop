@@ -1,0 +1,643 @@
+0000 move-object/from16   v1, v24
+0002 move-object/from16   v0, v25
+0004 move/from16          v2, v26
+0006 const-string         v3, "养蜂基因升至 Lv."
+0008 const-string         v4, "鸿蒙之眼升级至 "
+000a const-string         v5, "超纯水 G"
+000c const-string         v6, "神之锻炉升级点亮 Lv."
+000e const-string         v7, "CropsNH 基因培育至 "
+0010 const-string         v8, "需要 "
+0012 const-string         v9, " + "
+0014 const-string         v10, "星辰阵列已扩建至 x"
+0016 const-string         v11, "需要 "
+0018 const-string         v12, "需要 "
+001a const-string         v13, "安装星辰阵列需要 "
+001c const-string         v14, "杂交选育需要 "
+001e const-string         v15, "扩容 ME 磁盘需要 "
+0020 move-object/from16   v16, v5
+0022 const-string         v5, "water_g"
+0024 move-object/from16   v17, v5
+0026 iget-object          v5, v1, Lcom/gtnh/stargate/SimulationEngine;->lock Ljava/lang/Object;
+0028 monitor-enter        v5
+0029 invoke-virtual/range v25, Ljava/lang/String;->hashCode()I
+002c move-result          v18
+002d const/16             v19, 2
+002f sparse-switch        v18, +0000481h
+0032 goto/16              +084h
+0034 const-string         v2, "godforge"
+0036 invoke-virtual       v0, v2, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+0039 move-result          v2
+003a if-eqz               v2, +07ch
+003c const/4              v2, 4
+003d goto/16              +07ah
+003f const-string         v2, "water"
+0041 invoke-virtual       v0, v2, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+0044 move-result          v2
+0045 if-eqz               v2, +071h
+0047 move-object/from16   v20, v8
+0049 move-object/from16   v21, v9
+004b const/4              v2, 1
+004c goto/16              +06fh
+004e const-string         v2, "crop"
+0050 invoke-virtual       v0, v2, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+0053 move-result          v2
+0054 if-eqz               v2, +062h
+0056 const/4              v2, 3
+0057 goto/16              +060h
+0059 const-string         v2, "coil"
+005b invoke-virtual       v0, v2, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+005e move-result          v2
+005f if-eqz               v2, +057h
+0061 move-object/from16   v20, v8
+0063 move-object/from16   v21, v9
+0065 const/4              v2, 0
+0066 goto                 +55h
+0067 const-string         v2, "bee"
+0069 invoke-virtual       v0, v2, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+006c move-result          v2
+006d if-eqz               v2, +049h
+006f move-object/from16   v20, v8
+0071 move-object/from16   v21, v9
+0073 move/from16          v2, v19
+0075 goto                 +46h
+0076 const-string         v2, "astral"
+0078 invoke-virtual       v0, v2, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+007b move-result          v2
+007c if-eqz               v2, +03ah
+007e move-object/from16   v20, v8
+0080 move-object/from16   v21, v9
+0082 const/16             v2, 8
+0084 goto                 +37h
+0085 const-string         v2, "eoh_stab"
+0087 invoke-virtual       v0, v2, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+008a move-result          v2
+008b if-eqz               v2, +02bh
+008d const/4              v2, 7
+008e goto                 +29h
+008f const-string         v2, "eoh_comp"
+0091 invoke-virtual       v0, v2, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+0094 move-result          v2
+0095 if-eqz               v2, +021h
+0097 move-object/from16   v20, v8
+0099 move-object/from16   v21, v9
+009b const/4              v2, 5
+009c goto                 +1fh
+009d const-string         v2, "eoh_dil"
+009f invoke-virtual       v0, v2, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+00a2 move-result          v2
+00a3 if-eqz               v2, +013h
+00a5 const/4              v2, 6
+00a6 goto                 +11h
+00a7 const-string         v2, "storage"
+00a9 invoke-virtual       v0, v2, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+00ac move-result          v2
+00ad if-eqz               v2, +009h
+00af move-object/from16   v20, v8
+00b1 move-object/from16   v21, v9
+00b3 const/16             v2, 9
+00b5 goto                 +6h
+00b6 const/4              v2, -1
+00b7 move-object/from16   v20, v8
+00b9 move-object/from16   v21, v9
+00bb const-wide/high16    v22, 4625196817309499392
+00bd const-wide/high16    v8, 4607182418800017408
+00bf packed-switch        v2, +000041bh
+00c2 const-string         v0, "未知升级项"
+00c4 goto/16              +3e2h
+00c6 iget-object          v0, v1, Lcom/gtnh/stargate/SimulationEngine;->itemMap Ljava/util/Map;
+00c8 const-string         v2, "steel"
+00ca invoke-interface     v0, v2, Ljava/util/Map;->get(Ljava/lang/Object;)Ljava/lang/Object;
+00cd move-result-object   v0
+00ce check-cast           v0, Ljava/lang/Integer;
+00d0 iget-wide            v2, v1, Lcom/gtnh/stargate/SimulationEngine;->storageBonusMult D
+00d2 const-wide/high16    v6, 4629137466983448576
+00d4 mul-double/2addr     v2, v6
+00d5 iget-object          v4, v1, Lcom/gtnh/stargate/SimulationEngine;->stock [D
+00d7 invoke-virtual       v0, Ljava/lang/Integer;->intValue()I
+00da move-result          v6
+00db aget-wide            v6, v4, v6
+00dd cmpg-double          v4, v6, v2
+00df if-gez               v4, +01ah
+00e1 double-to-int        v0, v2
+00e2 new-instance         v2, Ljava/lang/StringBuilder;
+00e4 invoke-direct        v2, v15, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
+00e7 invoke-virtual       v2, v0, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+00ea const-string         v0, " 钢锭"
+00ec invoke-virtual       v2, v0, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+00ef invoke-virtual       v2, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
+00f2 move-result-object   v0
+00f3 invoke-direct        v1, v0, Lcom/gtnh/stargate/SimulationEngine;->err(Ljava/lang/String;)Ljava/lang/String;
+00f6 move-result-object   v0
+00f7 monitor-exit         v5
+00f8 return-object        v0
+00f9 iget-object          v4, v1, Lcom/gtnh/stargate/SimulationEngine;->stock [D
+00fb invoke-virtual       v0, Ljava/lang/Integer;->intValue()I
+00fe move-result          v0
+00ff aget-wide            v6, v4, v0
+0101 sub-double/2addr     v6, v2
+0102 aput-wide            v6, v4, v0
+0104 iget-wide            v2, v1, Lcom/gtnh/stargate/SimulationEngine;->storageBonusMult D
+0106 const-wide/high16    v6, 4616189618054758400
+0108 mul-double/2addr     v2, v6
+0109 iput-wide            v2, v1, Lcom/gtnh/stargate/SimulationEngine;->storageBonusMult D
+010b const-string         v0, "ME 仓储容量已扩容 x4"
+010d const/4              v2, 0
+010e invoke-direct        v1, v0, v2, Lcom/gtnh/stargate/SimulationEngine;->ok(Ljava/lang/String; I)Ljava/lang/String;
+0111 move-result-object   v0
+0112 monitor-exit         v5
+0113 return-object        v0
+0114 iget                 v0, v1, Lcom/gtnh/stargate/SimulationEngine;->astralArray I
+0116 const/16             v2, 8
+0118 if-lt                v0, v2, +00ah
+011a const-string         v0, "星辰阵列已达上限"
+011c invoke-direct        v1, v0, Lcom/gtnh/stargate/SimulationEngine;->err(Ljava/lang/String;)Ljava/lang/String;
+011f move-result-object   v0
+0120 monitor-exit         v5
+0121 return-object        v0
+0122 iget-object          v0, v1, Lcom/gtnh/stargate/SimulationEngine;->itemMap Ljava/util/Map;
+0124 const-string         v2, "universium"
+0126 invoke-interface     v0, v2, Ljava/util/Map;->get(Ljava/lang/Object;)Ljava/lang/Object;
+0129 move-result-object   v0
+012a check-cast           v0, Ljava/lang/Integer;
+012c iget                 v2, v1, Lcom/gtnh/stargate/SimulationEngine;->astralArray I
+012e const/4              v3, 1
+012f add-int/2addr        v2, v3
+0130 mul-int/lit16        v2, v2, 300
+0132 int-to-double        v2, v2
+0133 iget-object          v4, v1, Lcom/gtnh/stargate/SimulationEngine;->stock [D
+0135 invoke-virtual       v0, Ljava/lang/Integer;->intValue()I
+0138 move-result          v6
+0139 aget-wide            v6, v4, v6
+013b cmpg-double          v4, v6, v2
+013d if-gez               v4, +01ah
+013f double-to-int        v0, v2
+0140 new-instance         v2, Ljava/lang/StringBuilder;
+0142 invoke-direct        v2, v13, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
+0145 invoke-virtual       v2, v0, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+0148 const-string         v0, "L 宇宙素"
+014a invoke-virtual       v2, v0, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+014d invoke-virtual       v2, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
+0150 move-result-object   v0
+0151 invoke-direct        v1, v0, Lcom/gtnh/stargate/SimulationEngine;->err(Ljava/lang/String;)Ljava/lang/String;
+0154 move-result-object   v0
+0155 monitor-exit         v5
+0156 return-object        v0
+0157 iget-object          v4, v1, Lcom/gtnh/stargate/SimulationEngine;->stock [D
+0159 invoke-virtual       v0, Ljava/lang/Integer;->intValue()I
+015c move-result          v0
+015d aget-wide            v6, v4, v0
+015f sub-double/2addr     v6, v2
+0160 aput-wide            v6, v4, v0
+0162 iget                 v0, v1, Lcom/gtnh/stargate/SimulationEngine;->astralArray I
+0164 const/4              v2, 1
+0165 add-int/2addr        v0, v2
+0166 iput                 v0, v1, Lcom/gtnh/stargate/SimulationEngine;->astralArray I
+0168 new-instance         v2, Ljava/lang/StringBuilder;
+016a invoke-direct        v2, v10, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
+016d invoke-virtual       v2, v0, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+0170 invoke-virtual       v2, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
+0173 move-result-object   v0
+0174 iget                 v2, v1, Lcom/gtnh/stargate/SimulationEngine;->astralArray I
+0176 invoke-direct        v1, v0, v2, Lcom/gtnh/stargate/SimulationEngine;->ok(Ljava/lang/String; I)Ljava/lang/String;
+0179 move-result-object   v0
+017a monitor-exit         v5
+017b return-object        v0
+017c const-string         v2, "eoh_comp"
+017e invoke-virtual       v0, v2, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+0181 move-result          v2
+0182 if-eqz               v2, +007h
+0184 iget                 v2, v1, Lcom/gtnh/stargate/SimulationEngine;->eohComp I
+0186 const/16             v3, 9
+0188 goto                 +fh
+0189 const-string         v2, "eoh_dil"
+018b invoke-virtual       v0, v2, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+018e move-result          v2
+018f if-eqz               v2, +005h
+0191 iget                 v2, v1, Lcom/gtnh/stargate/SimulationEngine;->eohDil I
+0193 goto                 -dh
+0194 iget                 v2, v1, Lcom/gtnh/stargate/SimulationEngine;->eohStab I
+0196 goto                 -10h
+0197 if-lt                v2, v3, +00ah
+0199 const-string         v0, "该力场发生器已满 9 级"
+019b invoke-direct        v1, v0, Lcom/gtnh/stargate/SimulationEngine;->err(Ljava/lang/String;)Ljava/lang/String;
+019e move-result-object   v0
+019f monitor-exit         v5
+01a0 return-object        v0
+01a1 iget-object          v3, v1, Lcom/gtnh/stargate/SimulationEngine;->itemMap Ljava/util/Map;
+01a3 const-string         v6, "spacetime"
+01a5 invoke-interface     v3, v6, Ljava/util/Map;->get(Ljava/lang/Object;)Ljava/lang/Object;
+01a8 move-result-object   v3
+01a9 check-cast           v3, Ljava/lang/Integer;
+01ab mul-int/lit16        v6, v2, 300
+01ad int-to-double        v6, v6
+01ae iget-object          v8, v1, Lcom/gtnh/stargate/SimulationEngine;->stock [D
+01b0 invoke-virtual       v3, Ljava/lang/Integer;->intValue()I
+01b3 move-result          v9
+01b4 aget-wide            v9, v8, v9
+01b6 cmpg-double          v8, v9, v6
+01b8 if-gez               v8, +01ah
+01ba double-to-int        v0, v6
+01bb new-instance         v2, Ljava/lang/StringBuilder;
+01bd invoke-direct        v2, v11, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
+01c0 invoke-virtual       v2, v0, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+01c3 const-string         v0, "L 时空流体"
+01c5 invoke-virtual       v2, v0, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+01c8 invoke-virtual       v2, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
+01cb move-result-object   v0
+01cc invoke-direct        v1, v0, Lcom/gtnh/stargate/SimulationEngine;->err(Ljava/lang/String;)Ljava/lang/String;
+01cf move-result-object   v0
+01d0 monitor-exit         v5
+01d1 return-object        v0
+01d2 iget-object          v8, v1, Lcom/gtnh/stargate/SimulationEngine;->stock [D
+01d4 invoke-virtual       v3, Ljava/lang/Integer;->intValue()I
+01d7 move-result          v3
+01d8 aget-wide            v9, v8, v3
+01da sub-double/2addr     v9, v6
+01db aput-wide            v9, v8, v3
+01dd const-string         v3, "eoh_comp"
+01df invoke-virtual       v0, v3, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+01e2 move-result          v3
+01e3 if-eqz               v3, +009h
+01e5 iget                 v0, v1, Lcom/gtnh/stargate/SimulationEngine;->eohComp I
+01e7 const/4              v3, 1
+01e8 add-int/2addr        v0, v3
+01e9 iput                 v0, v1, Lcom/gtnh/stargate/SimulationEngine;->eohComp I
+01eb goto                 +16h
+01ec const-string         v3, "eoh_dil"
+01ee invoke-virtual       v0, v3, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+01f1 move-result          v0
+01f2 if-eqz               v0, +009h
+01f4 iget                 v0, v1, Lcom/gtnh/stargate/SimulationEngine;->eohDil I
+01f6 const/4              v3, 1
+01f7 add-int/2addr        v0, v3
+01f8 iput                 v0, v1, Lcom/gtnh/stargate/SimulationEngine;->eohDil I
+01fa goto                 +7h
+01fb const/4              v3, 1
+01fc iget                 v0, v1, Lcom/gtnh/stargate/SimulationEngine;->eohStab I
+01fe add-int/2addr        v0, v3
+01ff iput                 v0, v1, Lcom/gtnh/stargate/SimulationEngine;->eohStab I
+0201 iget                 v0, v1, Lcom/gtnh/stargate/SimulationEngine;->eohComp I
+0203 iget                 v3, v1, Lcom/gtnh/stargate/SimulationEngine;->eohDil I
+0205 iget                 v6, v1, Lcom/gtnh/stargate/SimulationEngine;->eohStab I
+0207 new-instance         v7, Ljava/lang/StringBuilder;
+0209 invoke-direct        v7, v4, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
+020c invoke-virtual       v7, v0, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+020f const-string         v0, "/"
+0211 invoke-virtual       v7, v0, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+0214 invoke-virtual       v7, v3, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+0217 const-string         v0, "/"
+0219 invoke-virtual       v7, v0, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+021c invoke-virtual       v7, v6, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+021f invoke-virtual       v7, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
+0222 move-result-object   v0
+0223 const/4              v3, 1
+0224 add-int/2addr        v2, v3
+0225 invoke-direct        v1, v0, v2, Lcom/gtnh/stargate/SimulationEngine;->ok(Ljava/lang/String; I)Ljava/lang/String;
+0228 move-result-object   v0
+0229 monitor-exit         v5
+022a return-object        v0
+022b iget                 v0, v1, Lcom/gtnh/stargate/SimulationEngine;->godforgeLvl I
+022d const/4              v2, 5
+022e if-lt                v0, v2, +00ah
+0230 const-string         v0, "神之锻炉升级树已全部点亮 (END)"
+0232 invoke-direct        v1, v0, Lcom/gtnh/stargate/SimulationEngine;->err(Ljava/lang/String;)Ljava/lang/String;
+0235 move-result-object   v0
+0236 monitor-exit         v5
+0237 return-object        v0
+0238 iget-object          v0, v1, Lcom/gtnh/stargate/SimulationEngine;->itemMap Ljava/util/Map;
+023a const-string         v2, "graviton_shard"
+023c invoke-interface     v0, v2, Ljava/util/Map;->get(Ljava/lang/Object;)Ljava/lang/Object;
+023f move-result-object   v0
+0240 check-cast           v0, Ljava/lang/Integer;
+0242 iget                 v2, v1, Lcom/gtnh/stargate/SimulationEngine;->godforgeLvl I
+0244 int-to-double        v2, v2
+0245 const-wide/high16    v7, 4611686018427387904
+0247 invoke-static        v7, v8, v2, v3, Ljava/lang/Math;->pow(D D)D
+024a move-result-wide     v2
+024b mul-double           v2, v2, v22
+024d iget-object          v4, v1, Lcom/gtnh/stargate/SimulationEngine;->stock [D
+024f invoke-virtual       v0, Ljava/lang/Integer;->intValue()I
+0252 move-result          v7
+0253 aget-wide            v7, v4, v7
+0255 cmpg-double          v4, v7, v2
+0257 if-gez               v4, +01ah
+0259 double-to-int        v0, v2
+025a new-instance         v2, Ljava/lang/StringBuilder;
+025c invoke-direct        v2, v12, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
+025f invoke-virtual       v2, v0, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+0262 const-string         v0, " 引力子碎片"
+0264 invoke-virtual       v2, v0, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+0267 invoke-virtual       v2, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
+026a move-result-object   v0
+026b invoke-direct        v1, v0, Lcom/gtnh/stargate/SimulationEngine;->err(Ljava/lang/String;)Ljava/lang/String;
+026e move-result-object   v0
+026f monitor-exit         v5
+0270 return-object        v0
+0271 iget-object          v4, v1, Lcom/gtnh/stargate/SimulationEngine;->stock [D
+0273 invoke-virtual       v0, Ljava/lang/Integer;->intValue()I
+0276 move-result          v0
+0277 aget-wide            v7, v4, v0
+0279 sub-double/2addr     v7, v2
+027a aput-wide            v7, v4, v0
+027c iget                 v0, v1, Lcom/gtnh/stargate/SimulationEngine;->godforgeLvl I
+027e const/4              v2, 1
+027f add-int/2addr        v0, v2
+0280 iput                 v0, v1, Lcom/gtnh/stargate/SimulationEngine;->godforgeLvl I
+0282 const/4              v2, 5
+0283 if-ne                v0, v2, +005h
+0285 const-string         v2, " [END 达成!]"
+0287 goto                 +3h
+0288 const-string         v2, ""
+028a new-instance         v3, Ljava/lang/StringBuilder;
+028c invoke-direct        v3, v6, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
+028f invoke-virtual       v3, v0, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+0292 invoke-virtual       v3, v2, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+0295 invoke-virtual       v3, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
+0298 move-result-object   v0
+0299 iget                 v2, v1, Lcom/gtnh/stargate/SimulationEngine;->godforgeLvl I
+029b invoke-direct        v1, v0, v2, Lcom/gtnh/stargate/SimulationEngine;->ok(Ljava/lang/String; I)Ljava/lang/String;
+029e move-result-object   v0
+029f monitor-exit         v5
+02a0 return-object        v0
+02a1 iget                 v0, v1, Lcom/gtnh/stargate/SimulationEngine;->cropGene I
+02a3 const/16             v2, 31
+02a5 if-lt                v0, v2, +00ah
+02a7 const-string         v0, "作物基因已满 31/31/31"
+02a9 invoke-direct        v1, v0, Lcom/gtnh/stargate/SimulationEngine;->err(Ljava/lang/String;)Ljava/lang/String;
+02ac move-result-object   v0
+02ad monitor-exit         v5
+02ae return-object        v0
+02af iget-object          v0, v1, Lcom/gtnh/stargate/SimulationEngine;->itemMap Ljava/util/Map;
+02b1 const-string         v3, "seed_oil"
+02b3 invoke-interface     v0, v3, Ljava/util/Map;->get(Ljava/lang/Object;)Ljava/lang/Object;
+02b6 move-result-object   v0
+02b7 check-cast           v0, Ljava/lang/Integer;
+02b9 iget                 v3, v1, Lcom/gtnh/stargate/SimulationEngine;->cropGene I
+02bb int-to-double        v3, v3
+02bc const-wide           v10, 4600877379321698714
+02c1 mul-double/2addr     v3, v10
+02c2 add-double/2addr     v3, v8
+02c3 const-wide/high16    v8, 4641240890982006784
+02c5 mul-double/2addr     v3, v8
+02c6 iget-object          v6, v1, Lcom/gtnh/stargate/SimulationEngine;->stock [D
+02c8 invoke-virtual       v0, Ljava/lang/Integer;->intValue()I
+02cb move-result          v8
+02cc aget-wide            v8, v6, v8
+02ce cmpg-double          v6, v8, v3
+02d0 if-gez               v6, +01ah
+02d2 double-to-int        v0, v3
+02d3 new-instance         v2, Ljava/lang/StringBuilder;
+02d5 invoke-direct        v2, v14, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
+02d8 invoke-virtual       v2, v0, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+02db const-string         v0, "L 种子油"
+02dd invoke-virtual       v2, v0, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+02e0 invoke-virtual       v2, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
+02e3 move-result-object   v0
+02e4 invoke-direct        v1, v0, Lcom/gtnh/stargate/SimulationEngine;->err(Ljava/lang/String;)Ljava/lang/String;
+02e7 move-result-object   v0
+02e8 monitor-exit         v5
+02e9 return-object        v0
+02ea iget-object          v6, v1, Lcom/gtnh/stargate/SimulationEngine;->stock [D
+02ec invoke-virtual       v0, Ljava/lang/Integer;->intValue()I
+02ef move-result          v0
+02f0 aget-wide            v8, v6, v0
+02f2 sub-double/2addr     v8, v3
+02f3 aput-wide            v8, v6, v0
+02f5 iget                 v0, v1, Lcom/gtnh/stargate/SimulationEngine;->cropGene I
+02f7 const/4              v3, 5
+02f8 add-int/2addr        v0, v3
+02f9 invoke-static        v2, v0, Ljava/lang/Math;->min(I I)I
+02fc move-result          v0
+02fd iput                 v0, v1, Lcom/gtnh/stargate/SimulationEngine;->cropGene I
+02ff new-instance         v2, Ljava/lang/StringBuilder;
+0301 invoke-direct        v2, v7, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
+0304 invoke-virtual       v2, v0, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+0307 const-string         v3, "/"
+0309 invoke-virtual       v2, v3, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+030c invoke-virtual       v2, v0, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+030f const-string         v3, "/"
+0311 invoke-virtual       v2, v3, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+0314 invoke-virtual       v2, v0, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+0317 invoke-virtual       v2, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
+031a move-result-object   v0
+031b iget                 v2, v1, Lcom/gtnh/stargate/SimulationEngine;->cropGene I
+031d invoke-direct        v1, v0, v2, Lcom/gtnh/stargate/SimulationEngine;->ok(Ljava/lang/String; I)Ljava/lang/String;
+0320 move-result-object   v0
+0321 monitor-exit         v5
+0322 return-object        v0
+0323 iget                 v0, v1, Lcom/gtnh/stargate/SimulationEngine;->beeTier I
+0325 const/4              v2, 5
+0326 if-lt                v0, v2, +00ah
+0328 const-string         v0, "育蜂基因已达顶级"
+032a invoke-direct        v1, v0, Lcom/gtnh/stargate/SimulationEngine;->err(Ljava/lang/String;)Ljava/lang/String;
+032d move-result-object   v0
+032e monitor-exit         v5
+032f return-object        v0
+0330 iget-object          v0, v1, Lcom/gtnh/stargate/SimulationEngine;->itemMap Ljava/util/Map;
+0332 const-string         v2, "honey"
+0334 invoke-interface     v0, v2, Ljava/util/Map;->get(Ljava/lang/Object;)Ljava/lang/Object;
+0337 move-result-object   v0
+0338 check-cast           v0, Ljava/lang/Integer;
+033a iget-object          v2, v1, Lcom/gtnh/stargate/SimulationEngine;->itemMap Ljava/util/Map;
+033c const-string         v4, "frenzy_frame"
+033e invoke-interface     v2, v4, Ljava/util/Map;->get(Ljava/lang/Object;)Ljava/lang/Object;
+0341 move-result-object   v2
+0342 check-cast           v2, Ljava/lang/Integer;
+0344 iget                 v4, v1, Lcom/gtnh/stargate/SimulationEngine;->beeTier I
+0346 int-to-double        v6, v4
+0347 const-wide/high16    v8, 4611686018427387904
+0349 invoke-static        v8, v9, v6, v7, Ljava/lang/Math;->pow(D D)D
+034c move-result-wide     v6
+034d mul-double           v6, v6, v22
+034f iget                 v4, v1, Lcom/gtnh/stargate/SimulationEngine;->beeTier I
+0351 const-wide/16        v8, 0
+0353 const/4              v10, 1
+0354 if-lt                v4, v10, +006h
+0356 mul-int/lit8         v4, v4, 2
+0358 int-to-double        v10, v4
+0359 goto                 +2h
+035a move-wide            v10, v8
+035b iget-object          v4, v1, Lcom/gtnh/stargate/SimulationEngine;->stock [D
+035d invoke-virtual       v0, Ljava/lang/Integer;->intValue()I
+0360 move-result          v12
+0361 aget-wide            v12, v4, v12
+0363 cmpg-double          v4, v12, v6
+0365 if-ltz               v4, +054h
+0367 cmpl-double          v4, v10, v8
+0369 if-lez               v4, +00fh
+036b iget-object          v12, v1, Lcom/gtnh/stargate/SimulationEngine;->stock [D
+036d invoke-virtual       v2, Ljava/lang/Integer;->intValue()I
+0370 move-result          v13
+0371 aget-wide            v13, v12, v13
+0373 cmpg-double          v12, v13, v10
+0375 if-gez               v12, +003h
+0377 goto                 +42h
+0378 iget-object          v8, v1, Lcom/gtnh/stargate/SimulationEngine;->stock [D
+037a invoke-virtual       v0, Ljava/lang/Integer;->intValue()I
+037d move-result          v0
+037e aget-wide            v12, v8, v0
+0380 sub-double/2addr     v12, v6
+0381 aput-wide            v12, v8, v0
+0383 if-lez               v4, +00dh
+0385 iget-object          v0, v1, Lcom/gtnh/stargate/SimulationEngine;->stock [D
+0387 invoke-virtual       v2, Ljava/lang/Integer;->intValue()I
+038a move-result          v2
+038b aget-wide            v6, v0, v2
+038d sub-double/2addr     v6, v10
+038e aput-wide            v6, v0, v2
+0390 iget                 v0, v1, Lcom/gtnh/stargate/SimulationEngine;->beeTier I
+0392 add-int/lit8         v2, v0, 1
+0394 iput                 v2, v1, Lcom/gtnh/stargate/SimulationEngine;->beeTier I
+0396 add-int/lit8         v0, v0, 2
+0398 new-instance         v4, Ljava/lang/StringBuilder;
+039a invoke-direct        v4, v3, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
+039d invoke-virtual       v4, v2, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+03a0 const-string         v2, "（全蜂房 ×"
+03a2 invoke-virtual       v4, v2, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+03a5 invoke-virtual       v4, v0, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+03a8 const-string         v0, "）"
+03aa invoke-virtual       v4, v0, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+03ad invoke-virtual       v4, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
+03b0 move-result-object   v0
+03b1 iget                 v2, v1, Lcom/gtnh/stargate/SimulationEngine;->beeTier I
+03b3 invoke-direct        v1, v0, v2, Lcom/gtnh/stargate/SimulationEngine;->ok(Ljava/lang/String; I)Ljava/lang/String;
+03b6 move-result-object   v0
+03b7 monitor-exit         v5
+03b8 return-object        v0
+03b9 double-to-int        v0, v6
+03ba cmpl-double          v2, v10, v8
+03bc if-lez               v2, +017h
+03be double-to-int        v2, v10
+03bf new-instance         v3, Ljava/lang/StringBuilder;
+03c1 move-object/from16   v4, v21
+03c3 invoke-direct        v3, v4, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
+03c6 invoke-virtual       v3, v2, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+03c9 const-string         v2, " 狂热蜂框"
+03cb invoke-virtual       v3, v2, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+03ce invoke-virtual       v3, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
+03d1 move-result-object   v2
+03d2 goto                 +3h
+03d3 const-string         v2, ""
+03d5 new-instance         v3, Ljava/lang/StringBuilder;
+03d7 move-object/from16   v4, v20
+03d9 invoke-direct        v3, v4, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
+03dc invoke-virtual       v3, v0, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+03df const-string         v0, " 蜂蜜"
+03e1 invoke-virtual       v3, v0, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+03e4 invoke-virtual       v3, v2, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+03e7 invoke-virtual       v3, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
+03ea move-result-object   v0
+03eb invoke-direct        v1, v0, Lcom/gtnh/stargate/SimulationEngine;->err(Ljava/lang/String;)Ljava/lang/String;
+03ee move-result-object   v0
+03ef monitor-exit         v5
+03f0 return-object        v0
+03f1 move/from16          v0, v26
+03f3 if-ltz               v0, +06fh
+03f5 const/16             v2, 8
+03f7 if-lt                v0, v2, +003h
+03f9 goto                 +69h
+03fa iget-object          v2, v1, Lcom/gtnh/stargate/SimulationEngine;->waterTuned [Z
+03fc aget-boolean         v2, v2, v0
+03fe if-eqz               v2, +00ah
+0400 const-string         v0, "该级净化单元已调谐"
+0402 invoke-direct        v1, v0, Lcom/gtnh/stargate/SimulationEngine;->err(Ljava/lang/String;)Ljava/lang/String;
+0405 move-result-object   v0
+0406 monitor-exit         v5
+0407 return-object        v0
+0408 add-int/lit8         v2, v0, 1
+040a new-instance         v3, Ljava/lang/StringBuilder;
+040c move-object/from16   v4, v17
+040e invoke-direct        v3, v4, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
+0411 invoke-virtual       v3, v2, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+0414 invoke-virtual       v3, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
+0417 move-result-object   v3
+0418 iget-object          v4, v1, Lcom/gtnh/stargate/SimulationEngine;->itemMap Ljava/util/Map;
+041a invoke-interface     v4, v3, Ljava/util/Map;->get(Ljava/lang/Object;)Ljava/lang/Object;
+041d move-result-object   v3
+041e check-cast           v3, Ljava/lang/Integer;
+0420 if-eqz               v3, +03ah
+0422 iget-object          v4, v1, Lcom/gtnh/stargate/SimulationEngine;->stock [D
+0424 invoke-virtual       v3, Ljava/lang/Integer;->intValue()I
+0427 move-result          v6
+0428 aget-wide            v6, v4, v6
+042a const-wide/high16    v8, 4645744490609377280
+042c cmpg-double          v4, v6, v8
+042e if-gez               v4, +003h
+0430 goto                 +2ah
+0431 iget-object          v4, v1, Lcom/gtnh/stargate/SimulationEngine;->stock [D
+0433 invoke-virtual       v3, Ljava/lang/Integer;->intValue()I
+0436 move-result          v3
+0437 aget-wide            v6, v4, v3
+0439 sub-double/2addr     v6, v8
+043a aput-wide            v6, v4, v3
+043c iget-object          v3, v1, Lcom/gtnh/stargate/SimulationEngine;->waterTuned [Z
+043e const/4              v4, 1
+043f aput-boolean         v4, v3, v0
+0441 new-instance         v3, Ljava/lang/StringBuilder;
+0443 move-object/from16   v4, v16
+0445 invoke-direct        v3, v4, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
+0448 invoke-virtual       v3, v2, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+044b const-string         v2, " 调谐完成，产出 x3"
+044d invoke-virtual       v3, v2, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+0450 invoke-virtual       v3, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
+0453 move-result-object   v2
+0454 invoke-direct        v1, v2, v0, Lcom/gtnh/stargate/SimulationEngine;->ok(Ljava/lang/String; I)Ljava/lang/String;
+0457 move-result-object   v0
+0458 monitor-exit         v5
+0459 return-object        v0
+045a const-string         v0, "需先产出 400L 该级超纯水方可完成调谐"
+045c invoke-direct        v1, v0, Lcom/gtnh/stargate/SimulationEngine;->err(Ljava/lang/String;)Ljava/lang/String;
+045f move-result-object   v0
+0460 monitor-exit         v5
+0461 return-object        v0
+0462 const-string         v0, "无效水线级别"
+0464 invoke-direct        v1, v0, Lcom/gtnh/stargate/SimulationEngine;->err(Ljava/lang/String;)Ljava/lang/String;
+0467 move-result-object   v0
+0468 monitor-exit         v5
+0469 return-object        v0
+046a iget                 v0, v1, Lcom/gtnh/stargate/SimulationEngine;->coilTier I
+046c iget-object          v2, v1, Lcom/gtnh/stargate/SimulationEngine;->coils [Lcom/gtnh/stargate/SimulationEngine$CoilDef;
+046e array-length         v3, v2
+046f const/4              v4, 1
+0470 sub-int/2addr        v3, v4
+0471 if-lt                v0, v3, +00ah
+0473 const-string         v0, "线圈已升至最高级"
+0475 invoke-direct        v1, v0, Lcom/gtnh/stargate/SimulationEngine;->err(Ljava/lang/String;)Ljava/lang/String;
+0478 move-result-object   v0
+0479 monitor-exit         v5
+047a return-object        v0
+047b const/4              v3, 1
+047c add-int/2addr        v0, v3
+047d aget-object          v0, v2, v0
+047f iget-object          v2, v0, Lcom/gtnh/stargate/SimulationEngine$CoilDef;->costItems [I
+0481 iget-object          v3, v0, Lcom/gtnh/stargate/SimulationEngine$CoilDef;->costQtys [D
+0483 invoke-direct        v1, v2, v3, v8, v9, Lcom/gtnh/stargate/SimulationEngine;->canAfford([I [D D)Z
+0486 move-result          v2
+0487 if-nez               v2, +00ah
+0489 const-string         v0, "升级线圈材料不足"
+048b invoke-direct        v1, v0, Lcom/gtnh/stargate/SimulationEngine;->err(Ljava/lang/String;)Ljava/lang/String;
+048e move-result-object   v0
+048f monitor-exit         v5
+0490 return-object        v0
+0491 iget-object          v2, v0, Lcom/gtnh/stargate/SimulationEngine$CoilDef;->costItems [I
+0493 iget-object          v0, v0, Lcom/gtnh/stargate/SimulationEngine$CoilDef;->costQtys [D
+0495 invoke-direct        v1, v2, v0, v8, v9, Lcom/gtnh/stargate/SimulationEngine;->spend([I [D D)V
+0498 iget                 v0, v1, Lcom/gtnh/stargate/SimulationEngine;->coilTier I
+049a const/4              v2, 1
+049b add-int/2addr        v0, v2
+049c iput                 v0, v1, Lcom/gtnh/stargate/SimulationEngine;->coilTier I
+049e const-string         v2, "电高炉线圈已升级"
+04a0 invoke-direct        v1, v2, v0, Lcom/gtnh/stargate/SimulationEngine;->ok(Ljava/lang/String; I)Ljava/lang/String;
+04a3 move-result-object   v0
+04a4 monitor-exit         v5
+04a5 return-object        v0
+04a6 invoke-direct        v1, v0, Lcom/gtnh/stargate/SimulationEngine;->err(Ljava/lang/String;)Ljava/lang/String;
+04a9 move-result-object   v0
+04aa monitor-exit         v5
+04ab return-object        v0
+04ac move-exception       v0
+04ad monitor-exit         v5
+04ae throw                v0
+04af nop                  
+04b0 sparse-switch-payload -704fbd85 -5dda723a -5d743250 -5d6cdb1d -53eee9a5 17c82 2eae8f 2eba90 6bac517 6be2e86b
+04da packed-switch-payload 0 1 2 3 4 5 6 7 8 9

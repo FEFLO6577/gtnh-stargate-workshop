@@ -1,0 +1,522 @@
+/* =====================================================================
+   Interactive Factory Grid Canvas (Shapez + Factorio hybrid for mobile)
+   - Smooth pan & pinch/button zoom
+   - Crisp singleblock front-face & multiblock 2.5D isometric rendering
+   - Animated material flow lines between upstream & downstream nodes
+   - Ghost placement preview, wallshare highlight, and status LEDs
+===================================================================== */
+window.GTGrid = (() => {
+  'use strict';
+
+  let canvas, ctx;
+  let width = 360, height = 420, dpr = 1;
+  let tileSize = 54;
+  let camX = 18, camY = 48;
+  let showFlows = true;
+
+  // Callbacks & data references provided by app.js
+  let getState = null;
+  let onCellTap = null;
+  let onNodeTap = null;
+
+  // Pointer & pinch tracking
+  const activePointers = new Map();
+  let dragStart = null;
+  let movedDist = 0;
+  let pinchStartDist = 0;
+  let pinchStartTile = 54;
+  let hoverTile = null;
+
+  const STATUS_COLORS_LIGHT = {
+    0: '#6e737b', // IDLE
+    1: '#197843', // RUNNING
+    2: '#b8242a', // NO_INPUT
+    3: '#a65406', // OUTPUT_FULL
+    4: '#a65406', // LOW_POWER
+    5: '#b8242a', // LOW_COIL
+    6: '#b8242a', // LOW_VOLT
+    7: '#6e737b', // PAUSED
+  };
+  const STATUS_COLORS_DARK = {
+    0: '#787e87',
+    1: '#32c37a',
+    2: '#ef5350',
+    3: '#e59f1a',
+    4: '#e59f1a',
+    5: '#ef5350',
+    6: '#ef5350',
+    7: '#787e87',
+  };
+
+  function shortMultiLabel(name) {
+    if (!name) return '';
+    return String(name)
+      .replace(/^CropsNH\s+/i, '')
+      .replace(/[“”"']/g, '')
+      .replace(/\s*\([^)]*\)\s*/g, '')
+      .replace(/^PCB\s*纳米电路工厂$/, 'PCB工厂')
+      .replace(/^大型蒸汽电路组装机$/, '蒸汽电路机')
+      .replace(/^大型蒸汽破碎机$/, '蒸汽破碎')
+      .replace(/^大型蒸汽熔炉$/, '蒸汽熔炉')
+      .replace(/^大型蒸汽压缩机$/, '蒸汽压缩')
+      .replace(/^复合式蒸馏分馏塔$/, '复合蒸馏')
+      .replace(/^工业奥术装配室$/, '奥术装配')
+      .replace(/^精灵传送法阵$/, '精灵法阵')
+      .replace(/^鸿蒙之眼注入器$/, '鸿蒙注入')
+      .trim()
+      .slice(0, 6);
+  }
+
+  function init(canvasEl, opts) {
+    canvas = canvasEl;
+    ctx = canvas.getContext('2d');
+    getState = opts.getState;
+    onCellTap = opts.onCellTap;
+    onNodeTap = opts.onNodeTap;
+    resize();
+    bindEvents();
+  }
+
+  function resize() {
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    width = Math.max(200, rect.width || 360);
+    height = Math.max(200, rect.height || 400);
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+  }
+
+  function centerView(gridDim) {
+    const dim = gridDim || 12;
+    tileSize = Math.max(36, Math.min(58, Math.floor((Math.min(width, height) - 44) / Math.min(dim, 8))));
+    camX = Math.round((width - dim * tileSize) * 0.5);
+    camY = Math.round((height - dim * tileSize) * 0.5);
+    if (dim * tileSize > width - 32) camX = 24;
+    if (dim * tileSize > height - 56) camY = 52;
+  }
+
+  function focusNode(node, machine) {
+    const cx = (node.x + machine.w * 0.5) * tileSize;
+    const cy = (node.y + machine.h * 0.5) * tileSize;
+    camX = Math.round(width * 0.5 - cx);
+    camY = Math.round(height * 0.5 - cy);
+  }
+
+  function zoomBy(factor) {
+    const oldTile = tileSize;
+    tileSize = Math.max(26, Math.min(84, Math.round(tileSize * factor)));
+    const cx = width * 0.5, cy = height * 0.5;
+    camX = Math.round(cx - ((cx - camX) / oldTile) * tileSize);
+    camY = Math.round(cy - ((cy - camY) / oldTile) * tileSize);
+  }
+
+  function setShowFlows(v) { showFlows = !!v; }
+  function getShowFlows() { return showFlows; }
+
+  function screenToTile(sx, sy) {
+    return {
+      tx: Math.floor((sx - camX) / tileSize),
+      ty: Math.floor((sy - camY) / tileSize),
+    };
+  }
+
+  function bindEvents() {
+    canvas.addEventListener('pointerdown', (e) => {
+      canvas.setPointerCapture(e.pointerId);
+      const rect = canvas.getBoundingClientRect();
+      const px = e.clientX - rect.left, py = e.clientY - rect.top;
+      activePointers.set(e.pointerId, { x: px, y: py });
+      if (activePointers.size === 1) {
+        dragStart = { x: px, y: py, camX, camY };
+        movedDist = 0;
+        hoverTile = screenToTile(px, py);
+      } else if (activePointers.size === 2) {
+        const pts = [...activePointers.values()];
+        pinchStartDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        pinchStartTile = tileSize;
+        dragStart = null;
+      }
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (!activePointers.has(e.pointerId)) return;
+      const rect = canvas.getBoundingClientRect();
+      const px = e.clientX - rect.left, py = e.clientY - rect.top;
+      activePointers.set(e.pointerId, { x: px, y: py });
+      if (activePointers.size === 2 && pinchStartDist > 10) {
+        const pts = [...activePointers.values()];
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        const target = Math.max(26, Math.min(84, Math.round(pinchStartTile * (dist / pinchStartDist))));
+        if (target !== tileSize) {
+          const midX = (pts[0].x + pts[1].x) * 0.5, midY = (pts[0].y + pts[1].y) * 0.5;
+          camX = Math.round(midX - ((midX - camX) / tileSize) * target);
+          camY = Math.round(midY - ((midY - camY) / tileSize) * target);
+          tileSize = target;
+        }
+        movedDist = 999;
+      } else if (dragStart) {
+        const dx = px - dragStart.x, dy = py - dragStart.y;
+        movedDist = Math.max(movedDist, Math.hypot(dx, dy));
+        if (movedDist > 6) {
+          camX = Math.round(dragStart.camX + dx);
+          camY = Math.round(dragStart.camY + dy);
+          hoverTile = null;
+        } else {
+          hoverTile = screenToTile(px, py);
+        }
+      }
+    });
+
+    const endPtr = (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const px = e.clientX - rect.left, py = e.clientY - rect.top;
+      const wasTap = activePointers.size === 1 && dragStart && movedDist <= 6;
+      activePointers.delete(e.pointerId);
+      if (activePointers.size < 2) pinchStartDist = 0;
+      if (activePointers.size === 0) dragStart = null;
+      if (wasTap) handleTap(px, py);
+    };
+    canvas.addEventListener('pointerup', endPtr);
+    canvas.addEventListener('pointercancel', endPtr);
+
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      zoomBy(e.deltaY < 0 ? 1.12 : 0.9);
+    }, { passive: false });
+  }
+
+  function handleTap(px, py) {
+    const st = getState();
+    if (!st || !st.catalog || !st.snap) return;
+    const { tx, ty } = screenToTile(px, py);
+    const dim = st.snap.zSz[st.zone] || 12;
+    if (tx < 0 || ty < 0 || tx >= dim || ty >= dim) return;
+
+    if (st.brushMachineId || st.movingNodeId) {
+      onCellTap(tx, ty);
+      return;
+    }
+
+    const zoneNodes = st.zoneNodes;
+    for (let i = zoneNodes.length - 1; i >= 0; i--) {
+      const n = zoneNodes[i];
+      const m = st.catalog.machines[n.mIdx];
+      if (tx >= n.x && tx < n.x + m.w && ty >= n.y && ty < n.y + m.h) {
+        onNodeTap(n);
+        return;
+      }
+    }
+    onCellTap(tx, ty);
+  }
+
+  function drawCornerBrackets(ctx, x, y, w, h, len, color, lw) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lw;
+    ctx.beginPath();
+    // Top-left
+    ctx.moveTo(x, y + len); ctx.lineTo(x, y); ctx.lineTo(x + len, y);
+    // Top-right
+    ctx.moveTo(x + w - len, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + len);
+    // Bottom-right
+    ctx.moveTo(x + w, y + h - len); ctx.lineTo(x + w, y + h); ctx.lineTo(x + w - len, y + h);
+    // Bottom-left
+    ctx.moveTo(x + len, y + h); ctx.lineTo(x, y + h); ctx.lineTo(x, y + h - len);
+    ctx.stroke();
+  }
+
+  function draw(nowMs) {
+    if (!ctx || !getState) return;
+    const st = getState();
+    if (!st || !st.catalog || !st.snap) return;
+
+    const timeSec = nowMs / 1000;
+    const cs = getComputedStyle(document.documentElement);
+    const gridBg = cs.getPropertyValue('--grid-bg').trim() || (st.isLight ? '#d9d9d2' : '#0b0c0e');
+    const gridFloor = cs.getPropertyValue('--grid-floor').trim() || (st.isLight ? '#ededeb' : '#14161a');
+    const gridLine = cs.getPropertyValue('--grid-line').trim() || (st.isLight ? 'rgba(20,21,23,0.07)' : 'rgba(236,236,230,0.055)');
+    const gridMajor = cs.getPropertyValue('--grid-major').trim() || (st.isLight ? 'rgba(20,21,23,0.19)' : 'rgba(232,220,0,0.14)');
+    const gridCoord = cs.getPropertyValue('--grid-coord').trim() || (st.isLight ? 'rgba(20,21,23,0.42)' : 'rgba(236,236,230,0.34)');
+    const borderCol = cs.getPropertyValue('--line-strong').trim() || (st.isLight ? '#141517' : 'rgba(236,236,230,0.34)');
+    const accentCol = cs.getPropertyValue('--accent').trim() || '#ece000';
+    const flowCol = cs.getPropertyValue('--grid-flow').trim() || (st.isLight ? '#7a7100' : '#d4c800');
+    const ledMap = st.isLight ? STATUS_COLORS_LIGHT : STATUS_COLORS_DARK;
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = gridBg;
+    ctx.fillRect(0, 0, width, height);
+
+    const dim = st.snap.zSz[st.zone] || 12;
+    const boardW = dim * tileSize, boardH = dim * tileSize;
+
+    // Architectural concrete floor plate
+    ctx.fillStyle = gridFloor;
+    ctx.fillRect(camX, camY, boardW, boardH);
+
+    // Minor 1-tile grid
+    ctx.beginPath();
+    for (let i = 1; i < dim; i++) {
+      if (i % 4 === 0) continue;
+      const gx = camX + i * tileSize + 0.5;
+      const gy = camY + i * tileSize + 0.5;
+      ctx.moveTo(gx, camY); ctx.lineTo(gx, camY + boardH);
+      ctx.moveTo(camX, gy); ctx.lineTo(camX + boardW, gy);
+    }
+    ctx.strokeStyle = gridLine;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Major 4-tile sector grid + coordinate indices
+    ctx.beginPath();
+    for (let i = 0; i <= dim; i += 4) {
+      const gx = camX + i * tileSize + 0.5;
+      const gy = camY + i * tileSize + 0.5;
+      if (i > 0 && i < dim) {
+        ctx.moveTo(gx, camY); ctx.lineTo(gx, camY + boardH);
+        ctx.moveTo(camX, gy); ctx.lineTo(camX + boardW, gy);
+      }
+    }
+    ctx.strokeStyle = gridMajor;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.font = '700 9px ui-monospace, Menlo, Consolas, monospace';
+    ctx.fillStyle = gridCoord;
+    for (let i = 0; i < dim; i += 4) {
+      const lbl = String(i).padStart(2, '0');
+      ctx.textAlign = 'left';
+      ctx.fillText(lbl, camX + i * tileSize + 3, camY - 5);
+      ctx.textAlign = 'right';
+      ctx.fillText(lbl, camX - 5, camY + i * tileSize + 10);
+    }
+
+    // Crisp 1px perimeter + Endfield corner registration ticks
+    ctx.strokeStyle = borderCol;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(camX + 0.5, camY + 0.5, boardW - 1, boardH - 1);
+    drawCornerBrackets(ctx, camX - 3, camY - 3, boardW + 6, boardH + 6, 10, st.isLight ? '#141517' : accentCol, 2);
+
+    const zoneNodes = st.zoneNodes;
+
+    // Orthogonal material routing traces
+    if (showFlows && zoneNodes.length > 1) {
+      drawFlowLines(ctx, zoneNodes, st.catalog, timeSec, flowCol, st.isLight);
+    }
+
+    // Draw all deployed units
+    const extra = { coilTier: st.snap.coil || 0, waterTuned: st.snap.wTuned || [], isLight: st.isLight };
+    for (let i = 0; i < zoneNodes.length; i++) {
+      const n = zoneNodes[i];
+      const m = st.catalog.machines[n.mIdx];
+      const tObj = st.catalog.tiers[Math.min(n.vTier, st.catalog.tiers.length - 1)];
+      const x = camX + n.x * tileSize;
+      const y = camY + n.y * tileSize;
+      const wPx = m.w * tileSize;
+      const hPx = m.h * tileSize;
+      const active = n.status === 1 || n.status === 4;
+
+      if (m.kind === 'single') {
+        GTSprites.drawSingleMachine(ctx, x, y, tileSize, m, tObj.color, active, timeSec, n.vTier);
+      } else {
+        GTSprites.drawMultiMachine(ctx, x, y, wPx, hPx, m, tObj.color, active, timeSec, extra);
+      }
+
+      // Selection / Moving reticle (corner brackets, zero blurry halo)
+      if (n.id === st.selectedNodeId || n.id === st.movingNodeId) {
+        drawCornerBrackets(ctx, x + 0.5, y + 0.5, wPx - 1, hPx - 1, 9, st.isLight ? '#141517' : accentCol, 2.5);
+        drawCornerBrackets(ctx, x + 2.5, y + 2.5, wPx - 5, hPx - 5, 7, accentCol, 1.2);
+      }
+
+      // Status micro square LED (top-left)
+      const ledCol = ledMap[n.status] || '#6e737b';
+      ctx.fillStyle = '#141517';
+      ctx.fillRect(x + 3, y + 3, 7, 7);
+      ctx.fillStyle = ledCol;
+      ctx.fillRect(x + 4, y + 4, 5, 5);
+
+      // Wallshare indicator (top-right: crisp micro dot on small 1x1, full WS chip on multiblocks/large tiles)
+      if (n.ws && tileSize >= 32) {
+        if (m.kind === 'multi' || tileSize >= 50) {
+          ctx.fillStyle = '#141517';
+          ctx.fillRect(x + wPx - 19, y + 3, 16, 10);
+          ctx.fillStyle = accentCol;
+          ctx.font = '800 7px ui-monospace, Menlo, monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText('WS', x + wPx - 11, y + 10.5);
+        } else {
+          ctx.fillStyle = '#141517';
+          ctx.fillRect(x + wPx - 8, y + 3, 5, 5);
+          ctx.fillStyle = accentCol;
+          ctx.fillRect(x + wPx - 7, y + 4, 3, 3);
+        }
+      }
+
+      // Compact voltage / stack badge
+      // For multiblocks: place on top row right of LED so the full bottom edge is reserved for the machine name!
+      if (tileSize >= 36) {
+        const badge = (n.stack > 1 ? `x${n.stack} ` : '') + tObj.code;
+        ctx.font = '800 8.5px ui-monospace, Menlo, monospace';
+        const tw = ctx.measureText(badge).width + 6;
+        if (m.kind === 'multi') {
+          ctx.fillStyle = 'rgba(20, 21, 23, 0.88)';
+          ctx.fillRect(x + 12, y + 3, tw, 11);
+          ctx.fillStyle = tObj.color;
+          ctx.textAlign = 'left';
+          ctx.fillText(badge, x + 15, y + 11.5);
+        } else {
+          ctx.fillStyle = 'rgba(20, 21, 23, 0.88)';
+          ctx.fillRect(x + wPx - tw - 2, y + hPx - 15, tw, 11);
+          ctx.fillStyle = tObj.color;
+          ctx.textAlign = 'right';
+          ctx.fillText(badge, x + wPx - 5, y + hPx - 6.5);
+        }
+      }
+
+      // Crisp bottom cycle progress hairline
+      if (active && n.cps > 0) {
+        ctx.fillStyle = 'rgba(20, 21, 23, 0.52)';
+        ctx.fillRect(x + 3, y + hPx - 3, wPx - 6, 2);
+        ctx.fillStyle = st.isLight ? accentCol : ledCol;
+        ctx.fillRect(x + 3, y + hPx - 3, (wPx - 6) * Math.min(1, n.prog), 2);
+      }
+
+      // Full-width localized multiblock name tag (bottom-left, plenty of room for 4-6 CJK chars)
+      if (m.kind === 'multi' && tileSize >= 36) {
+        const maxTagW = wPx - 6;
+        ctx.font = '700 9.5px "HarmonyOS Sans SC", "PingFang SC", system-ui, sans-serif';
+        ctx.textAlign = 'left';
+        let lbl = shortMultiLabel(m.name);
+        while (lbl.length > 1 && ctx.measureText(lbl).width + 6 > maxTagW) {
+          lbl = lbl.slice(0, -1);
+        }
+        const lw = Math.min(maxTagW, ctx.measureText(lbl).width + 6);
+        ctx.fillStyle = 'rgba(20, 21, 23, 0.88)';
+        ctx.fillRect(x + 2, y + hPx - 16, lw, 12.5);
+        ctx.fillStyle = '#ecece6';
+        ctx.fillText(lbl, x + 5, y + hPx - 6.5);
+      }
+
+      // Active recipe output badge (so crowded lines are immediately distinguishable)
+      if (n.rIdx >= 0 && tileSize >= 34) {
+        const rec = st.catalog.recipes[n.rIdx];
+        if (rec) {
+          const outKeys = rec.out ? Object.keys(rec.out) : [];
+          let iconItem = null;
+          if (outKeys.length > 0) {
+            const pref = (rec.steam < 0 && rec.out.steam) ? 'steam' : outKeys[0];
+            iconItem = st.catalog.itemById[pref] || null;
+          }
+          const isMulti = m.kind === 'multi';
+          const boxSz = isMulti ? (tileSize >= 46 ? 22 : 19) : 15;
+          const bx = x + wPx - boxSz - 2;
+          const by = isMulti ? y + 16 : y + 10;
+          ctx.fillStyle = 'rgba(20, 21, 23, 0.86)';
+          ctx.fillRect(bx, by, boxSz, boxSz);
+          ctx.strokeStyle = 'rgba(236, 224, 0, 0.55)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(bx + 0.5, by + 0.5, boxSz - 1, boxSz - 1);
+          if (iconItem) {
+            GTSprites.drawItemIcon(ctx, iconItem, bx + 1, by + 1, boxSz - 2);
+          } else if (rec.eu < 0) {
+            ctx.fillStyle = accentCol;
+            ctx.beginPath();
+            const cx = bx + boxSz * 0.5, cy = by + boxSz * 0.5, r = boxSz * 0.34;
+            ctx.moveTo(cx + r * 0.15, cy - r);
+            ctx.lineTo(cx - r * 0.8, cy + r * 0.15);
+            ctx.lineTo(cx - r * 0.05, cy + r * 0.15);
+            ctx.lineTo(cx - r * 0.25, cy + r);
+            ctx.lineTo(cx + r * 0.8, cy - r * 0.15);
+            ctx.lineTo(cx + r * 0.05, cy - r * 0.15);
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
+      }
+    }
+
+    // Ghost placement preview
+    if ((st.brushMachineId || st.movingNodeId) && hoverTile) {
+      let gm = null;
+      if (st.brushMachineId) gm = st.catalog.machineById[st.brushMachineId];
+      else {
+        const mn = zoneNodes.find(x => x.id === st.movingNodeId);
+        if (mn) gm = st.catalog.machines[mn.mIdx];
+      }
+      if (gm && hoverTile.tx >= 0 && hoverTile.ty >= 0 && hoverTile.tx + gm.w <= dim && hoverTile.ty + gm.h <= dim) {
+        const gx = camX + hoverTile.tx * tileSize;
+        const gy = camY + hoverTile.ty * tileSize;
+        const gw = gm.w * tileSize, gh = gm.h * tileSize;
+        ctx.fillStyle = 'rgba(236, 224, 0, 0.20)';
+        ctx.fillRect(gx, gy, gw, gh);
+        drawCornerBrackets(ctx, gx + 1, gy + 1, gw - 2, gh - 2, 10, st.isLight ? '#141517' : accentCol, 2);
+      }
+    }
+  }
+
+  function drawFlowLines(ctx, zoneNodes, catalog, timeSec, flowCol, isLight) {
+    const prodMap = new Map();
+    for (let i = 0; i < zoneNodes.length; i++) {
+      const n = zoneNodes[i];
+      if (n.rIdx < 0) continue;
+      const r = catalog.recipes[n.rIdx];
+      for (const outId of Object.keys(r.out)) {
+        if (!prodMap.has(outId)) prodMap.set(outId, n);
+      }
+    }
+    let drawn = 0;
+    for (let i = 0; i < zoneNodes.length && drawn < 48; i++) {
+      const dst = zoneNodes[i];
+      if (dst.rIdx < 0) continue;
+      const r = catalog.recipes[dst.rIdx];
+      const dm = catalog.machines[dst.mIdx];
+      const x2 = camX + (dst.x + dm.w * 0.5) * tileSize;
+      const y2 = camY + (dst.y + dm.h * 0.5) * tileSize;
+
+      for (const inId of Object.keys(r.in)) {
+        const src = prodMap.get(inId);
+        if (!src || src.id === dst.id) continue;
+        const sm = catalog.machines[src.mIdx];
+        const x1 = camX + (src.x + sm.w * 0.5) * tileSize;
+        const y1 = camY + (src.y + sm.h * 0.5) * tileSize;
+        const item = catalog.itemById[inId];
+        const jammed = dst.status === 2 && dst.bItem === item.idx;
+        const col = jammed ? (isLight ? 'rgba(184,36,42,0.78)' : 'rgba(239,83,80,0.78)') : flowCol;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y1);
+        ctx.lineTo(x2, y2);
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = jammed ? 0.9 : 0.45;
+        ctx.lineWidth = jammed ? 2 : 1.5;
+        ctx.stroke();
+
+        // Crisp square moving signal packet
+        if (!jammed) {
+          const seg1 = Math.abs(x2 - x1);
+          const seg2 = Math.abs(y2 - y1);
+          const total = seg1 + seg2;
+          if (total > 8) {
+            const d = (timeSec * 32 + drawn * 17) % total;
+            let px, py;
+            if (d <= seg1) {
+              px = x1 + Math.sign(x2 - x1) * d;
+              py = y1;
+            } else {
+              px = x2;
+              py = y1 + Math.sign(y2 - y1) * (d - seg1);
+            }
+            ctx.globalAlpha = 0.95;
+            ctx.fillStyle = col;
+            ctx.fillRect(px - 2, py - 2, 4, 4);
+          }
+        }
+        ctx.restore();
+        drawn++;
+      }
+    }
+  }
+
+  return { init, resize, centerView, focusNode, zoomBy, setShowFlows, getShowFlows, draw };
+})();

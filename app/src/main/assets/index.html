@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#e5e5e0" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23141517'/%3E%3Cpolygon points='32,0 32,32 0,32' fill='%23ece000'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./styles.css" />
+  <title>格雷星门工坊 · GTNH</title>
+</head>
+<body>
+  <div id="app">
+    <div id="toastLayer" class="toast-layer" aria-live="polite"></div>
+
+    <!-- Top Industrial Telemetry Header -->
+    <header class="hud">
+      <div class="hud-accent-strip" aria-hidden="true"></div>
+      <div class="hud-row">
+        <div class="hud-brand">
+          <svg class="gtnh-mark" viewBox="0 0 24 24" aria-hidden="true">
+            <rect width="24" height="24" fill="#141517" />
+            <polygon points="24,0 24,24 0,24" fill="#ece000" />
+            <rect x="4" y="4" width="6" height="6" fill="#ece000" />
+          </svg>
+          <div class="hud-title-group">
+            <div class="hud-title-line">
+              <span class="hud-title">格雷星门工坊</span>
+              <span id="hudTierPill" class="tier-pill">Steam</span>
+            </div>
+            <span class="hud-sub mono">GTNH // STARGATE OPS</span>
+          </div>
+        </div>
+        <div class="hud-actions">
+          <span id="hudPerf" class="hud-perf mono tnum" title="后台原生引擎单帧耗时">0.0ms</span>
+          <button id="helpBtn" class="icon-btn" title="操作手册与引导" aria-label="操作手册">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"><path d="M9.5 9a2.5 2.5 0 1 1 3.7 2.2c-.8.4-1.2 1-1.2 1.8v1"/><rect x="11.2" y="16.5" width="1.6" height="1.6" fill="currentColor" stroke="none"/><rect x="3" y="3" width="18" height="18"/></svg>
+          </button>
+          <button id="pauseBtn" class="icon-btn" title="暂停/继续" aria-label="暂停或继续">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14"/><rect x="14" y="5" width="4" height="14"/></svg>
+          </button>
+          <button id="themeBtn" class="icon-btn" title="深浅色切换" aria-label="切换主题">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18"/><polygon points="21,3 21,21 3,21" fill="currentColor" stroke="none"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="power-bar-wrap">
+        <div class="power-cell">
+          <div class="power-meta tnum">
+            <span class="power-label"><span class="micro-code mono">PWR</span>电网</span>
+            <span id="hudEuText" class="mono power-val">0 / 0 EU/t</span>
+          </div>
+          <div class="bar-track seg"><div id="hudEuFill" class="bar-fill" style="width:0%;"></div></div>
+        </div>
+        <div class="power-sep" aria-hidden="true"></div>
+        <div class="power-cell">
+          <div class="power-meta tnum">
+            <span class="power-label"><span class="micro-code mono">STM</span>蒸汽</span>
+            <span id="hudStText" class="mono power-val">0 / 0 mB/s</span>
+          </div>
+          <div class="bar-track seg"><div id="hudStFill" class="bar-fill" style="width:0%;"></div></div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Content Viewport -->
+    <main class="viewport">
+      <!-- TAB 1: 工厂网格 -->
+      <section id="view-grid" class="view">
+        <div class="zone-bar">
+          <button data-zone="0" class="zone-chip active"><span class="mono z-idx">01</span>主工业区</button>
+          <button data-zone="1" class="zone-chip"><span class="mono z-idx">02</span>石化铂系</button>
+          <button data-zone="2" class="zone-chip"><span class="mono z-idx">03</span>魔法生态</button>
+          <button data-zone="3" class="zone-chip"><span class="mono z-idx">04</span>聚变巨构</button>
+          <button id="expandZoneBtn" class="zone-expand">+ 扩建</button>
+        </div>
+        <div class="grid-stage">
+          <canvas id="factoryCanvas"></canvas>
+
+          <div class="grid-float-top">
+            <span id="zoneInfoBadge" class="grid-badge mono tnum">12x12 / 6 UNIT</span>
+            <button id="flowToggleBtn" class="grid-badge toggle-btn">物流线: 开</button>
+          </div>
+
+          <div class="grid-float-bottom">
+            <div id="brushBanner" class="hidden brush-banner">
+              <div style="min-width:0;">
+                <div class="micro-code mono" id="brushModeTag">DEPLOY // MODE</div>
+                <div id="brushTitle" class="brush-title">连续建造模式</div>
+                <div id="brushSub" class="sub">点击空地放置</div>
+              </div>
+              <button id="cancelBrushBtn" class="btn danger">退出</button>
+            </div>
+            <div id="gridQuickBuild" class="fab-group">
+              <button id="openBuildBtn" class="fab primary">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square"><path d="M12 5v14M5 12h14"/></svg>
+                <span>建造机器</span>
+              </button>
+            </div>
+            <div class="fab-group zoom-stack">
+              <button id="zoomInBtn" class="fab sq" aria-label="放大">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"><path d="M12 5v14M5 12h14"/></svg>
+              </button>
+              <button id="zoomOutBtn" class="fab sq" aria-label="缩小">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"><path d="M5 12h14"/></svg>
+              </button>
+              <button id="centerBtn" class="fab sq" aria-label="居中视图">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"><circle cx="12" cy="12" r="4"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: 产线总览 & 瓶颈诊断 -->
+      <section id="view-lines" class="view hidden">
+        <div class="scroll-view">
+          <div id="lineFilters" class="filter-strip"></div>
+          <div id="linesList" class="stack-list"></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: ME 仓储物流网络 -->
+      <section id="view-me" class="view hidden">
+        <div class="scroll-view">
+          <input id="meSearch" class="search-input" placeholder="检索 253 种物品 / 零件 / 流体（如 铁板、齿轮、Pt、PE）" />
+          <div id="meFilters" class="filter-strip"></div>
+          <div id="meList" class="stack-list tight"></div>
+        </div>
+      </section>
+
+      <!-- TAB 4: 巨构特化 -->
+      <section id="view-special" class="view hidden">
+        <div id="specialList" class="scroll-view"></div>
+      </section>
+
+      <!-- TAB 5: GTNH 任务书 & 存档管理 -->
+      <section id="view-quests" class="view hidden">
+        <div id="questsList" class="scroll-view"></div>
+      </section>
+    </main>
+
+    <!-- Bottom 5-Tab Tactical Dock -->
+    <nav class="nav">
+      <button data-tab="grid" class="nav-btn active">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="square"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+        <span>工厂</span>
+      </button>
+      <button data-tab="lines" class="nav-btn">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="square" stroke-linejoin="miter"><path d="M2 13h5l3-7 4 12 3-5h5"/></svg>
+        <span>产线</span>
+        <span id="dot-lines" class="hidden nav-dot err"></span>
+      </button>
+      <button data-tab="me" class="nav-btn">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="square"><rect x="3" y="4" width="18" height="5"/><rect x="3" y="9" width="18" height="6"/><rect x="3" y="15" width="18" height="5"/><line x1="7" y1="6.5" x2="10" y2="6.5"/><line x1="7" y1="12" x2="10" y2="12"/><line x1="7" y1="17.5" x2="10" y2="17.5"/></svg>
+        <span>ME仓储</span>
+      </button>
+      <button data-tab="special" class="nav-btn">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="square"><polygon points="12,2 21,7 21,17 12,22 3,17 3,7"/><rect x="9.5" y="9.5" width="5" height="5"/></svg>
+        <span>巨构特化</span>
+      </button>
+      <button data-tab="quests" class="nav-btn">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="square"><rect x="4" y="3" width="16" height="18"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="13" y2="16"/></svg>
+        <span>任务书</span>
+        <span id="dot-quests" class="hidden nav-dot"></span>
+      </button>
+    </nav>
+
+    <!-- Interactive Onboarding Coach Card -->
+    <div id="tutCoach" class="hidden tut-coach"></div>
+
+    <!-- Reusable Bottom Drawer Sheet -->
+    <div id="sheetScrim" class="hidden sheet-scrim">
+      <div class="sheet">
+        <div class="sheet-head">
+          <div style="min-width:0;">
+            <div id="sheetCode" class="micro-code mono">PANEL</div>
+            <div id="sheetTitle" class="card-title"></div>
+          </div>
+          <button id="sheetCloseBtn" class="icon-btn" aria-label="关闭">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"><path d="M5 5l14 14M19 5L5 19"/></svg>
+          </button>
+        </div>
+        <div id="sheetBody" class="sheet-body"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="./sprites.js"></script>
+  <script src="./grid.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
