@@ -73,10 +73,13 @@ final class CraftingCPU {
 
     private class Plan {
         final Job job = new Job();
-        double[] available = s.stock.clone(), extras = new double[s.numItems], missing = new double[s.numItems];
+        double[] available, extras = new double[s.numItems], missing = new double[s.numItems];
         final boolean[] visiting = new boolean[s.numItems];
         int budget = 3000;
         boolean loop;
+
+        Plan() { available = s.stock.clone(); }
+        Plan(double[] initialStock) { available = initialStock.clone(); }
 
         void need(int item, double qty, boolean root) {
             if (!root) {
@@ -190,6 +193,113 @@ final class CraftingCPU {
         }
         return "{\"ok\":" + ok + ",\"cpu\":" + cpu + ",\"loop\":" + p.loop + ",\"missing\":" + missing +
             ",\"delivery\":" + pairs(outputs) + ",\"plan\":" + json(j, true) + "}";
+    }
+
+    /**
+     * Plans or submits a batch of missing parts sequentially against a shared stock snapshot,
+     * preventing double-counting of raw materials across parts in the same machine/upgrade cost.
+     */
+    String batchRequest(int cpuRaw, String jsonPairs, boolean submit) {
+        int cpu = clampCpu(cpuRaw);
+        Map<String, Integer> merged = new LinkedHashMap<>();
+        try {
+            Object parsed = MiniJson.parse(jsonPairs);
+            for (Object entry : MiniJson.asList(parsed)) {
+                List<Object> a = MiniJson.asList(entry);
+                if (a.size() != 2) continue;
+                String id = String.valueOf(a.get(0));
+                int q = MiniJson.asInt(a.get(1), 0);
+                if (q <= 0) continue;
+                long sum = (long) merged.getOrDefault(id, 0) + q;
+                merged.put(id, (int) Math.min(100000000L, sum));
+            }
+        } catch (Exception ex) {
+            return error("缺料清单格式无效");
+        }
+        if (merged.isEmpty()) return error("没有需要补齐的缺料");
+
+        double[] pool = s.stock.clone();
+        double[] extraReserved = new double[s.numItems];
+        int slotsUsed = queues[cpu].size();
+        int okCount = 0;
+        int submitted = 0;
+        StringJoiner itemsJson = new StringJoiner(",", "[", "]");
+
+        for (Map.Entry<String, Integer> e : merged.entrySet()) {
+            String itemId = e.getKey();
+            int count = e.getValue();
+            Integer idx = s.itemMap.get(itemId);
+            if (idx == null) {
+                itemsJson.add("{\"id\":\"" + MiniJson.escape(itemId) + "\",\"qty\":" + count +
+                    ",\"ok\":false,\"loop\":false,\"steps\":0,\"missing\":[],\"msg\":\"未知物品\"}");
+                continue;
+            }
+            if (count > 100000000 || count > s.getStorageCap(idx)) {
+                itemsJson.add("{\"id\":\"" + MiniJson.escape(itemId) + "\",\"qty\":" + count +
+                    ",\"ok\":false,\"loop\":false,\"steps\":0,\"missing\":[],\"msg\":\"超出单次下单或 ME 容量\"}");
+                continue;
+            }
+            if (slotsUsed >= MAX_JOBS_PER_CPU) {
+                itemsJson.add("{\"id\":\"" + MiniJson.escape(itemId) + "\",\"qty\":" + count +
+                    ",\"ok\":false,\"loop\":false,\"steps\":0,\"missing\":[],\"msg\":\"CPU #" + (cpu + 1) + " 队列已满\"}");
+                continue;
+            }
+            Plan p = new Plan(pool);
+            try {
+                p.need(idx, count, true);
+            } catch (IllegalArgumentException ex) {
+                itemsJson.add("{\"id\":\"" + MiniJson.escape(itemId) + "\",\"qty\":" + count +
+                    ",\"ok\":false,\"loop\":false,\"steps\":0,\"missing\":[],\"msg\":\"递归规模过大，请拆单\"}");
+                continue;
+            }
+            Job j = p.job;
+            j.cpu = cpu;
+            j.item = idx;
+            j.amount = count;
+            String missing = pairs(p.missing);
+            boolean craftable = missing.equals("[]") && !j.steps.isEmpty();
+            String msg = "";
+            double[] outputs = delivery(j);
+            if (!craftable) {
+                msg = p.loop ? "检测到循环依赖" : (j.steps.isEmpty() && missing.equals("[]") ? "未接入可用 ME 机器" : "缺上游原料或未接入对应机器");
+            } else {
+                for (int i = 0; i < s.numItems; i++) {
+                    if (outputs[i] > EPS && pool[i] - j.buffer[i] + reserved(i) + extraReserved[i] + outputs[i] > s.getStorageCap(i) + EPS) {
+                        craftable = false;
+                        msg = "成品或副产物仓位不足";
+                        break;
+                    }
+                }
+            }
+            if (craftable) {
+                for (int i = 0; i < s.numItems; i++) {
+                    pool[i] = Math.max(0, pool[i] - j.buffer[i]);
+                    if (outputs[i] > EPS) extraReserved[i] += outputs[i];
+                }
+                slotsUsed++;
+                okCount++;
+                if (submit) {
+                    j.id = nextIds[cpu]++;
+                    for (int i = 0; i < s.numItems; i++) s.stock[i] = Math.max(0, s.stock[i] - j.buffer[i]);
+                    queues[cpu].add(j);
+                    submitted++;
+                    msg = "已加入 CPU #" + (cpu + 1);
+                } else {
+                    msg = "可自动合成";
+                }
+            }
+            itemsJson.add("{\"id\":\"" + MiniJson.escape(itemId) + "\",\"qty\":" + count +
+                ",\"ok\":" + craftable + ",\"loop\":" + p.loop + ",\"steps\":" + j.steps.size() +
+                ",\"missing\":" + missing + ",\"msg\":\"" + MiniJson.escape(msg) + "\"}");
+        }
+        if (submit && submitted > 0) rebuildIncoming(cpu);
+        boolean resOk = submit ? submitted > 0 : okCount > 0;
+        String summaryMsg = submit
+            ? (submitted > 0 ? "已提交 " + submitted + "/" + merged.size() + " 项缺料至 CPU #" + (cpu + 1) : "没有可提交的合成项")
+            : (okCount > 0 ? "可合成 " + okCount + "/" + merged.size() + " 项" : "当前缺料暂无可用 ME 样板或上游原料");
+        return "{\"ok\":" + resOk + ",\"cpu\":" + cpu + ",\"ready\":" + okCount +
+            ",\"submitted\":" + submitted + ",\"total\":" + merged.size() +
+            ",\"msg\":\"" + MiniJson.escape(summaryMsg) + "\",\"items\":" + itemsJson + "}";
     }
 
     static String error(String msg) { return "{\"ok\":false,\"msg\":\"" + msg + "\"}"; }

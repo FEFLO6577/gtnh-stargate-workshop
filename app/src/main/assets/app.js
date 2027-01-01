@@ -182,8 +182,29 @@
       return { ok: true, msg: `已部署 ${m.name}`, id: nid };
     }
     if (fn === 'craft') {
-      const [action, val, nid] = args;
+      const rawAct = String(args[0] || '');
+      const [action, cpuRaw] = rawAct.split(':');
+      const val = args[1];
+      const nid = args[2];
       const n = mockState.nodes.find(a => a[0] === nid);
+      if (action === 'planBatch' || action === 'submitBatch') {
+        try {
+          const pairs = JSON.parse(String(val || '[]'));
+          const items = pairs.map(([id, qty]) => {
+            const it = catalog.itemById[id];
+            const hasRec = it && catalog.recipes.some(r => r.out[id] !== undefined && !(r.eu < 0 || r.steam < 0));
+            return {
+              id, qty,
+              ok: !!hasRec && hasNative,
+              loop: false, steps: hasRec ? 1 : 0, missing: [],
+              msg: !hasNative ? '自动合成需要 Android 模拟引擎' : (hasRec ? '可自动合成' : '暂无可用配方'),
+            };
+          });
+          return { ok: false, cpu: Number(cpuRaw) || 0, ready: 0, submitted: 0, total: items.length, msg: '自动合成需要 Android 模拟引擎', items };
+        } catch {
+          return { ok: false, msg: '缺料清单格式无效' };
+        }
+      }
       if (action === 'mode' && n) {
         const m = catalog.machines[n[4]];
         if (m.kind !== 'multi') return { ok: false, msg: '仅多方块支持工作模式切换' };
@@ -456,8 +477,12 @@
         if (ready !== b.disabled) continue;
         b.disabled = !ready;
         b.classList.toggle('primary', ready);
-        b.closest('.card').style.opacity = ready ? '' : '.68';
-        b.previousElementSibling.innerHTML = renderCostPills(cost);
+        const card = b.closest('.card');
+        card.style.opacity = ready ? '' : '.68';
+        const pills = card.querySelector('.io-pills');
+        if (pills) pills.innerHTML = renderCostPills(cost);
+        const missBtn = card.querySelector('[data-craft-miss]');
+        if (missBtn) missBtn.classList.toggle('hidden', ready);
       }
     }
     if (sheetKind === 'upgrade' && refreshUpgrade) refreshUpgrade();
@@ -611,6 +636,7 @@
     manual: 'OPS // MANUAL',
     cpu: 'AE2 // CRAFTING TERMINAL',
     jobs: 'AE2 // CPU QUEUE',
+    missing: 'AE2 // AUTO-CRAFT PARTS',
     registry: 'GTNH 2.9.2 // INDEX',
   };
   let sheetOpenedAt = 0;
@@ -715,12 +741,21 @@
         <div class="card-divider"></div>
         <div class="card-row">
           <div class="io-pills" style="flex:1;">${renderCostPills(cost)}</div>
-          <button data-pick-m="${m.id}" class="btn ${ok ? 'primary' : ''}" ${ok ? '' : 'disabled'}>选用</button>
+          <div style="display:flex;gap:4px;flex-shrink:0;">
+            <button data-craft-miss="${m.id}" class="btn sm btn-ae-miss ${ok ? 'hidden' : ''}">AE 补料</button>
+            <button data-pick-m="${m.id}" class="btn ${ok ? 'primary' : ''}" ${ok ? '' : 'disabled'}>选用</button>
+          </div>
         </div>
       </div>`;
     }).join('');
 
     body.innerHTML = cards || '<div class="sub">无匹配机器，请调整筛选。</div>';
+    body.querySelectorAll('[data-craft-miss]').forEach(b => b.onclick = () => {
+      const m = catalog.machineById[b.dataset.craftMiss];
+      if (!m) return;
+      const t = tierOf(m);
+      openMissingCraftSheet(modelCost(m, t), `${catalog.tiers[t].code} · ${m.name}`);
+    });
     body.querySelectorAll('[data-pick-m]').forEach(b => b.onclick = () => {
       brushMachineId = b.dataset.pickM;
       brushTier = tierOf(catalog.machineById[brushMachineId]);
@@ -885,6 +920,8 @@
     const replacers = catalog.machines.filter(cand => cand.replaces === m.id);
 
     const repHtml = replacers.map(rep => {
+      const repCost = Object.fromEntries(Object.entries(rep.cost).map(([id,qty])=>[id,qty*n.stack]));
+      const repOk = canAffordMap(repCost);
       return `<div class="card accent-panel">
         <div class="card-row">
           <div style="min-width:0;">
@@ -892,9 +929,12 @@
             <div style="font-size:12.5px;font-weight:800;color:var(--fg);">原地替换为 ${esc(rep.name)} (${rep.w}x${rep.h})</div>
             <div class="sub">${esc(rep.desc)}</div>
           </div>
-          <button data-replace-to="${rep.id}" class="btn primary">替换</button>
+          <div style="display:flex;gap:4px;flex-shrink:0;">
+            ${repOk ? '' : `<button data-craft-rep="${rep.id}" class="btn sm btn-ae-miss">AE 补料</button>`}
+            <button data-replace-to="${rep.id}" class="btn primary">替换</button>
+          </div>
         </div>
-        <div class="io-pills">${renderCostPills(Object.fromEntries(Object.entries(rep.cost).map(([id,qty])=>[id,qty*n.stack])))}</div>
+        <div class="io-pills">${renderCostPills(repCost)}</div>
       </div>`;
     }).join('');
 
@@ -992,10 +1032,14 @@
         ${canUpgrade?(() => {
           const upMap = Object.fromEntries(Object.entries(upgradeCostMap(m, n.vTier + 1)).map(([k, v]) => [k, v * n.stack]));
           const upOk = snap.tier > n.vTier && canAffordMap(upMap);
+          const upCanCraft = !canAffordMap(upMap);
           return `<div class="card" style="padding:7px 9px;gap:5px;">
             <div class="micro-code mono">UPGRADE TO ${next.code}（替换返还原阶部件）</div>
             <div class="io-pills">${renderCostPills(upMap)}</div>
-            <button id="raiseTier" class="btn sm ${upOk ? 'primary' : ''}" ${snap.tier<=n.vTier?'disabled':''}>升至 ${next.code}</button>
+            <div style="display:flex;gap:6px;">
+              ${upCanCraft ? '<button id="craftUpgradeMiss" class="btn sm btn-ae-miss" style="flex:1;">AE 补料</button>' : ''}
+              <button id="raiseTier" class="btn sm ${upOk ? 'primary' : ''}" style="flex:1;" ${snap.tier<=n.vTier?'disabled':''}>升至 ${next.code}</button>
+            </div>
           </div>`;
         })():''}
         ${confirmRemoveNodeId === n.id
@@ -1134,6 +1178,19 @@
       const res = bridgeCall('setRecipe', n.id, b.dataset.setRec);
       toast(res.msg, 'accent');
       pollSnapshot();
+    });
+    const craftUpBtn = body.querySelector('#craftUpgradeMiss');
+    if (craftUpBtn && next) {
+      craftUpBtn.onclick = () => {
+        const upMap = Object.fromEntries(Object.entries(upgradeCostMap(m, n.vTier + 1)).map(([k, v]) => [k, v * n.stack]));
+        openMissingCraftSheet(upMap, `${m.name} → ${next.code} 升压`);
+      };
+    }
+    body.querySelectorAll('[data-craft-rep]').forEach(b => b.onclick = () => {
+      const rep = catalog.machineById[b.dataset.craftRep];
+      if (!rep) return;
+      const repCost = Object.fromEntries(Object.entries(rep.cost).map(([id, qty]) => [id, qty * n.stack]));
+      openMissingCraftSheet(repCost, `替换为 ${rep.name}`);
     });
     body.querySelectorAll('[data-replace-to]').forEach(b => b.onclick = () => {
       if (!b.dataset.confirmed) {
@@ -1429,7 +1486,143 @@
     return `<div class="ae-tree-canvas"><div class="ae-tree-root">${renderNode(rootIdx, targetQty, 0)}</div></div>`;
   }
 
-  function terminal(it){
+  function missingEntriesOf(costMap) {
+    const out = [];
+    for (const [id, rawQty] of Object.entries(costMap || {})) {
+      const it = catalog.itemById[id];
+      if (!it) continue;
+      const need = Number(rawQty) || 0;
+      const have = stockOf(it.idx);
+      const miss = need - have;
+      if (miss > 1e-6) out.push([id, Math.max(1, Math.ceil(miss - 1e-6))]);
+    }
+    return out;
+  }
+
+  function openMissingCraftSheet(costMap, title) {
+    const entries = missingEntriesOf(costMap);
+    if (!entries.length) { toast('当前材料已齐全，无需补料', 'ok'); return; }
+    const numCpus = snap?.numCpus || 4;
+    const allJobs = snap?.jobs || [];
+    const cpuCount = c => allJobs.filter(j => (j.cpu || 0) === c).length;
+    if (cpuCount(aeSelectedCpu) >= 16) {
+      let best = 0;
+      for (let c = 1; c < numCpus; c++) if (cpuCount(c) < cpuCount(best)) best = c;
+      aeSelectedCpu = best;
+    }
+    const checked = new Set(entries.map(([id]) => id));
+    openSheet(`AE 补齐缺料 · ${title}`, 'missing');
+    const body = document.getElementById('sheetBody');
+    let lastPlan = null;
+
+    const render = () => {
+      const activePairs = entries.filter(([id]) => checked.has(id));
+      if (activePairs.length > 0) {
+        lastPlan = bridgeCall('craft', 'planBatch:' + aeSelectedCpu, JSON.stringify(activePairs), 0);
+      } else {
+        lastPlan = { ok: false, cpu: aeSelectedCpu, ready: 0, total: 0, items: [], msg: '未勾选任何缺料项' };
+      }
+      const planById = new Map((lastPlan?.items || []).map(x => [x.id, x]));
+      const readyCount = lastPlan?.ready || 0;
+
+      const cpuBtns = Array.from({ length: numCpus }, (_, c) => {
+        const cnt = cpuCount(c);
+        return `<button type="button" class="miss-cpu-btn ${aeSelectedCpu === c ? 'active' : ''}" data-miss-cpu="${c}">
+          <span>CPU #${c + 1}</span>
+          <small class="mono tnum">${cnt}/16</small>
+        </button>`;
+      }).join('');
+
+      const rows = entries.map(([id, missQty]) => {
+        const it = catalog.itemById[id];
+        const tc = catalog.tiers[it.tier]?.color;
+        const need = Number(costMap[id]) || 0;
+        const have = stockOf(it.idx);
+        const on = checked.has(id);
+        const info = on ? planById.get(id) : null;
+        const cls = !on ? 'off' : (info?.ok ? 'ok' : 'err');
+        const missText = info?.missing?.length
+          ? '缺：' + info.missing.slice(0, 3).map(([i, q]) => `${catalog.items[i]?.name || i}×${fmt(q)}`).join('、') + (info.missing.length > 3 ? ' 等' : '')
+          : '';
+        const statusLine = !on
+          ? '已跳过（不占用共享原料）'
+          : (info?.ok
+            ? `可自动合成 · ${info.steps} 步`
+            : esc(info?.msg || '无法自动合成') + (missText ? ` · ${esc(missText)}` : ''));
+        return `<div class="miss-row ${cls}">
+          <input type="checkbox" class="miss-check" data-miss-toggle="${esc(id)}" ${on ? 'checked' : ''} aria-label="勾选 ${esc(it.name)}">
+          <img class="item-icon" src="${GTSprites.getItemIconUrl(it, tc)}" alt="" />
+          <div class="miss-info">
+            <div class="miss-head">
+              <span class="miss-name">${esc(it.name)}</span>
+              <span class="tag ${!on ? '' : (info?.ok ? 'ok' : 'warn')} mono tnum">${!on ? '跳过' : (info?.ok ? '可合成' : '缺前置')}</span>
+            </div>
+            <div class="sub tnum">现有 ${fmt(have)} / 需要 ${fmt(need)} · <b>补 ${fmt(missQty)}</b>${it.fluid ? ' L' : ''}</div>
+            <div class="sub" style="color:${!on ? 'var(--muted)' : (info?.ok ? 'var(--ok)' : 'var(--err)')};">${statusLine}</div>
+          </div>
+          <div class="miss-acts">
+            <button type="button" class="btn sm" data-miss-detail="${esc(id)}" data-miss-qty="${missQty}">树</button>
+            <button type="button" class="btn sm" data-miss-src="${esc(id)}">源</button>
+          </div>
+        </div>`;
+      }).join('');
+
+      body.innerHTML = `
+        <div class="card">
+          <div class="micro-code mono">AE2 // SHARED-STOCK BATCH PLAN</div>
+          <div class="sub">按勾选顺序共享核算库存原料，避免重复扣减。点「树」可查看单项依赖树，点「源」可查配方与部署上游。</div>
+          <div class="miss-cpu-strip">${cpuBtns}</div>
+          <div class="card-row">
+            <span class="sub tnum">缺料 ${entries.length} 项 · 勾选 ${activePairs.length} 项</span>
+            <span class="sub tnum" style="font-weight:800;color:${readyCount > 0 ? 'var(--ok)' : 'var(--warn)'};">可合成 ${readyCount} 项</span>
+          </div>
+        </div>
+        <div class="miss-list">${rows}</div>
+        <div class="miss-foot">
+          <button type="button" class="btn" id="missCancelBtn">关闭</button>
+          <button type="button" class="btn" id="missSubmitBtn" ${readyCount > 0 ? '' : 'disabled'}>提交 (${readyCount})</button>
+          <button type="button" class="btn primary" id="missTrackBtn" ${readyCount > 0 ? '' : 'disabled'}>提交并追踪 (${readyCount})</button>
+        </div>
+      `;
+
+      body.querySelectorAll('[data-miss-cpu]').forEach(b => b.onclick = () => {
+        aeSelectedCpu = Number(b.dataset.missCpu);
+        render();
+      });
+      body.querySelectorAll('[data-miss-toggle]').forEach(cb => cb.onchange = () => {
+        if (cb.checked) checked.add(cb.dataset.missToggle);
+        else checked.delete(cb.dataset.missToggle);
+        render();
+      });
+      body.querySelectorAll('[data-miss-detail]').forEach(b => b.onclick = () => {
+        const it = catalog.itemById[b.dataset.missDetail];
+        if (it) terminal(it, Number(b.dataset.missQty) || 1);
+      });
+      body.querySelectorAll('[data-miss-src]').forEach(b => b.onclick = () => openItemSheet(b.dataset.missSrc));
+      body.querySelector('#missCancelBtn').onclick = closeSheet;
+
+      const doSubmit = (track) => {
+        if (!hasNative) return toast('自动合成需要 Android 模拟引擎', 'err');
+        const pairs = entries.filter(([id]) => checked.has(id));
+        if (!pairs.length) return;
+        const res = bridgeCall('craft', 'submitBatch:' + aeSelectedCpu, JSON.stringify(pairs), 0);
+        toast(res?.msg || '提交失败', res?.ok ? 'ok' : 'err');
+        if (res?.ok) {
+          haptic(14);
+          pollSnapshot();
+          if (track) showJobs();
+          else closeSheet();
+        } else {
+          render();
+        }
+      };
+      body.querySelector('#missSubmitBtn').onclick = () => doSubmit(false);
+      body.querySelector('#missTrackBtn').onclick = () => doSubmit(true);
+    };
+    render();
+  }
+
+  function terminal(it, initialQty){
     openSheet('AE 合成计划终端','cpu');
     const body=document.getElementById('sheetBody');
     const linked=[...nodesById.values()].filter(n=>n.cpu&&n.en).length;
@@ -1522,6 +1715,9 @@
     };
     el('patternQuery').oninput=filter;filter();
     if(it&&products.has(it.id))select.value=it.id;
+    if(initialQty && Number.isFinite(Number(initialQty)) && Number(initialQty) >= 1) {
+      el('count').value = String(Math.max(1, Math.ceil(Number(initialQty))));
+    }
     select.onchange=el('count').oninput=()=>{
       lastResult=null;
       el('submitJob').disabled=el('submitDirect').disabled=true;
@@ -1805,7 +2001,10 @@
         return `<button class="card-row" data-source="${id}"><strong>${esc(it.name)}</strong>
           <span data-have="${id}" class="tnum"></span></button>`;
       }).join('')}<div class="sub">点击材料查看来源。确认后扣除所需物品。</div>
-      <button id="doUpgrade" class="btn primary">确认升级</button></div>`;
+      <div style="display:flex;gap:6px;">
+        <button id="craftSpecMiss" class="btn btn-ae-miss hidden" style="flex:1;">AE 补齐缺料</button>
+        <button id="doUpgrade" class="btn primary" style="flex:1;">确认升级</button>
+      </div></div>`;
       const update = () => {
         for (const [id,qty] of Object.entries(cost)) {
           const it = catalog.itemById[id], have = stockOf(it.idx);
@@ -1813,10 +2012,15 @@
           el.textContent = `现有 ${fmt(have)} / 需要 ${fmt(qty)}${it.fluid?' L':''} · ${have<qty?'缺 '+fmt(qty-have):'足够'}`;
           el.style.color = have < qty ? 'var(--err)' : 'var(--ok)';
         }
-        body.querySelector('#doUpgrade').disabled = !canAffordMap(cost);
+        const ok = canAffordMap(cost);
+        body.querySelector('#doUpgrade').disabled = !ok;
+        const mBtn = body.querySelector('#craftSpecMiss');
+        if (mBtn) mBtn.classList.toggle('hidden', ok);
       };
       update();
       refreshUpgrade = update;
+      const specMissBtn = body.querySelector('#craftSpecMiss');
+      if (specMissBtn) specMissBtn.onclick = () => openMissingCraftSheet(cost, b.textContent.trim());
       body.querySelectorAll('[data-source]').forEach(el=>el.onclick=()=>openItemSheet(el.dataset.source));
       body.querySelector('#doUpgrade').onclick = () => {
         const res = bridgeCall('upgradeSpecial', k, index);

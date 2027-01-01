@@ -755,6 +755,8 @@ public final class SimulationEngine {
             switch (baseAction) {
                 case "plan": return processor.request(cpuIdx, item, value, false);
                 case "submit": return processor.request(cpuIdx, item, value, true);
+                case "planBatch": return processor.batchRequest(cpuIdx, item, false);
+                case "submitBatch": return processor.batchRequest(cpuIdx, item, true);
                 case "cancel": return processor.cancel(cpuIdx, value);
                 case "pattern": {
                     PlacedNode n = findNode(value);

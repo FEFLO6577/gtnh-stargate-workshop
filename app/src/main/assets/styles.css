@@ -1172,3 +1172,35 @@ select.search-input { min-height: 40px; }
 }
 .ef-sel-opt.active b { color: var(--accent); font-weight: 900; }
 .ef-sel-opt:active { background: var(--surface-2); }
+
+/* AE Missing Machine Parts Batch Craft Workbench */
+.miss-cpu-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.miss-cpu-btn {
+  display: flex; flex-direction: column; align-items: center; gap: 1px;
+  padding: 5px 4px; background: var(--surface-2); border: 1px solid var(--line-strong);
+  font-size: 11px; font-weight: 800; color: var(--fg);
+}
+.miss-cpu-btn small { font-size: 9px; font-weight: 600; color: var(--muted); }
+.miss-cpu-btn.active {
+  background: #141517; color: var(--accent); border-color: #141517;
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.miss-cpu-btn.active small { color: #d4d4ce; }
+.miss-list { display: flex; flex-direction: column; gap: 5px; }
+.miss-row {
+  display: flex; align-items: flex-start; gap: 8px; padding: 8px;
+  background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--line-strong);
+}
+.miss-row.ok { border-left-color: var(--ok); }
+.miss-row.err { border-left-color: var(--err); }
+.miss-row.off { opacity: 0.62; }
+.miss-check { width: 17px; height: 17px; margin-top: 4px; accent-color: var(--accent-ink); flex-shrink: 0; }
+.miss-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.miss-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.miss-name { font-size: 12.5px; font-weight: 800; color: var(--fg); }
+.miss-acts { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; }
+.miss-foot { display: flex; gap: 6px; justify-content: flex-end; padding-top: 2px; }
+.miss-foot .btn { flex: 1; }
+.btn-ae-miss { border-color: #22d3ee; color: #0e7490; background: rgba(34, 211, 238, 0.12); font-weight: 800; }
+:root[data-theme="dark"] .btn-ae-miss { color: #22d3ee; background: rgba(34, 211, 238, 0.1); }
+.btn-ae-miss:active { background: rgba(34, 211, 238, 0.25); }
