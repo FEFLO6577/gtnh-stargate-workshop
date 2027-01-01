@@ -1567,7 +1567,7 @@
       if (meFilter === 'active' && !row && !q) return false;
       if (meFilter === 'short' && (!row || row[2] >= -1e-4)) return false;
       if (!['all','active','short'].includes(meFilter) && it.cat !== meFilter) return false;
-      if (q && !(it.name.toLowerCase().includes(q) || it.formula.toLowerCase().includes(q) || it.id.toLowerCase().includes(q))) return false;
+      if (q && !((it.name || '').toLowerCase().includes(q) || (it.formula || '').toLowerCase().includes(q) || (it.id || '').toLowerCase().includes(q))) return false;
       return true;
     });
 
