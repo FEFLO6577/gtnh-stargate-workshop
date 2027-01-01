@@ -1,37 +1,69 @@
 package com.gtnh.stargate;
 
 import java.util.*;
+import com.gtnh.stargate.SimulationEngine.MachineDef;
 import com.gtnh.stargate.SimulationEngine.PlacedNode;
 import com.gtnh.stargate.SimulationEngine.RecipeDef;
 
-/** Four independent concurrent FIFO crafting CPUs. All calls occur under SimulationEngine.lock. */
+/**
+ * Multi-CPU concurrent AE2 crafting scheduler (4 -> 16 upgradeable cores).
+ * Supports duplicate same-recipe machine load-balancing, intra-job parallel branches,
+ * smooth progress tracking, and completion event notifications.
+ * All calls occur under SimulationEngine.lock.
+ */
 final class CraftingCPU {
     static final int NUM_CPUS = 4;
+    static final int MAX_CPUS = 16;
     static final int MAX_JOBS_PER_CPU = 16;
+    static final int[] CPU_TIERS = {4, 6, 8, 12, 16};
     private static final double EPS = 1e-8;
+    private static final int MAX_DONE_EVENTS = 6;
 
     private final SimulationEngine s;
     @SuppressWarnings("unchecked")
-    private final List<Job>[] queues = new List[NUM_CPUS];
-    private final double[][] incoming = new double[NUM_CPUS][];
-    private final int[] nextIds = new int[NUM_CPUS];
+    private final List<Job>[] queues = new List[MAX_CPUS];
+    private final double[][] incoming = new double[MAX_CPUS][];
+    private final int[] nextIds = new int[MAX_CPUS];
+
+    // Per-tick scheduling state for cooperative multi-machine execution
+    private final IdentityHashMap<PlacedNode, Assignment> tickAssignments = new IdentityHashMap<>();
+    private final IdentityHashMap<Job, Integer> tickWorkers = new IdentityHashMap<>();
+    private final IdentityHashMap<Job, Integer> lastWorkers = new IdentityHashMap<>();
+
+    // Recent completion ring buffer so even sub-poll instant crafts notify the HUD
+    private final Deque<DoneEvent> recentDone = new ArrayDeque<>();
+    private int nextDoneSeq = 1;
 
     CraftingCPU(SimulationEngine engine) {
         s = engine;
-        for (int c = 0; c < NUM_CPUS; c++) {
+        for (int c = 0; c < MAX_CPUS; c++) {
             queues[c] = new ArrayList<>();
             incoming[c] = new double[0];
             nextIds[c] = 1;
         }
     }
 
+    private int activeCpus() {
+        return Math.max(1, Math.min(MAX_CPUS, s.getUnlockedCpus()));
+    }
+
     private int clampCpu(int cpu) {
-        return cpu < 0 ? 0 : Math.min(NUM_CPUS - 1, cpu);
+        int maxIdx = activeCpus() - 1;
+        return cpu < 0 ? 0 : Math.min(maxIdx, cpu);
+    }
+
+    int pickBestCpu() {
+        int n = activeCpus();
+        int best = 0;
+        for (int c = 1; c < n; c++) {
+            if (queues[c].size() < queues[best].size()) best = c;
+        }
+        return best;
     }
 
     double reserved(int item) {
         double sum = 0.0;
-        for (int c = 0; c < NUM_CPUS; c++) {
+        for (int c = 0; c < MAX_CPUS; c++) {
             if (incoming[c].length > item) sum += incoming[c][item];
         }
         return sum;
@@ -61,21 +93,111 @@ final class CraftingCPU {
         final PlacedNode node;
         final RecipeDef r;
         double left;
-        Step(PlacedNode n, RecipeDef recipe, double count) { node = n; r = recipe; left = count; }
+        double initialLeft;
+        Step(PlacedNode n, RecipeDef recipe, double count) {
+            node = n;
+            r = recipe;
+            left = count;
+            initialLeft = Math.max(count, EPS);
+        }
+    }
+
+    private static final class Assignment {
+        final Job job;
+        final Step step;
+        Assignment(Job j, Step t) { job = j; step = t; }
+    }
+
+    private static final class DoneEvent {
+        final int seq, cpu, id, item;
+        final double qty;
+        final long ts;
+        DoneEvent(int seq, int cpu, int id, int item, double qty, long ts) {
+            this.seq = seq;
+            this.cpu = cpu;
+            this.id = id;
+            this.item = item;
+            this.qty = qty;
+            this.ts = ts;
+        }
     }
 
     private class Job {
         int cpu, id, item, done;
         double amount;
+        double totalRounds;
+        double doneRounds;
         double[] buffer = new double[s.numItems];
         Deque<Step> steps = new ArrayDeque<>();
+
+        void initProgress() {
+            double sum = 0.0;
+            for (Step st : steps) {
+                if (st.initialLeft < st.left) st.initialLeft = st.left;
+                sum += st.initialLeft;
+            }
+            totalRounds = Math.max(totalRounds, sum);
+            doneRounds = Math.min(totalRounds, Math.max(0.0, doneRounds));
+        }
+
+        double progressRatio() {
+            if (totalRounds <= EPS) return steps.isEmpty() ? 1.0 : 0.0;
+            return Math.max(0.0, Math.min(1.0, doneRounds / totalRounds));
+        }
+    }
+
+    private static boolean isDeterministic(RecipeDef r) {
+        for (int k = 0; k < r.outChances.length; k++) {
+            if (r.outChances[k] < 1.0 - 1e-9) return false;
+        }
+        return true;
+    }
+
+    private static double maxRoundsReady(Job j, Step step) {
+        RecipeDef r = step.r;
+        double maxR = Double.POSITIVE_INFINITY;
+        for (int k = 0; k < r.inItems.length; k++) {
+            double need = r.inQtys[k];
+            if (need <= EPS) continue;
+            double avail = j.buffer[r.inItems[k]];
+            maxR = Math.min(maxR, avail / need);
+        }
+        return Math.max(0.0, maxR);
+    }
+
+    private boolean canRunOn(PlacedNode n, Step step) {
+        if (!n.cpu || !n.enabled) return false;
+        if (n.patternLock && n.recipeIdx != step.r.idx) return false;
+        MachineDef m = s.machines[n.machineIdx];
+        if (!s.compatible(m, step.r.idx)) return false;
+        if (step.r.coilReq > s.coilTier || !s.supports(m, n.voltageTier, step.r)) return false;
+        // Keep chance-byproduct math exact when sharing steps across duplicate machines
+        if (!isDeterministic(step.r) && n != step.node && n.mode != step.node.mode) return false;
+        return true;
+    }
+
+    private double nodePowerScore(PlacedNode n) {
+        MachineDef m = s.machines[n.machineIdx];
+        int oc = n.voltageTier < 2 ? 0 : Math.min(6, Math.max(0, n.voltageTier - 2));
+        return m.speedMult * m.parallelBase * (1.0 + n.parallelCores * 2.0) * n.stackCount
+            * Math.pow(m.perfectOC ? 4.0 : 2.0, oc) * n.wallshareSpeed;
+    }
+
+    private int nodeQueueLoad(PlacedNode n) {
+        int load = 0;
+        for (int c = 0; c < MAX_CPUS; c++) {
+            for (Job j : queues[c]) {
+                for (Step t : j.steps) if (t.node == n) load++;
+            }
+        }
+        return load;
     }
 
     private class Plan {
         final Job job = new Job();
         double[] available, extras = new double[s.numItems], missing = new double[s.numItems];
         final boolean[] visiting = new boolean[s.numItems];
-        int budget = 3000;
+        int budget = 8000;
         boolean loop;
 
         Plan() { available = s.stock.clone(); }
@@ -95,27 +217,52 @@ final class CraftingCPU {
             if (--budget < 0 || !Double.isFinite(qty) || qty > 1e16) throw new IllegalArgumentException();
             if (visiting[item]) { missing[item] += qty; loop = true; return; }
             visiting[item] = true;
-            // Prefer selected pattern; respect patternLock when enabled.
-            List<Step> choices = new ArrayList<>();
-            Set<Integer> seen = new HashSet<>();
+
+            // Group compatible nodes per recipe and pick the least-busy fastest machine for each recipe!
+            Map<Integer, PlacedNode> bestNodeForRec = new LinkedHashMap<>();
+            Map<Integer, Boolean> preferredPass = new LinkedHashMap<>();
             for (int pass = 0; pass < 2; pass++) {
                 for (PlacedNode n : s.nodes) {
                     if (!n.cpu || !n.enabled) continue;
                     if (pass == 1 && n.patternLock) continue;
-                    for (int idx : s.machines[n.machineIdx].allowedRecipes) {
-                        if ((idx == n.recipeIdx) != (pass == 0) || seen.contains(idx)) continue;
+                    MachineDef m = s.machines[n.machineIdx];
+                    for (int idx : m.allowedRecipes) {
+                        if ((idx == n.recipeIdx) != (pass == 0)) continue;
                         RecipeDef r = s.recipes[idx];
-                        if (r.eu < 0 || r.steam < 0 || r.coilReq > s.coilTier ||
-                            !s.supports(s.machines[n.machineIdx], n.voltageTier, r)) continue;
+                        if (r.eu < 0 || r.steam < 0 || r.coilReq > s.coilTier || !s.supports(m, n.voltageTier, r)) continue;
+                        boolean produces = false;
                         for (int k = 0; k < r.outItems.length; k++) {
                             if (r.outItems[k] == item && r.outQtys[k] > 0 && r.outChances[k] >= 1.0 - 1e-9) {
-                                seen.add(idx);
-                                choices.add(new Step(n, r, Math.max(1, Math.ceil(qty / r.outQtys[k] - 1e-10))));
+                                produces = true;
+                                break;
+                            }
+                        }
+                        if (!produces) continue;
+                        PlacedNode prev = bestNodeForRec.get(idx);
+                        if (prev == null) {
+                            bestNodeForRec.put(idx, n);
+                            preferredPass.put(idx, pass == 0);
+                        } else if (Boolean.TRUE.equals(preferredPass.get(idx)) == (pass == 0)) {
+                            int lNew = nodeQueueLoad(n), lOld = nodeQueueLoad(prev);
+                            if (lNew < lOld || (lNew == lOld && nodePowerScore(n) > nodePowerScore(prev))) {
+                                bestNodeForRec.put(idx, n);
                             }
                         }
                     }
                 }
             }
+
+            List<Step> choices = new ArrayList<>();
+            for (Map.Entry<Integer, PlacedNode> e : bestNodeForRec.entrySet()) {
+                RecipeDef r = s.recipes[e.getKey()];
+                for (int k = 0; k < r.outItems.length; k++) {
+                    if (r.outItems[k] == item && r.outQtys[k] > 0 && r.outChances[k] >= 1.0 - 1e-9) {
+                        choices.add(new Step(e.getValue(), r, Math.max(1, Math.ceil(qty / r.outQtys[k] - 1e-10))));
+                        break;
+                    }
+                }
+            }
+
             if (choices.isEmpty()) missing[item] += qty;
             for (int x = 0; x < choices.size(); x++) {
                 Step step = choices.get(x);
@@ -162,7 +309,7 @@ final class CraftingCPU {
     }
 
     String request(int cpuRaw, String item, int count, boolean submit) {
-        int cpu = clampCpu(cpuRaw);
+        int cpu = cpuRaw < 0 ? pickBestCpu() : clampCpu(cpuRaw);
         Integer idx = s.itemMap.get(item);
         if (idx == null || count < 1 || count > 100000000 || count > s.getStorageCap(idx)) {
             return error("超出单次下单范围或 ME 容量");
@@ -175,6 +322,7 @@ final class CraftingCPU {
         j.cpu = cpu;
         j.item = idx;
         j.amount = count;
+        j.initProgress();
         String missing = pairs(p.missing);
         boolean ok = missing.equals("[]") && !j.steps.isEmpty();
         double[] outputs = delivery(j);
@@ -200,7 +348,7 @@ final class CraftingCPU {
      * preventing double-counting of raw materials across parts in the same machine/upgrade cost.
      */
     String batchRequest(int cpuRaw, String jsonPairs, boolean submit) {
-        int cpu = clampCpu(cpuRaw);
+        int cpu = cpuRaw < 0 ? pickBestCpu() : clampCpu(cpuRaw);
         Map<String, Integer> merged = new LinkedHashMap<>();
         try {
             Object parsed = MiniJson.parse(jsonPairs);
@@ -256,6 +404,7 @@ final class CraftingCPU {
             j.cpu = cpu;
             j.item = idx;
             j.amount = count;
+            j.initProgress();
             String missing = pairs(p.missing);
             boolean craftable = missing.equals("[]") && !j.steps.isEmpty();
             String msg = "";
@@ -306,7 +455,7 @@ final class CraftingCPU {
 
     boolean busy(PlacedNode n) {
         if (n == null) return false;
-        for (int c = 0; c < NUM_CPUS; c++) {
+        for (int c = 0; c < MAX_CPUS; c++) {
             for (Job j : queues[c]) {
                 for (Step step : j.steps) if (step.node == n) return true;
             }
@@ -314,20 +463,89 @@ final class CraftingCPU {
         return false;
     }
 
-    /** Returns the active head step assigned to node n (at most one CPU owns n per tick). */
+    void beginTick() {
+        tickAssignments.clear();
+        lastWorkers.clear();
+        lastWorkers.putAll(tickWorkers);
+        tickWorkers.clear();
+    }
+
+    private Assignment recordAssign(PlacedNode n, Job j, Step t) {
+        Assignment a = new Assignment(j, t);
+        tickAssignments.put(n, a);
+        tickWorkers.put(j, tickWorkers.getOrDefault(j, 0) + 1);
+        return a;
+    }
+
+    /**
+     * Assigns an active crafting step to ME-connected node n.
+     * Pass 1: Direct owner of any CPU's head step.
+     * Pass 2: Direct owner of any ready non-head branch (intra-job parallelism).
+     * Pass 3: Cooperative duplicate same-recipe helper (prefers same selected recipe & fewer workers).
+     */
     Step activeFor(PlacedNode n) {
-        for (int c = 0; c < NUM_CPUS; c++) {
+        if (n == null || !n.cpu || !n.enabled) return null;
+        int limit = MAX_CPUS;
+        // Pass 1: exact owner of head step
+        for (int c = 0; c < limit; c++) {
             if (queues[c].isEmpty()) continue;
-            Step head = queues[c].get(0).steps.peekFirst();
-            if (head != null && head.node == n) return head;
+            Job j = queues[c].get(0);
+            Step head = j.steps.peekFirst();
+            if (head != null && head.node == n && head.left > EPS && maxRoundsReady(j, head) > EPS) {
+                return recordAssign(n, j, head).step;
+            }
+        }
+        // Pass 2: exact owner of any ready parallel branch in an active job
+        for (int c = 0; c < limit; c++) {
+            if (queues[c].isEmpty()) continue;
+            Job j = queues[c].get(0);
+            for (Step st : j.steps) {
+                if (st.node == n && st.left > EPS && maxRoundsReady(j, st) >= 1.0 - 1e-6 && canRunOn(n, st)) {
+                    return recordAssign(n, j, st).step;
+                }
+            }
+        }
+        // Pass 3: idle duplicate machine helps ANY ready step (matching selected recipe first, balancing workers)
+        Job bestJob = null;
+        Step bestStep = null;
+        int bestScore = Integer.MIN_VALUE;
+        for (int c = 0; c < limit; c++) {
+            if (queues[c].isEmpty()) continue;
+            Job j = queues[c].get(0);
+            Step head = j.steps.peekFirst();
+            int workers = tickWorkers.getOrDefault(j, 0);
+            for (Step st : j.steps) {
+                if (st.left <= EPS || !canRunOn(n, st)) continue;
+                double ready = maxRoundsReady(j, st);
+                if (ready <= EPS) continue;
+                if (st != head && ready < 1.0 - 1e-6) continue;
+                int score = (n.recipeIdx == st.r.idx ? 1000 : 0)
+                    + (st == head ? 200 : 0)
+                    - workers * 20
+                    + (st.left > 1.5 ? 10 : 0);
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestJob = j;
+                    bestStep = st;
+                }
+            }
+        }
+        if (bestStep != null) {
+            return recordAssign(n, bestJob, bestStep).step;
         }
         return null;
     }
 
-    private void release(Job j) {
+    private void recordDone(Job j) {
+        recentDone.addLast(new DoneEvent(nextDoneSeq++, j.cpu, j.id, j.item, j.amount, System.currentTimeMillis()));
+        while (recentDone.size() > MAX_DONE_EVENTS) recentDone.removeFirst();
+    }
+
+    private void release(Job j, boolean completed) {
         for (int i = 0; i < s.numItems; i++) s.stock[i] += j.buffer[i];
-        int cpu = clampCpu(j.cpu);
+        int cpu = Math.max(0, Math.min(MAX_CPUS - 1, j.cpu));
         if (queues[cpu].remove(j)) rebuildIncoming(cpu);
+        if (completed) recordDone(j);
     }
 
     String cancel(int id) {
@@ -335,44 +553,47 @@ final class CraftingCPU {
     }
 
     String cancel(int cpuRaw, int id) {
-        int cpu = clampCpu(cpuRaw);
+        int cpu = Math.max(0, Math.min(MAX_CPUS - 1, cpuRaw));
         for (Job j : queues[cpu]) {
-            if (j.id == id) { release(j); return "{\"ok\":true,\"cpu\":" + cpu + "}"; }
+            if (j.id == id) { release(j, false); return "{\"ok\":true,\"cpu\":" + cpu + "}"; }
         }
-        // Fallback search across all CPUs if caller didn't pass cpu index
-        for (int c = 0; c < NUM_CPUS; c++) {
+        for (int c = 0; c < MAX_CPUS; c++) {
             for (Job j : queues[c]) {
-                if (j.id == id) { release(j); return "{\"ok\":true,\"cpu\":" + c + "}"; }
+                if (j.id == id) { release(j, false); return "{\"ok\":true,\"cpu\":" + c + "}"; }
             }
         }
         return error("订单已结束");
     }
 
     void run(PlacedNode n, double cycles, double dt) {
-        for (int c = 0; c < NUM_CPUS; c++) {
-            if (queues[c].isEmpty()) continue;
-            Job j = queues[c].get(0);
-            Step step = j.steps.peekFirst();
-            if (step == null || step.node != n) continue;
-            RecipeDef r = step.r;
-            double count = Math.min(step.left, cycles * dt);
-            for (int k = 0; k < r.inItems.length; k++) {
-                int i = r.inItems[k];
-                j.buffer[i] = Math.max(0, j.buffer[i] - count * r.inQtys[k]);
-                s.tempCons[i] += count * r.inQtys[k] / dt;
-            }
-            for (int k = 0; k < r.outItems.length; k++) {
-                int i = r.outItems[k];
-                double qty = count * r.outQtys[k] * SimulationEngine.effectiveChance(r, k, step.node.mode);
-                j.buffer[i] += qty;
-                s.totalProduced[i] += qty;
-                s.tempProd[i] += qty / dt;
-            }
-            step.left -= count;
-            if (step.left < EPS) { j.steps.removeFirst(); j.done++; }
-            if (j.steps.isEmpty()) release(j);
-            return;
+        Assignment a = tickAssignments.get(n);
+        if (a == null) return;
+        Job j = a.job;
+        Step step = a.step;
+        if (step.left <= EPS || !j.steps.contains(step)) return;
+        RecipeDef r = step.r;
+        double ready = maxRoundsReady(j, step);
+        double count = Math.min(step.left, Math.min(cycles * dt, ready));
+        if (count <= EPS) return;
+        for (int k = 0; k < r.inItems.length; k++) {
+            int i = r.inItems[k];
+            j.buffer[i] = Math.max(0, j.buffer[i] - count * r.inQtys[k]);
+            s.tempCons[i] += count * r.inQtys[k] / dt;
         }
+        for (int k = 0; k < r.outItems.length; k++) {
+            int i = r.outItems[k];
+            double qty = count * r.outQtys[k] * SimulationEngine.effectiveChance(r, k, step.node.mode);
+            j.buffer[i] += qty;
+            s.totalProduced[i] += qty;
+            s.tempProd[i] += qty / dt;
+        }
+        step.left -= count;
+        j.doneRounds = Math.min(j.totalRounds, j.doneRounds + count);
+        if (step.left < EPS) {
+            j.steps.remove(step);
+            j.done++;
+        }
+        if (j.steps.isEmpty()) release(j, true);
     }
 
     private String json(Job j, boolean full) {
@@ -381,32 +602,48 @@ final class CraftingCPU {
             steps.add("[" + t.node.id + ",\"" + MiniJson.escape(t.r.id) + "\"," + t.left + "]");
             if (!full) break;
         }
+        int workers = tickWorkers.getOrDefault(j, lastWorkers.getOrDefault(j, 0));
         return "{\"cpu\":" + j.cpu + ",\"id\":" + j.id + ",\"item\":" + j.item + ",\"qty\":" + j.amount +
-            ",\"done\":" + j.done + ",\"remaining\":" + j.steps.size() + ",\"steps\":" + steps +
+            ",\"done\":" + j.done + ",\"remaining\":" + j.steps.size() +
+            ",\"prog\":" + (Math.round(j.progressRatio() * 1000.0) / 1000.0) +
+            ",\"workers\":" + workers +
+            ",\"steps\":" + steps +
             (full ? ",\"held\":" + pairs(j.buffer) : "") + "}";
     }
 
     String json(boolean full) {
         StringJoiner jobs = new StringJoiner(",", "[", "]");
-        for (int c = 0; c < NUM_CPUS; c++) {
+        for (int c = 0; c < MAX_CPUS; c++) {
             for (Job j : queues[c]) jobs.add(json(j, full));
         }
         return jobs.toString();
     }
 
+    String doneEventsJson() {
+        StringJoiner arr = new StringJoiner(",", "[", "]");
+        for (DoneEvent e : recentDone) {
+            arr.add("[" + e.seq + "," + e.cpu + "," + e.id + "," + e.item + "," + e.qty + "," + e.ts + "]");
+        }
+        return arr.toString();
+    }
+
     void reset() {
-        for (int c = 0; c < NUM_CPUS; c++) {
+        for (int c = 0; c < MAX_CPUS; c++) {
             queues[c].clear();
             incoming[c] = new double[0];
             nextIds[c] = 1;
         }
+        tickAssignments.clear();
+        tickWorkers.clear();
+        lastWorkers.clear();
+        recentDone.clear();
     }
 
     void restore(Object data) {
         reset();
         for (Object o : MiniJson.asList(data)) {
             Map<String, Object> row = MiniJson.asMap(o);
-            int cpu = clampCpu(MiniJson.asInt(row.get("cpu"), 0));
+            int cpu = Math.max(0, Math.min(MAX_CPUS - 1, MiniJson.asInt(row.get("cpu"), 0)));
             Job j = new Job();
             j.cpu = cpu;
             j.id = MiniJson.asInt(row.get("id"), 0);
@@ -446,10 +683,11 @@ final class CraftingCPU {
                 j.steps.add(new Step(n, r, left));
             }
             if (valid && !j.steps.isEmpty()) {
+                j.initProgress();
                 queues[cpu].add(j);
                 rebuildIncoming(cpu);
             } else {
-                release(j);
+                release(j, false);
             }
         }
     }

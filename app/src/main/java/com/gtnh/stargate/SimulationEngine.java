@@ -58,6 +58,8 @@ public final class SimulationEngine {
     public boolean stargateBuilt = false;
     public boolean tutorialDone = false;
     public double storageBonusMult = 1.0d;
+    public int aeCpuLvl = 0;
+    public int aeParLvl = 0;
     public double euSupply = 0.0d;
     public double euDemand = 0.0d;
     public double euScale = 1.0d;
@@ -465,6 +467,8 @@ public final class SimulationEngine {
             this.stargateBuilt = false;
             this.tutorialDone = false;
             this.storageBonusMult = 1.0d;
+            this.aeCpuLvl = 0;
+            this.aeParLvl = 0;
             this.playSeconds = 0.0d;
             this.paused = false;
             setVoid("water", true);
@@ -529,6 +533,40 @@ public final class SimulationEngine {
         placedNode.enabled = true;
         this.nodes.add(placedNode);
         return placedNode;
+    }
+
+    public int getUnlockedCpus() {
+        return CraftingCPU.CPU_TIERS[Math.max(0, Math.min(CraftingCPU.CPU_TIERS.length - 1, this.aeCpuLvl))];
+    }
+
+    public int getAeParallelMult() {
+        return 8 << Math.max(0, Math.min(6, this.aeParLvl));
+    }
+
+    private static Map<String, Double> aeCpuCost(int nextLvl) {
+        Map<String, Double> cost = new java.util.LinkedHashMap<>();
+        switch (nextLvl) {
+            case 1: cost.put("circ_mv", 4.0); cost.put("aluminium_plate", 16.0); cost.put("copper_wire", 32.0); break;
+            case 2: cost.put("circ_hv", 4.0); cost.put("stainless_plate", 16.0); cost.put("gold_plate", 16.0); cost.put("casing_clean_stainless", 2.0); break;
+            case 3: cost.put("circ_ev", 4.0); cost.put("titanium_plate", 24.0); cost.put("epoxy", 800.0); cost.put("casing_stable_titanium", 4.0); break;
+            case 4: cost.put("circ_luv", 4.0); cost.put("tungstensteel_plate", 32.0); cost.put("rhodium_plated_palladium", 16.0); cost.put("casing_robust_tungstensteel", 4.0); break;
+            default: break;
+        }
+        return cost;
+    }
+
+    private static Map<String, Double> aeParallelCost(int nextLvl) {
+        Map<String, Double> cost = new java.util.LinkedHashMap<>();
+        switch (nextLvl) {
+            case 1: cost.put("circ_lv", 4.0); cost.put("steel_plate", 16.0); cost.put("copper_wire", 24.0); break;
+            case 2: cost.put("circ_mv", 4.0); cost.put("aluminium_plate", 16.0); cost.put("silicon", 16.0); break;
+            case 3: cost.put("circ_hv", 2.0); cost.put("stainless_plate", 16.0); cost.put("polyethylene", 600.0); break;
+            case 4: cost.put("circ_hv", 6.0); cost.put("casing_clean_stainless", 2.0); cost.put("gold_plate", 24.0); break;
+            case 5: cost.put("circ_ev", 4.0); cost.put("titanium_plate", 24.0); cost.put("casing_stable_titanium", 2.0); break;
+            case 6: cost.put("circ_iv", 6.0); cost.put("tungstensteel_plate", 32.0); cost.put("platinum_plate", 16.0); cost.put("casing_robust_tungstensteel", 2.0); break;
+            default: break;
+        }
+        return cost;
     }
 
     public double getStorageCap(int i) {
@@ -946,6 +984,7 @@ public final class SimulationEngine {
             playSeconds += dt;
             Arrays.fill(tempProd, 0.0);
             Arrays.fill(tempCons, 0.0);
+            processor.beginTick();
             int size = nodes.size();
             CraftingCPU.Step[] cpuSteps = new CraftingCPU.Step[size];
             RecipeDef[] work = new RecipeDef[size];
@@ -994,7 +1033,8 @@ public final class SimulationEngine {
                 double ratio = n.parallelLimit>0 ? Math.min(1,n.parallelLimit/parallel) : 1;
                 parallel *= ratio;
                 double seconds = r.eu < 0 || r.steam < 0 ? r.dur : Math.min(r.dur,Math.sqrt(2*r.dur));
-                double cps = m.speedMult * mSpd * parallel * speedOC * n.wallshareSpeed * getSpecialMult(m,r) / seconds;
+                double aeBoost = (n.cpu && r.eu >= 0 && r.steam >= 0) ? (getAeParallelMult() / 8.0) : 1.0;
+                double cps = m.speedMult * mSpd * parallel * aeBoost * speedOC * n.wallshareSpeed * getSpecialMult(m,r) / seconds;
                 n.status = ST_RUNNING;
                 if (r.steam < 0) {
                     // Boiler output enters the tank exactly once, through the recipe.
@@ -1537,6 +1577,36 @@ public final class SimulationEngine {
                     stock[steel]-=cost;storageBonusMult*=4.0;
                     return ok("ME 仓储容量已扩容 x4",0);
                 }
+                case "ae_cpu": {
+                    if (aeCpuLvl >= CraftingCPU.CPU_TIERS.length - 1) return err("AE2 合成 CPU 已达上限（16 核 / LuV）");
+                    int next = aeCpuLvl + 1;
+                    Map<String, Double> cost = aeCpuCost(next);
+                    for (Map.Entry<String, Double> e : cost.entrySet()) {
+                        Integer idx = itemMap.get(e.getKey());
+                        if (idx == null || stock[idx] < e.getValue()) return err("CPU 升级材料不足");
+                    }
+                    for (Map.Entry<String, Double> e : cost.entrySet()) {
+                        Integer idx = itemMap.get(e.getKey());
+                        if (idx != null) stock[idx] -= e.getValue();
+                    }
+                    aeCpuLvl = next;
+                    return ok("AE2 合成 CPU 已升级至 " + getUnlockedCpus() + " 核", aeCpuLvl);
+                }
+                case "ae_parallel": {
+                    if (aeParLvl >= 6) return err("AE2 并行处理已达上限（512x / IV）");
+                    int next = aeParLvl + 1;
+                    Map<String, Double> cost = aeParallelCost(next);
+                    for (Map.Entry<String, Double> e : cost.entrySet()) {
+                        Integer idx = itemMap.get(e.getKey());
+                        if (idx == null || stock[idx] < e.getValue()) return err("并行升级材料不足");
+                    }
+                    for (Map.Entry<String, Double> e : cost.entrySet()) {
+                        Integer idx = itemMap.get(e.getKey());
+                        if (idx != null) stock[idx] -= e.getValue();
+                    }
+                    aeParLvl = next;
+                    return ok("AE2 并行处理已升级至 " + getAeParallelMult() + "x", aeParLvl);
+                }
                 default:return err("未知升级项");
             }
         }
@@ -1741,7 +1811,11 @@ public final class SimulationEngine {
             sb.append(round2(this.euAmpsSupply));
             sb.append(",\"euAmpsDem\":");
             sb.append(round2(this.euAmpsDemand));
-            sb.append(",\"numCpus\":").append(CraftingCPU.NUM_CPUS);
+            sb.append(",\"numCpus\":").append(getUnlockedCpus());
+            sb.append(",\"aeCpuLvl\":").append(this.aeCpuLvl);
+            sb.append(",\"aeParLvl\":").append(this.aeParLvl);
+            sb.append(",\"aeParMult\":").append(getAeParallelMult());
+            sb.append(",\"aeDone\":").append(processor.doneEventsJson());
             sb.append(",\"stSup\":");
             sb.append(round2(this.steamSupply));
             sb.append(",\"stDem\":");
@@ -1912,6 +1986,8 @@ public final class SimulationEngine {
             sb.append(']');
             sb.append(",\"stor\":");
             sb.append(this.storageBonusMult);
+            sb.append(",\"aeCpu\":").append(this.aeCpuLvl);
+            sb.append(",\"aePar\":").append(this.aeParLvl);
             sb.append(",\"tut\":");
             sb.append(this.tutorialDone);
             sb.append(",\"nextId\":");
@@ -2093,6 +2169,8 @@ public final class SimulationEngine {
                     eohStab = Math.min(eohStab,9);
                     astralArray = Math.min(astralArray,8);
                     this.storageBonusMult = Math.min(1e100, Math.max(1.0d, MiniJson.asDouble(mapAsMap.get("stor"), 1.0d)));
+                    this.aeCpuLvl = Math.max(0, Math.min(CraftingCPU.CPU_TIERS.length - 1, MiniJson.asInt(mapAsMap.get("aeCpu"), 0)));
+                    this.aeParLvl = Math.max(0, Math.min(6, MiniJson.asInt(mapAsMap.get("aePar"), 0)));
                     this.tutorialDone = MiniJson.asBool(mapAsMap.get("tut"), this.playSeconds > 60.0d);
                     this.nextNodeId = Math.max(1, MiniJson.asInt(mapAsMap.get("nextId"), 1));
                     if (this.nextNodeId >= Integer.MAX_VALUE-1) this.nextNodeId = 1;

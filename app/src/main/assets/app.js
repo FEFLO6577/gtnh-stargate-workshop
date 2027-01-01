@@ -703,6 +703,7 @@
     }
     renderHUD();
     renderPinHud();
+    renderAeHud();
     if (touchActive) return;
     if(sheetKind==='jobs') refreshJobs();
     document.getElementById('jobs').textContent='任务队列'+(snap.jobs?.length?' '+snap.jobs.length:'');
@@ -730,7 +731,10 @@
       else if (body.dataset.nodeStructKey !== nodeStructKey(n)) renderNodeSheet(n.id);
       else updateNodeSheetInPlace(n);
     }
-    if (sheetKind) return;
+    if (sheetKind) {
+      document.getElementById('aeHud')?.classList.add('hidden');
+      return;
+    }
     if (currentTab === 'lines') renderLines();
     else if (currentTab === 'me') renderME();
     else if (currentTab === 'special') renderSpecial();
@@ -739,6 +743,120 @@
   }
 
   /* ---------- HUD & Zone Controls ---------- */
+  const AE_CPU_TIERS = [4, 6, 8, 12, 16];
+  const AE_CPU_COSTS = {
+    1: { circ_mv: 4, aluminium_plate: 16, copper_wire: 32 },
+    2: { circ_hv: 4, stainless_plate: 16, gold_plate: 16, casing_clean_stainless: 2 },
+    3: { circ_ev: 4, titanium_plate: 24, epoxy: 800, casing_stable_titanium: 4 },
+    4: { circ_luv: 4, tungstensteel_plate: 32, rhodium_plated_palladium: 16, casing_robust_tungstensteel: 4 },
+  };
+  const AE_PAR_COSTS = {
+    1: { circ_lv: 4, steel_plate: 16, copper_wire: 24 },
+    2: { circ_mv: 4, aluminium_plate: 16, silicon: 16 },
+    3: { circ_hv: 2, stainless_plate: 16, polyethylene: 600 },
+    4: { circ_hv: 6, casing_clean_stainless: 2, gold_plate: 24 },
+    5: { circ_ev: 4, titanium_plate: 24, casing_stable_titanium: 2 },
+    6: { circ_iv: 6, tungstensteel_plate: 32, platinum_plate: 16, casing_robust_tungstensteel: 2 },
+  };
+  let lastSeenAeDoneSeq = null;
+  let aeDoneCards = [];
+  let __lastAeHudHtml = '';
+
+  function renderAeHud() {
+    const hud = document.getElementById('aeHud');
+    if (!hud || !catalog || !snap) return;
+    hud.classList.toggle('on-grid', currentTab === 'grid');
+    if (sheetKind) {
+      hud.classList.add('hidden');
+      return;
+    }
+    const now = Date.now();
+    const events = Array.isArray(snap.aeDone) ? snap.aeDone : [];
+    if (lastSeenAeDoneSeq === null) {
+      lastSeenAeDoneSeq = events.reduce((mx, e) => Math.max(mx, e[0] || 0), 0);
+    } else {
+      for (const e of events) {
+        const [seq, cpu, id, itemIdx, qty] = e;
+        if (seq > lastSeenAeDoneSeq) {
+          lastSeenAeDoneSeq = seq;
+          const it = catalog.items[itemIdx];
+          if (it) {
+            aeDoneCards.unshift({ seq, cpu, id, itemIdx, qty, at: now });
+            toast(`AE2 合成完成：${it.name} × ${fmt(qty)}`, 'ok');
+          }
+        }
+      }
+      if (aeDoneCards.length > 4) aeDoneCards = aeDoneCards.slice(0, 4);
+    }
+    aeDoneCards = aeDoneCards.filter(d => now - d.at < 5500);
+
+    const jobs = snap.jobs || [];
+    const byCpu = new Map();
+    for (const j of jobs) {
+      const c = j.cpu || 0;
+      if (!byCpu.has(c)) byCpu.set(c, []);
+      byCpu.get(c).push(j);
+    }
+
+    if (!byCpu.size && !aeDoneCards.length) {
+      if (!hud.classList.contains('hidden')) {
+        hud.classList.add('hidden');
+        hud.innerHTML = '';
+        __lastAeHudHtml = '';
+      }
+      return;
+    }
+    hud.classList.remove('hidden');
+
+    const activeHtml = [...byCpu.entries()].sort((a, b) => a[0] - b[0]).map(([c, list]) => {
+      const j = list[0];
+      const it = catalog.items[j.item];
+      const tc = it ? catalog.tiers[it.tier]?.color : 'var(--accent)';
+      const pct = Math.max(0, Math.min(100, Math.round((typeof j.prog === 'number' ? j.prog : (j.done / Math.max(1, j.done + j.remaining))) * 100)));
+      const head = j.steps && j.steps[0];
+      const recName = head ? (catalog.recipeById[head[1]]?.name || head[1]) : '';
+      const leftTxt = head ? `余 ${fmt(head[2])} 次` : '';
+      const workers = j.workers || 0;
+      return `<button type="button" class="ae-hud-card" data-ae-hud-jobs="1" title="点击打开 AE2 任务队列">
+        <div class="ae-hud-top">
+          <span class="ae-hud-cpu mono">C${c + 1}</span>
+          ${it ? `<img class="ae-hud-ic" src="${GTSprites.getItemIconUrl(it, tc)}" alt="" />` : ''}
+          <span class="ae-hud-name">${esc(it ? it.name : j.item)} ×${fmt(j.qty)}</span>
+          ${workers > 1 ? `<span class="ae-hud-par mono">${workers}机</span>` : ''}
+          <span class="ae-hud-pct mono tnum">${pct}%</span>
+        </div>
+        <div class="ae-hud-bar"><span style="width:${pct}%;"></span></div>
+        <div class="ae-hud-sub mono tnum">
+          <span>步 ${j.done + 1}/${j.done + j.remaining} · ${esc(recName)}</span>
+          <span>${leftTxt}${list.length > 1 ? ` · +${list.length - 1}排队` : ''}</span>
+        </div>
+      </button>`;
+    }).join('');
+
+    const doneHtml = aeDoneCards.map(d => {
+      const it = catalog.items[d.itemIdx];
+      const tc = it ? catalog.tiers[it.tier]?.color : 'var(--ok)';
+      return `<div class="ae-hud-done">
+        <span class="ae-hud-check">✓</span>
+        ${it ? `<img class="ae-hud-ic" src="${GTSprites.getItemIconUrl(it, tc)}" alt="" />` : ''}
+        <span class="ae-hud-name">完成 · ${esc(it ? it.name : d.itemIdx)} ×${fmt(d.qty)}</span>
+        <span class="ae-hud-cpu mono">C${d.cpu + 1}</span>
+      </div>`;
+    }).join('');
+
+    const fullHtml = `
+      <div class="ae-hud-head mono">
+        <span>AE2 合成监控</span>
+        <b>${byCpu.size ? `进行中 ${jobs.length}` : '已完成'}</b>
+      </div>
+      ${doneHtml}${activeHtml}
+    `;
+    if (fullHtml === __lastAeHudHtml) return;
+    __lastAeHudHtml = fullHtml;
+    hud.innerHTML = fullHtml;
+    hud.querySelectorAll('[data-ae-hud-jobs]').forEach(b => b.onclick = () => showJobs());
+  }
+
   function renderHUD() {
     if (!snap) return;
     const tObj = catalog.tiers[Math.min(snap.tier, catalog.tiers.length - 1)];
@@ -1781,7 +1899,7 @@
   }
 
   function showJobs(){
-    openSheet('ME 4-CPU 并发任务队列','jobs');
+    openSheet(`ME ${snap?.numCpus || 4}-CPU 并发任务队列`,'jobs');
     const body=document.getElementById('sheetBody');
     body.innerHTML='<button class="btn primary">新建合成任务</button><div id="tasks" class="stack-list"></div>';
     body.firstChild.onclick=()=>terminal();
@@ -1794,7 +1912,11 @@
     if(list.dataset.ids!==ids){
       list.dataset.ids=ids;
       list.innerHTML=jobs.map(j=>`<div class="card">
-        <div class="card-row"><b><span class="tag mono active">CPU #${(j.cpu||0)+1}</span> #${j.id} · ${esc(catalog.items[j.item].name)} × ${fmt(j.qty)}</b></div>
+        <div class="card-row">
+          <b><span class="tag mono active">CPU #${(j.cpu||0)+1}</span> #${j.id} · ${esc(catalog.items[j.item].name)} × ${fmt(j.qty)}</b>
+          <span class="sub mono tnum" id="jpct${j.cpu||0}_${j.id}">0%</span>
+        </div>
+        <div class="bar-track" style="height:4px;"><div class="bar-fill" id="jbar${j.cpu||0}_${j.id}" style="width:0%;"></div></div>
         <button class="btn" id="step${j.cpu||0}_${j.id}"></button>
         <button class="btn danger" data-cancel="${j.id}" data-cpu="${j.cpu||0}">取消并返还余料</button></div>`).join('')||'<div class="card">当前没有未完成的订单</div>';
       list.querySelectorAll('[data-cancel]').forEach(b=>b.onclick=()=>{
@@ -1810,6 +1932,11 @@
       const isHead=!headByCpu.has(cIdx);
       headByCpu.add(cIdx);
       const [id,r,left]=j.steps[0],n=nodesById.get(id);
+      const pct=Math.max(0,Math.min(100,Math.round((typeof j.prog==='number'?j.prog:(j.done/Math.max(1,j.done+j.remaining)))*100)));
+      const pEl=document.getElementById(`jpct${cIdx}_${j.id}`);
+      const barEl=document.getElementById(`jbar${cIdx}_${j.id}`);
+      if(pEl) pEl.textContent=`${pct}%${j.workers>1?` · ${j.workers}机并行`:''}`;
+      if(barEl) barEl.style.width=`${pct}%`;
       const b=document.getElementById(`step${cIdx}_${j.id}`);
       if(!b)return;
       b.textContent=`${isHead?(STATUS_TEXT[n?.status]||'运行中'):'排队'} · ${j.done+1}/${j.done+j.remaining} · #${id} ${catalog.recipeById[r].name} · 余 ${fmt(left)} 次`;
@@ -2014,6 +2141,8 @@
     const linked=[...nodesById.values()].filter(n=>n.cpu&&n.en).length;
     const allJobs=snap.jobs||[];
     const numCpus=snap.numCpus||4;
+    const aeParMult=snap.aeParMult||8;
+    if(aeSelectedCpu>=numCpus) aeSelectedCpu=0;
     const estKb=Math.max(0.05,((allJobs.length*0.32)+(linked*0.08))).toFixed(2);
     let viewMode='grid', sortAsc=true, lastResult=null, lastTargetId=null, lastQty=1;
 
@@ -2037,12 +2166,13 @@
           <button class="ae-mini-btn" id="queue" title="查看全队列">队列 ${allJobs.length}</button>
         </div>
         <div class="ae-cpu-list" id="aeCpuList">${cpuCardsHtml()}</div>
-        <div class="ae-rail-note">4 个独立 CPU 可并发执行不同机器任务；点击「队列」查看详情。</div>
+        <div class="ae-rail-note">${numCpus} 个独立 CPU 可并发执行，同配方多机自动协作分担；最高可升至 16 核 / 512x 并行。</div>
       </aside>
       <section class="ae-main">
         <div class="ae-topbar">
           <div class="ae-title mono tnum" id="aePlanTitle">合成计划 · CPU #${aeSelectedCpu+1} · ${estKb} KB</div>
           <div id="aeStats" class="mono"></div><div class="ae-tools">
+            <button class="ae-icon-btn" id="aeUpgJump" title="升级 AE2 核心与并行" aria-label="升级AE2">升级</button>
             <button class="ae-icon-btn" id="aeExpand" aria-pressed="false" aria-label="展开合成计划">展开</button>
             <button class="ae-icon-btn" id="aeViewToggle" title="切换网格/树状图" aria-label="切换树状图">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="5"/><rect x="3" y="16" width="6" height="5"/><rect x="15" y="16" width="6" height="5"/><path d="M12 8v4M6 16v-4h12v4"/></svg>
@@ -2059,12 +2189,12 @@
           <button class="btn primary" id="preview">预览追加生产</button>
         </div>
         <div id="previewBody" class="ae-plan-area">
-          <div class="ae-empty">选择目标物品与数量后点击「预览追加生产」。<br>支持 <b>4-CPU 并发</b> · 右上角切换 <b>树状图</b> 与 <b>样板锁管理</b>。</div>
+          <div class="ae-empty">选择目标物品与数量后点击「预览追加生产」。<br>支持 <b>${numCpus}-CPU 并发 · ${aeParMult}x 并行</b> · 多台同配方机器自动协作分担 · 右上角切换 <b>树状图</b>。</div>
         </div>
         <div class="ae-footer">
           <button class="ae-cpu-strip mono tnum" id="aeCpuCycle" type="button">
             <span>合成CPU: #${aeSelectedCpu+1}（点击轮换）</span>
-            <span>并发 4 核 · 已接入 ${linked} 台</span>
+            <span>${numCpus} 核 · ${aeParMult}x 并行 · 已接入 ${linked} 台</span>
           </button>
           <div class="ae-actions">
             <button class="btn" id="aeCancelBtn">取消</button>
@@ -2088,6 +2218,7 @@
     syncCpuUi();
     el('aeCpuCycle').onclick=()=>{ aeSelectedCpu=(aeSelectedCpu+1)%numCpus; syncCpuUi(); };
     el('queue').onclick=showJobs;
+    el('aeUpgJump').onclick=()=>{ closeSheet(); switchTab('special'); };
     el('aeCancelBtn').onclick=closeSheet;
     const shell=body.querySelector('.ae-shell');
     const expand=el('aeExpand');
@@ -2314,11 +2445,35 @@
     const nextCoil = catalog.coils[snap.coil + 1];
     const sgHave = stockOf(catalog.itemById.stargate.idx);
     const box = document.getElementById('specialList');
-    const spKey = [snap.coil, snap.bee, snap.crop, snap.gf, snap.eoh.join(','), fmt(snap.storMult), snap.wTuned.join(''), sgHave, ...['sg_chevron','sg_frame','sg_core','graviton_shard','circ_max'].map(id => fmt(stockOf(catalog.itemById[id].idx)))].join('|');
+    const aeCpuLvl = snap.aeCpuLvl || 0;
+    const aeParLvl = snap.aeParLvl || 0;
+    const aeCpus = snap.numCpus || AE_CPU_TIERS[aeCpuLvl] || 4;
+    const aeParMult = snap.aeParMult || (8 << aeParLvl);
+    const spKey = [snap.coil, snap.bee, snap.crop, snap.gf, aeCpuLvl, aeParLvl, snap.eoh.join(','), fmt(snap.storMult), snap.wTuned.join(''), sgHave, ...['sg_chevron','sg_frame','sg_core','graviton_shard','circ_max'].map(id => fmt(stockOf(catalog.itemById[id].idx)))].join('|');
     if (box.dataset.lastKey === spKey) return;
     box.dataset.lastKey = spKey;
 
-    box.innerHTML = `<div class="ops-head"><strong>专项升级</strong><span>线圈 ×${curCoil.bonusSpeed}　蜂群 Lv.${snap.bee}　作物基因 ${snap.crop}/31</span></div>
+    const nextCpuCount = AE_CPU_TIERS[aeCpuLvl + 1];
+    const nextParMult = aeParLvl < 6 ? (8 << (aeParLvl + 1)) : null;
+    const cpuTierTags = ['', 'MV', 'HV', 'EV', 'LuV'];
+    const parTierTags = ['', 'LV', 'MV', 'HV', 'HV+', 'EV', 'IV'];
+
+    box.innerHTML = `<div class="ops-head"><strong>专项升级</strong><span>AE2 ${aeCpus}核/${aeParMult}x　线圈 ×${curCoil.bonusSpeed}　蜂群 Lv.${snap.bee}</span></div>
+      <div class="card accent-panel">
+        <div class="micro-code mono" style="color:var(--accent-ink);">SYS-00 // AE2 CORE & PARALLEL</div>
+        <div class="grid-2">
+          <div style="display:flex;flex-direction:column;gap:4px;">
+            <div class="card-title tnum">合成 CPU · ${aeCpus}/16 核</div>
+            <div class="sub">并发调度多个合成任务，最高 LuV 阶 16 核。</div>
+            <button data-spec="ae_cpu|0" class="btn ${nextCpuCount ? 'primary' : ''}" ${nextCpuCount ? '' : 'disabled'}>${nextCpuCount ? `升级至 ${nextCpuCount} 核 (${cpuTierTags[aeCpuLvl + 1]})` : '已满 16 核 (LuV)'}</button>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:4px;">
+            <div class="card-title tnum">AE2 并行 · ${aeParMult}x / 512x</div>
+            <div class="sub">提升接入 ME 机器的合成并行倍率，最高 IV 阶 512x。</div>
+            <button data-spec="ae_parallel|0" class="btn ${nextParMult ? 'primary' : ''}" ${nextParMult ? '' : 'disabled'}>${nextParMult ? `升级至 ${nextParMult}x (${parTierTags[aeParLvl + 1]})` : '已满 512x (IV)'}</button>
+          </div>
+        </div>
+      </div>
       <div class="card">
         <div class="card-row">
           <div style="min-width:0;">
@@ -2421,6 +2576,8 @@
         eoh_comp:{spacetime:300*snap.eoh[0]}, eoh_dil:{spacetime:300*snap.eoh[1]},
         eoh_stab:{spacetime:300*snap.eoh[2]}, astral:{universium:300*(snap.eoh[3]+1)},
         storage:{steel:30*snap.storMult},
+        ae_cpu: AE_CPU_COSTS[(snap.aeCpuLvl || 0) + 1],
+        ae_parallel: AE_PAR_COSTS[(snap.aeParLvl || 0) + 1],
       };
       const cost = costs[k];
       openSheet(k==='storage' ? 'ME 驱动器扩容 ×4' : b.textContent.trim() + ' · 升级需求','upgrade');
@@ -3106,6 +3263,7 @@
       document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tab);
     });
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+    renderAeHud();
     if (tab === 'grid') GTGrid.resize();
     if (tab === 'lines') renderLines();
     if (tab === 'me') { renderME(); if (!fromTut) notifyTutorialAction('visit_me'); }
