@@ -30,6 +30,11 @@ for (const m of c.machines) {
 }
 for (const r of c.recipes) {
   checkMap(r.in,true);checkMap(r.out);
+  if (r.outChance) {
+    for (const [id,bps] of Object.entries(r.outChance)) {
+      assert(r.out[id] !== undefined && Number.isFinite(bps) && bps > 0 && bps <= 10000, r.id+' outChance '+id);
+    }
+  }
   assert(r.dur>0 && r.machines.length && new Set(r.machines).size===r.machines.length,r.id);
   assert(r.circuit==null || Number.isInteger(r.circuit) && r.circuit>=0 && r.circuit<=24,r.id);
   assert(r.eu<=c.tiers[r.tier].eu*(r.amps||1) || r.steam>0 && r.tier<2,r.id);

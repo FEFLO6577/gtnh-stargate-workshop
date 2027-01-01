@@ -118,6 +118,7 @@ public final class SimulationEngine {
         public boolean batchOrder;
         public boolean cpu;
         public int parallelLimit;
+        public int mode;
         public int x;
         public int y;
         public int zone;
@@ -162,6 +163,7 @@ public final class SimulationEngine {
         public String name;
         public int[] outItems;
         public double[] outQtys;
+        public double[] outChances;
         public double steam;
         public int tier;
     }
@@ -298,13 +300,17 @@ public final class SimulationEngine {
                 i9++;
             }
             Map<String, Object> mapAsMap7 = MiniJson.asMap(mapAsMap5.get("out"));
+            Map<String, Object> chanceMap = MiniJson.asMap(mapAsMap5.get("outChance"));
             recipeDef.outItems = new int[mapAsMap7.size()];
             recipeDef.outQtys = new double[mapAsMap7.size()];
+            recipeDef.outChances = new double[mapAsMap7.size()];
             int i10 = 0;
             for (Iterator<Map.Entry<String, Object>> it2 = mapAsMap7.entrySet().iterator(); it2.hasNext(); it2 = it2) {
                 Map.Entry<String, Object> next2 = it2.next();
                 recipeDef.outItems[i10] = this.itemMap.get(next2.getKey()).intValue();
                 recipeDef.outQtys[i10] = MiniJson.asDouble(next2.getValue(), 1.0d);
+                double bps = chanceMap.containsKey(next2.getKey()) ? MiniJson.asDouble(chanceMap.get(next2.getKey()), 10000.0d) : 10000.0d;
+                recipeDef.outChances[i10] = Math.max(0.0d, Math.min(1.0d, bps / 10000.0d));
                 i10++;
             }
             Iterator<Object> it3 = MiniJson.asList(mapAsMap5.get(str7)).iterator();
@@ -668,12 +674,44 @@ public final class SimulationEngine {
         }
     }
 
+    public static double modeSpeedMult(int mode) {
+        return mode == 1 ? 1.6d : mode == 2 ? 0.7d : mode == 3 ? 0.85d : 1.0d;
+    }
+
+    public static double modeEnergyMult(int mode) {
+        return mode == 1 ? 1.45d : mode == 2 ? 0.65d : mode == 3 ? 1.2d : 1.0d;
+    }
+
+    public static double modeParallelMult(int mode) {
+        return mode == 1 ? 0.75d : 1.0d;
+    }
+
+    public static double modeChanceMult(int mode) {
+        return mode == 1 ? 0.9d : mode == 3 ? 1.35d : 1.0d;
+    }
+
+    public static double effectiveChance(RecipeDef r, int outIdx, int mode) {
+        if (r.outChances == null || outIdx < 0 || outIdx >= r.outChances.length) return 1.0d;
+        return Math.max(0.0d, Math.min(1.0d, r.outChances[outIdx] * modeChanceMult(mode)));
+    }
+
     public String craft(String action, String item, int value) {
         synchronized (lock) {
             switch (action) {
                 case "plan": return processor.request(item,value,false);
                 case "submit": return processor.request(item,value,true);
                 case "cancel": return processor.cancel(value);
+                case "mode": {
+                    PlacedNode n = findNode(value);
+                    if (n == null || !machines[n.machineIdx].isMulti) return err("仅多方块支持工作模式切换");
+                    if (processor.busy(n)) return err("请先完成或取消相关 ME 订单");
+                    int mVal;
+                    try { mVal = Integer.parseInt(item); } catch (NumberFormatException ex) { return err("工作模式无效"); }
+                    if (mVal < 0 || mVal > 3) return err("工作模式无效");
+                    n.mode = mVal;
+                    String[] labels = {"标准模式", "高速模式", "节能模式", "富集副产"};
+                    return ok("已切换为" + labels[mVal], value);
+                }
                 case "parallel": {
                     PlacedNode n=findNode(value);
                     if(n==null || !machines[n.machineIdx].isMulti)return err("需要多方块控制器");
@@ -742,10 +780,11 @@ public final class SimulationEngine {
     }
 
     private void produce(PlacedNode n, RecipeDef r, double actual, double dt) {
-        applyRecipe(r, actual, dt);
+        applyRecipe(r, actual, dt, n.mode);
         if (!n.batchOrder || n.orderItem < 0) return;
         for (int k = 0; k < r.outItems.length; k++) if (r.outItems[k] == n.orderItem) {
-            n.target = Math.max(0, n.target - r.outQtys[k] * actual * dt);
+            double outRate = r.outQtys[k] * effectiveChance(r, k, n.mode);
+            n.target = Math.max(0, n.target - outRate * actual * dt);
             if (n.target < 1e-8) {
                 n.target = 0;
                 n.status = ST_TARGET;
@@ -767,14 +806,15 @@ public final class SimulationEngine {
         }
         for (int k = 0; k < r.outItems.length; k++) {
             int item = r.outItems[k];
+            double qty = r.outQtys[k] * effectiveChance(r, k, n.mode);
             boolean bound = n.orderItem == item;
             if (!bound && voidOverflow[item]) continue;
             double cap = bound && !n.batchOrder ? n.target : getStorageCap(item);
             double room = Math.max(0, cap - occupied[item] - processor.reserved(item));
             boolean targetLimited = bound && (!n.batchOrder || n.target <= room);
             if (bound && n.batchOrder) room = Math.min(room, n.target);
-            if (r.outQtys[k] > 0 && room < allowed * r.outQtys[k]) {
-                allowed = room / r.outQtys[k];
+            if (qty > 0 && room < allowed * qty) {
+                allowed = room / qty;
                 n.status = targetLimited ? ST_TARGET : ST_OUTPUT_FULL;
                 n.bottleneckItem = item;
             }
@@ -783,7 +823,7 @@ public final class SimulationEngine {
             for (int k = 0; k < r.inItems.length; k++)
                 available[r.inItems[k]] = Math.max(0, available[r.inItems[k]] - allowed * r.inQtys[k]);
             for (int k = 0; k < r.outItems.length; k++)
-                occupied[r.outItems[k]] += allowed * r.outQtys[k];
+                occupied[r.outItems[k]] += allowed * r.outQtys[k] * effectiveChance(r, k, n.mode);
         }
         return allowed;
     }
@@ -825,18 +865,22 @@ public final class SimulationEngine {
                 int oc = n.voltageTier < 2 ? 0 : Math.min(6, Math.max(0, n.voltageTier - Math.max(2, r.tier)));
                 double speedOC = Math.pow(m.perfectOC ? 4.0 : 2.0, oc);
                 double euOC = Math.pow(4.0, oc);
-                double parallel = m.parallelBase * (n.parallelCores * 2.0 + 1.0) * n.stackCount;
+                int activeMode = m.isMulti ? n.mode : 0;
+                double mPar = r.eu < 0 || r.steam < 0 ? 1.0 : modeParallelMult(activeMode);
+                double mSpd = r.eu < 0 || r.steam < 0 ? 1.0 : modeSpeedMult(activeMode);
+                double mEu = r.eu < 0 || r.steam < 0 ? 1.0 : modeEnergyMult(activeMode);
+                double parallel = m.parallelBase * (n.parallelCores * 2.0 + 1.0) * n.stackCount * mPar;
                 double ratio = n.parallelLimit>0 ? Math.min(1,n.parallelLimit/parallel) : 1;
                 parallel *= ratio;
                 double seconds = r.eu < 0 || r.steam < 0 ? r.dur : Math.min(r.dur,Math.sqrt(2*r.dur));
-                double cps = m.speedMult * parallel * speedOC * n.wallshareSpeed * getSpecialMult(m,r) / seconds;
+                double cps = m.speedMult * mSpd * parallel * speedOC * n.wallshareSpeed * getSpecialMult(m,r) / seconds;
                 n.status = ST_RUNNING;
                 if (r.steam < 0) {
                     // Boiler output enters the tank exactly once, through the recipe.
                     double actual = limitBatch(n, r, cps * dt, stock, stock, false) / dt;
                     produce(n, r, actual, dt);
                     for (int k = 0; k < r.outItems.length; k++)
-                        if (r.outItems[k] == steamItem) n.steamFlow = actual * r.outQtys[k];
+                        if (r.outItems[k] == steamItem) n.steamFlow = actual * r.outQtys[k] * effectiveChance(r, k, n.mode);
                     steamSupplySum += n.steamFlow;
                     n.cyclesPerSec = actual;
                     n.progress = (n.progress + actual * dt) % 1;
@@ -846,10 +890,10 @@ public final class SimulationEngine {
                 if (r.eu < 0) {
                     generation[j] = -r.eu * parallel * Math.pow(2, Math.min(oc,4));
                 } else if (r.steam > 0 && n.voltageTier < 2) {
-                    steamNeed[j] = r.steam * Math.sqrt(parallel) * m.energyDiscount;
+                    steamNeed[j] = r.steam * Math.sqrt(parallel) * m.energyDiscount * mEu;
                 } else if (r.eu > 0) {
                     euNeed[j] = ("water_plant".equals(m.id) && r.id.startsWith("r_water_g") ? .7 : 1)
-                        * ratio * r.eu * euOC * (n.parallelCores * .65 + 1) * n.stackCount * m.energyDiscount * n.wallshareEnergy;
+                        * ratio * r.eu * euOC * (n.parallelCores * .65 + 1) * n.stackCount * m.energyDiscount * mEu * n.wallshareEnergy;
                 }
             }
             // Reserve inputs and output space. Steam in a turbine or chemical recipe
@@ -933,7 +977,7 @@ public final class SimulationEngine {
         }
     }
 
-    private void applyRecipe(RecipeDef r, double actual, double dt) {
+    private void applyRecipe(RecipeDef r, double actual, double dt, int mode) {
         for (int k = 0; k < r.inItems.length; k++) {
             int item = r.inItems[k];
             double rate = r.inQtys[k] * actual;
@@ -942,7 +986,7 @@ public final class SimulationEngine {
         }
         for (int k = 0; k < r.outItems.length; k++) {
             int item = r.outItems[k];
-            double rate = r.outQtys[k] * actual, amount = rate * dt;
+            double rate = r.outQtys[k] * effectiveChance(r, k, mode) * actual, amount = rate * dt;
             stock[item] += Math.min(Math.max(0,getStorageCap(item)-stock[item]-processor.reserved(item)),amount);
             totalProduced[item] += amount;
             tempProd[item] += rate;
@@ -1187,7 +1231,7 @@ public final class SimulationEngine {
             n.x = i3;
             n.y = i2;
             n.voltageTier = machineDef2.minTier;
-            n.parallelLimit = n.paidVariants = n.legacyCount = 0;
+            n.parallelLimit = n.paidVariants = n.legacyCount = n.mode = 0;
             if (!compatible(machineDef2, n.recipeIdx) || !supports(machineDef2,n.voltageTier,recipes[n.recipeIdx])) {
                 n.recipeIdx = defaultRecipe(machineDef2, n.voltageTier);
                 n.batchOrder = false;
@@ -1617,6 +1661,7 @@ public final class SimulationEngine {
                 sb.append(',').append(placedNode.batchOrder ? 1 : 0);
                 sb.append(',').append(placedNode.cpu ? 1 : 0);
                 sb.append(',').append(placedNode.parallelLimit);
+                sb.append(',').append(placedNode.mode);
                 sb.append(']');
             }
             sb.append("],\"jobs\":").append(processor.json(false)).append('}');
@@ -1637,7 +1682,7 @@ public final class SimulationEngine {
         synchronized (this.lock) {
             this.lastSaveEpochMs = System.currentTimeMillis();
             StringBuilder sb = new StringBuilder(8192);
-            sb.append("{\"v\":4,\"paused\":").append(paused).append(",\"ts\":");
+            sb.append("{\"v\":5,\"paused\":").append(paused).append(",\"ts\":");
             sb.append(this.lastSaveEpochMs);
             sb.append(",\"play\":");
             sb.append(round2(this.playSeconds));
@@ -1772,6 +1817,7 @@ public final class SimulationEngine {
                 sb.append(placedNode.enabled);
                 sb.append(",\"cpu\":").append(placedNode.cpu);
                 sb.append(",\"limit\":").append(placedNode.parallelLimit);
+                sb.append(",\"mode\":").append(placedNode.mode);
                 sb.append(",\"paid\":").append(placedNode.paidVariants);
                 sb.append(",\"legacy\":").append(placedNode.legacyCount);
                 sb.append(",\"batch\":").append(placedNode.batchOrder);
@@ -1792,7 +1838,7 @@ public final class SimulationEngine {
             Map<String, Object> mapAsMap = MiniJson.asMap(MiniJson.parse(str));
             if (mapAsMap.get("nd") instanceof List && mapAsMap.get("st") instanceof Map) {
                 int version = MiniJson.asInt(mapAsMap.get("v"), 1);
-                if (version < 1 || version > 4) return false;
+                if (version < 1 || version > 5) return false;
                 if (!(mapAsMap.get("v") instanceof Number) || !(mapAsMap.get("tp") instanceof Map)) return false;
                 java.util.Set<Integer> ids = new java.util.HashSet<>();
                 for (Object obj : MiniJson.asList(mapAsMap.get("nd"))) {
@@ -1926,6 +1972,8 @@ public final class SimulationEngine {
                             }
                             int cap=MiniJson.asInt(mapAsMap2.get("limit"),0);
                             placedNode.parallelLimit=m.isMulti && (cap==1||cap==4||cap==16)?cap:0;
+                            int mVal=MiniJson.asInt(mapAsMap2.get("mode"),0);
+                            placedNode.mode=m.isMulti && mVal>=0 && mVal<=3?mVal:0;
                             placedNode.cpu = placedNode.orderItem<0 && MiniJson.asBool(mapAsMap2.get("cpu"),false);
                             if (placedNode.id >= this.nextNodeId) {
                                 this.nextNodeId = placedNode.id + 1;

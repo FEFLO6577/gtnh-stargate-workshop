@@ -16,7 +16,7 @@ final class CraftingCPU {
         double[] out=j.buffer.clone();
         for(Step t:j.steps){
             for(int k=0;k<t.r.inItems.length;k++)out[t.r.inItems[k]]-=t.left*t.r.inQtys[k];
-            for(int k=0;k<t.r.outItems.length;k++)out[t.r.outItems[k]]+=t.left*t.r.outQtys[k];
+            for(int k=0;k<t.r.outItems.length;k++)out[t.r.outItems[k]]+=t.left*t.r.outQtys[k]*SimulationEngine.effectiveChance(t.r,k,t.node.mode);
         }
         return out;
     }
@@ -69,7 +69,7 @@ final class CraftingCPU {
                     RecipeDef r=s.recipes[idx];
                     if (r.eu<0 || r.steam<0 || r.coilReq>s.coilTier ||
                         !s.supports(s.machines[n.machineIdx],n.voltageTier,r)) continue;
-                    for(int k=0;k<r.outItems.length;k++) if (r.outItems[k]==item && r.outQtys[k]>0) {
+                    for(int k=0;k<r.outItems.length;k++) if (r.outItems[k]==item && r.outQtys[k]>0 && r.outChances[k]>=1.0-1e-9) {
                         seen.add(idx);
                         choices.add(new Step(n,r,Math.max(1,Math.ceil(qty/r.outQtys[k]-1e-10))));
                     }
@@ -92,7 +92,7 @@ final class CraftingCPU {
                     while(job.steps.size()>size) job.steps.removeLast();
                     continue;
                 }
-                for(int k=0;k<r.outItems.length;k++) extras[r.outItems[k]]+=r.outQtys[k]*step.left;
+                for(int k=0;k<r.outItems.length;k++) if (r.outChances[k]>=1.0-1e-9) extras[r.outItems[k]]+=r.outQtys[k]*step.left;
                 extras[item]=Math.max(0,extras[item]-qty);
                 job.steps.addLast(step);
                 break;
@@ -158,7 +158,7 @@ final class CraftingCPU {
         }
         for(int k=0;k<r.outItems.length;k++) {
             int i=r.outItems[k];
-            double qty=count*r.outQtys[k];
+            double qty=count*r.outQtys[k]*SimulationEngine.effectiveChance(r,k,step.node.mode);
             j.buffer[i]+=qty;
             s.totalProduced[i]+=qty;
             s.tempProd[i]+=qty/dt;
@@ -212,7 +212,7 @@ final class CraftingCPU {
                 RecipeDef r=s.recipes[idx];
                 if(r.eu<0 || r.steam<0 || !s.supports(s.machines[n.machineIdx],n.voltageTier,r)){valid=false;break;}
                 for(int k=0;k<r.inItems.length;k++) if((check[r.inItems[k]]-=left*r.inQtys[k]) < -1e-5) valid=false;
-                for(int k=0;k<r.outItems.length;k++)check[r.outItems[k]]+=left*r.outQtys[k];
+                for(int k=0;k<r.outItems.length;k++)check[r.outItems[k]]+=left*r.outQtys[k]*SimulationEngine.effectiveChance(r,k,n.mode);
                 j.steps.add(new Step(n,r,left));
             }
             if(valid && !j.steps.isEmpty()){queue.add(j);reserve(j);}else release(j);

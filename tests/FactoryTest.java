@@ -68,7 +68,7 @@ public final class FactoryTest {
         clear();Arrays.fill(s.stock,100);ok(s.placeMachine(0,0,0,"bender","r_plate_iron",3));
         a=s.nodes.get(0);ok(s.addStackCopy(a.id));eq(get("circ_mv"),96);reload();ok(s.removeNode(a.id));eq(get("circ_mv"),100);
         clear();a=node("macerator","r_smelt_basic");node("gtnl_steam_circuit","r_circ_lv").voltageTier=4;
-        String old=s.exportSaveJson().replace("\"v\":4","\"v\":2").replace(",\"legacy\":0","");
+        String old=s.exportSaveJson().replace("\"v\":5","\"v\":2").replace(",\"legacy\":0","").replace(",\"mode\":0","");
         check(s.importSaveJson(old,false),"v2 import");eq(s.nodes.get(1).voltageTier,0);check(!s.nodes.get(0).enabled,"unsafe migrated recipe");
         ok(s.removeNode(a.id));eq(get("steel"),8);eq(get("hull_lv"),0);
         check(!s.importSaveJson("{\"nd\":[]}",false),"incomplete save");eq(get("steel"),8);
@@ -93,6 +93,64 @@ public final class FactoryTest {
         clear();a=node("coke_oven","r_coke_coal");give("coal",100);
         fail(s.craft("parallel","-1",a.id));ok(s.craft("parallel","1",a.id));
         reload();eq(s.nodes.get(0).parallelLimit,1);
+        // v1.6.0: multiblock work modes & chance outputs
+        clear();var single=node("steam_furnace","r_smelt_basic");
+        fail(s.craft("mode","1",single.id));
+        var wash=node("industrial_washer","p16_d20ee2819fe71b");
+        fail(s.craft("mode","4",wash.id));fail(s.craft("mode","-1",wash.id));
+        ok(s.craft("mode","0",wash.id));
+        give("crushed_iron",1000);give("water",1000000);give("antimatter",100000);give("naq_fuel_5",100000);node("gtnl_artificial_star","r_gen_star");
+        s.tick(1);double baseRatio=s.totalProduced[id("dust_nickel")]/s.totalProduced[id("washed_iron")];
+        check(Math.abs(baseRatio-0.1111)<1e-3,"base chance ratio "+baseRatio);
+        double stdRate=wash.cyclesPerSec, stdEu=Math.abs(wash.euFlow);
+        ok(s.craft("mode","1",wash.id));s.tick(1);
+        check(wash.cyclesPerSec>stdRate*1.15 && Math.abs(wash.euFlow)>stdEu*1.3,"turbo speed/eu");
+        ok(s.craft("mode","2",wash.id));s.tick(1);
+        check(wash.cyclesPerSec<stdRate*0.75 && Math.abs(wash.euFlow)<stdEu*0.7,"eco speed/eu");
+        ok(s.craft("mode","3",wash.id));
+        Arrays.fill(s.totalProduced,0);give("crushed_iron",1000);give("water",1000000);
+        s.tick(1);double boostRatio=s.totalProduced[id("dust_nickel")]/s.totalProduced[id("washed_iron")];
+        check(Math.abs(boostRatio-0.1111*1.35)<1e-3,"boosted chance ratio "+boostRatio);
+        reload();eq(s.nodes.get(1).mode,3);
+        // Save v4 backward compatibility (missing mode defaults to 0)
+        String v4save=s.exportSaveJson().replace("\"v\":5","\"v\":4").replace(",\"mode\":3","");
+        check(s.importSaveJson(v4save,false),"v4 import");eq(s.nodes.get(1).mode,0);
+        // Chance output capped at 100%
+        clear();var sifter=node("digester","p16_sift_monazite");sifter.voltageTier=6;
+        ok(s.craft("mode","3",sifter.id));give("monazite_mud",100000);give("antimatter",100000);give("naq_fuel_5",100000);node("gtnl_artificial_star","r_gen_star");
+        s.tick(1);
+        check(s.totalProduced[id("rare_earth_cl")]/500.0 <= (sifter.cyclesPerSec+1e-9),"chance cap <= 100%");
+        check(Math.abs(s.totalProduced[id("rare_earth_cl")]/500.0 - sifter.cyclesPerSec)<1e-5,"chance cap == 100%");
+        // CraftingCPU must not rely on low-chance byproduct as guaranteed source
+        clear();wash=node("industrial_washer","p16_d20ee2819fe71b");
+        give("crushed_iron",100);give("water",100000);
+        ok(s.craft("link","",wash.id));
+        fail(s.craft("plan","dust_nickel",1));
+        ok(s.craft("submit","washed_iron",1));
+        fail(s.craft("mode","3",wash.id));
+        // End-to-end progression smoke: Plat -> Rare -> Naq -> Stargate
+        String[][] chain={
+            {"r_plat_aqua","r_plat_dissolve","r_plat_nh4cl","r_plat_precip","r_plat_ingot"},
+            {"r_mona_digest","r_mona_cl","r_mona_sep","r_sm_magnet"},
+            {"r_naq_leach","r_naq_activate","r_naq_fuel_2","p16_naq_refine_mk3"},
+            {"r_giga_chad","r_sg_parts","r_sg_core","r_stargate_final"}
+        };
+        String[] chainTargets={"platinum","sm_magnet","naq_fuel_3","stargate"};
+        for(int seg=0;seg<chain.length;seg++){
+            clear();s.currentTier=15;s.coilTier=4;Arrays.fill(s.stock,1e7);
+            s.stock[id(chainTargets[seg])]=0;
+            node("gtnl_artificial_star","r_gen_star");
+            for(String rid:chain[seg]){
+                var rec=s.recipes[s.recipeMap.get(rid)];
+                String mid=null;
+                for(var md:s.machines) for(int ai:md.allowedRecipes) if(ai==rec.idx && mid==null) mid=md.id;
+                check(mid!=null,"machine for "+rid);
+                var pn=node(mid,rid);pn.voltageTier=Math.max(s.machines[pn.machineIdx].minTier,rec.tier);
+            }
+            for(int t=0;t<40;t++)s.tick(1);
+            check(get(chainTargets[seg])>0,"chain segment "+seg+" target "+chainTargets[seg]);
+            if(seg==3) check(s.stargateBuilt,"stargateBuilt flag");
+        }
         if(args.length>1) {
             clear();a=node("steam_compressor","r_plate_iron");give("iron",10);give("steam",10000);
             ok(s.craft("link","",a.id));

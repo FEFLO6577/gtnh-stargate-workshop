@@ -101,7 +101,7 @@
       if (it) items.push([it.idx, v, id === 'iron' ? 2 : (id === 'steam' ? 180 : 0), id === 'iron' ? 2 : 0, 0, v, id === 'water' || id === 'steam' ? 1 : 0, it.fluid ? 100000 : 5000]);
     }
     const mkNode = (id, z, x, y, mId, rId, vt) => [
-      id, z, x, y, catalog.machineById[mId].idx, catalog.recipeById[rId].idx, vt, 0, 1, 1, 1, -1, 0.5, 0, 1, 0.4
+      id, z, x, y, catalog.machineById[mId].idx, catalog.recipeById[rId].idx, vt, 0, 1, 1, 1, -1, 0.5, 0, 1, 0.4, -1, 0, 0, 0, 0, 0, 0
     ];
     mockState = {
       tier: 0, coil: 0, bee: 0, crop: 1, gf: 0, eoh: [1,1,1,0], storMult: 1,
@@ -139,8 +139,23 @@
       const m = catalog.machineById[mId];
       const r = rId ? catalog.recipeById[rId] : catalog.recipes.find(x => x.machines.includes(mId));
       const nid = mockState.nodes.length + 10;
-      mockState.nodes.push([nid, z, x, y, m.idx, r ? r.idx : -1, Math.max(m.minTier, vt || 0), 0, 1, 1, 1, -1, 0.5, 0, 0, 0]);
+      mockState.nodes.push([nid, z, x, y, m.idx, r ? r.idx : -1, Math.max(m.minTier, vt || 0), 0, 1, 1, 1, -1, 0.5, 0, 0, 0, -1, 0, 0, 0, 0, 0, 0]);
       return { ok: true, msg: `已部署 ${m.name}`, id: nid };
+    }
+    if (fn === 'craft') {
+      const [action, val, nid] = args;
+      const n = mockState.nodes.find(a => a[0] === nid);
+      if (action === 'mode' && n) {
+        const m = catalog.machines[n[4]];
+        if (m.kind !== 'multi') return { ok: false, msg: '仅多方块支持工作模式切换' };
+        n[22] = Math.max(0, Math.min(3, Number(val) || 0));
+        return { ok: true, msg: `已切换为${MODE_META[n[22]].name}`, id: nid };
+      }
+      if (action === 'parallel' && n) {
+        n[21] = Number(val) || 0;
+        return { ok: true, msg: '已调整并行', id: nid };
+      }
+      return { ok: false, msg: '自动合成需要 Android 模拟引擎' };
     }
     if (fn === 'program') {
       const n = mockState.nodes.find(n=>n[0]===args[0]);
@@ -315,11 +330,31 @@
     }).join('');
   }
 
+  const MODE_META = [
+    { name: '标准', desc: '100% 速度 · 100% 能耗 · 100% 并行 · 100% 副产', chanceMult: 1.0 },
+    { name: '高速', desc: '160% 速度 · 145% 能耗 · 75% 并行 · 90% 副产', chanceMult: 0.9 },
+    { name: '节能', desc: '70% 速度 · 65% 能耗 · 100% 并行 · 100% 副产', chanceMult: 1.0 },
+    { name: '富集', desc: '85% 速度 · 120% 能耗 · 100% 并行 · 135% 副产', chanceMult: 1.35 },
+  ];
+
+  function chanceText(r, id, mode = 0) {
+    const raw = r.outChance?.[id];
+    if (raw == null || raw >= 10000) return '';
+    const mult = MODE_META[mode]?.chanceMult || 1;
+    const pct = Math.min(100, (raw / 100) * mult);
+    return ` (${pct >= 100 ? '100' : pct.toFixed(pct % 1 === 0 ? 0 : 1)}%)`;
+  }
+
+  function outText(r, mode = 0) {
+    return Object.entries(r.out).map(([id, q]) => `${catalog.itemById[id].name}×${fmt(q)}${chanceText(r, id, mode)}`).join(' + ')
+      || (r.eu < 0 ? `发电 +${fmt(-r.eu)} EU/t` : '产蒸汽');
+  }
+
   function unpackNode(arr) {
     return {
       id: arr[0], zone: arr[1], x: arr[2], y: arr[3], mIdx: arr[4], rIdx: arr[5],
       vTier: arr[6], pCores: arr[7], stack: arr[8], en: arr[9] === 1,
-      status: arr[10], bItem: arr[11], cps: arr[12], euFlow: arr[13], ws: arr[14] === 1, prog: arr[15], order: arr[16] ?? -1, target: arr[17] || 0, steam: arr[18] || 0, batch: arr[19] === 1, cpu: arr[20] === 1, limit:arr[21]||0,
+      status: arr[10], bItem: arr[11], cps: arr[12], euFlow: arr[13], ws: arr[14] === 1, prog: arr[15], order: arr[16] ?? -1, target: arr[17] || 0, steam: arr[18] || 0, batch: arr[19] === 1, cpu: arr[20] === 1, limit:arr[21]||0, mode:arr[22]||0,
     };
   }
 
@@ -690,7 +725,7 @@
   }
 
   function nodeKey(n) {
-    return [n.id,n.mIdx,n.rIdx,n.en,n.pCores,n.stack,n.vTier,n.order,n.batch,n.cpu,n.limit,snap.tier].join('/');
+    return [n.id,n.mIdx,n.rIdx,n.en,n.pCores,n.stack,n.vTier,n.order,n.batch,n.cpu,n.limit,n.mode,snap.tier].join('/');
   }
 
   function rateLabel(n) {
@@ -786,14 +821,14 @@
     const recHtml = allowed.map(rec => {
       const cur = rec.idx === n.rIdx;
       const inP = Object.entries(rec.in).map(([id, q]) => `${catalog.itemById[id].name}×${fmt(q)}`).join(' + ') || '无原料';
-      const outP = Object.entries(rec.out).map(([id, q]) => `${catalog.itemById[id].name}×${fmt(q)}`).join(' + ') || (rec.eu < 0 ? `发电 +${fmt(-rec.eu)} EU/t` : '产蒸汽');
+      const outP = outText(rec, n.mode);
       const rt = catalog.tiers[Math.min(rec.tier, catalog.tiers.length - 1)];
       return `<button data-set-rec="${rec.id}" class="rec-btn ${cur ? 'active' : ''}">
         <div class="card-row">
           <span style="font-weight:700;font-size:12.5px;color:var(--fg);">${rec.circuit!=null?'[电路 '+rec.circuit+'] ':''}${esc(rec.name)}</span>
           <span class="tier-chip" style="color:${rt.color};">${n.vTier < 2 && rec.steam > 0 ? '蒸汽 ' + rec.steam + ' L/s' : rt.code}${rec.eu > 0 && !(n.vTier < 2 && rec.steam > 0) ? ' · ' + fmt(rec.eu) + 'EU/t' : ''}</span>
         </div>
-        <div class="sub tnum">${rec.sourceMap?'2.9.2 · ':''}${rec.die?esc(rec.die)+' · ':''}${esc(inP)} → ${esc(outP)} (基础 ${fmt(rec.eu<0 || rec.steam<0 ? rec.dur : Math.min(rec.dur,Math.sqrt(2*rec.dur)))}s)</div>
+        <div class="sub tnum">${rec.sourceMap?'2.9.2 · ':''}${rec.outChance?'概率副产 · ':''}${rec.die?esc(rec.die)+' · ':''}${esc(inP)} → ${esc(outP)} (基础 ${fmt(rec.eu<0 || rec.steam<0 ? rec.dur : Math.min(rec.dur,Math.sqrt(2*rec.dur)))}s)</div>
       </button>`;
     }).join('');
 
@@ -834,7 +869,15 @@
           <button id="cpuJobs" class="btn">合成终端</button>
         </div>
         <div class="sub">${n.vTier<2?'全厂蒸汽分配':'无线供电 · 无线损'} · ${n.cpu?'下单时自动换配方，手选配方优先':'接入后仅按 ME 任务生产'}</div>
-        ${m.kind==='multi'?`<select id="parallelCap" class="search-input" aria-label="并行上限">${[0,1,4,16].map(v=>`<option value="${v}" ${n.limit===v?'selected':''}>并行上限 · ${v||'全部'}${v?' 路':''}</option>`).join('')}</select>`:''}
+        ${m.kind==='multi'?`
+          <div class="mode-wrap">
+            <div class="micro-code mono">WORK MODE // ${MODE_META[n.mode].name}</div>
+            <div class="mode-bar" role="group" aria-label="多方块工作模式">
+              ${MODE_META.map((mm, idx) => `<button data-set-mode="${idx}" class="mode-btn ${n.mode===idx?'active':''}">${mm.name}</button>`).join('')}
+            </div>
+            <div class="sub tnum">${MODE_META[n.mode].desc}</div>
+          </div>
+          <select id="parallelCap" class="search-input" aria-label="并行上限">${[0,1,4,16].map(v=>`<option value="${v}" ${n.limit===v?'selected':''}>并行上限 · ${v||'全部'}${v?' 路':''}</option>`).join('')}</select>`:''}
         ${canUpgrade?`<button id="raiseTier" class="btn" ${snap.tier<=n.vTier?'disabled':''}>升至 ${next.code} · ${catalog.tiers[Math.max(2,n.vTier+1)].code} 电路 × ${2*n.stack}</button>`:''}
         ${confirmRemoveNodeId === n.id
           ? `<div class="card alert-err" style="padding:8px 10px;gap:6px;">
@@ -862,6 +905,9 @@
     };
     const cap=body.querySelector('#parallelCap');
     if(cap)cap.onchange=()=>change('parallel',cap.value);
+    body.querySelectorAll('[data-set-mode]').forEach(btn=>{
+      btn.onclick=()=>change('mode',btn.dataset.setMode);
+    });
     body.querySelector('#linkCpu').onclick=()=>change('link');
     body.querySelector('#cpuJobs').onclick=()=>terminal();
     const raise=body.querySelector('#raiseTier');
@@ -996,7 +1042,10 @@
         <div class="io-pills" style="margin-top:2px;">
           ${Object.entries(r.in).map(([id,q]) => `<span class="io-pill">${esc(catalog.itemById[id].name)}×${fmt(q)}</span>`).join('') || '<span class="io-pill">无原料</span>'}
           <span class="sub">→</span>
-          ${Object.entries(r.out).map(([id,q]) => `<span class="io-pill out">${esc(catalog.itemById[id].name)}×${fmt(q)}</span>`).join('')}
+          ${Object.entries(r.out).map(([id,q]) => {
+            const ct = chanceText(r, id, 0);
+            return `<span class="io-pill ${ct?'chance':'out'}">${esc(catalog.itemById[id].name)}×${fmt(q)}${ct}</span>`;
+          }).join('')}
         </div>
       </div>`;
     }).join('') || '<div class="sub">暂无相关配方</div>';
@@ -1195,7 +1244,7 @@
         ${result.ok?`<div class="card">整批入库（含余料） ${pairs(result.delivery)}</div>`:''}
         <div class="card">预留库存 ${pairs(p.held)||'无'}</div>
         <div class="sub">加工步骤 · ${p.steps.length}</div>
-        ${p.steps.map(([id,r,q])=>`<div class="card">#${id} · ${esc(catalog.recipeById[r].name)} × ${fmt(q)}</div>`).join('')}`;
+        ${p.steps.map(([id,r,q])=>`<div class="card">#${id} · ${esc(catalog.recipeById[r].name)} × ${fmt(q)}${catalog.recipeById[r].outChance?'<span class="sub"> · 含概率副产物（按期望计入）</span>':''}</div>`).join('')}`;
       if(result.ok)el('submitJob').onclick=()=>plan(true);
       dest.querySelectorAll('[data-part]').forEach(b=>b.onclick=()=>openItemSheet(catalog.items[+b.dataset.part].id));
     }

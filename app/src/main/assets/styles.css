@@ -434,6 +434,21 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .io-pill.missing { color: var(--err); background: var(--err-dim); border-bottom-color: var(--err); }
 .io-pill.warn { color: var(--warn); background: var(--warn-dim); border-bottom-color: var(--warn); }
 .io-pill.out { border-bottom-color: var(--accent-ink); }
+.io-pill.chance { color: var(--warn); background: var(--warn-dim); border: 1px dashed var(--warn); border-bottom-style: dashed; }
+
+.mode-wrap { display: flex; flex-direction: column; gap: 5px; margin-top: 4px; }
+.mode-wrap .micro-code { line-height: 1.35; }
+.mode-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.mode-btn {
+  padding: 6px 4px; font-size: 11.5px; font-weight: 800; letter-spacing: 0.02em;
+  background: var(--surface-2); color: var(--fg-2);
+  border: 1px solid var(--line-strong);
+  text-align: center;
+}
+.mode-btn.active {
+  background: var(--accent); color: var(--accent-fg); border-color: #141517;
+}
+.mode-btn:active { transform: translateY(1px); }
 
 /* Status square LED */
 .dot { width: 6px; height: 6px; flex-shrink: 0; display: inline-block; }
@@ -514,9 +529,9 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 
 /* Terminal Toast Strip — positioned cleanly below HUD header */
 .toast-layer {
-  position: fixed; top: 98px; left: 50%; transform: translateX(-50%);
+  position: fixed; bottom: 68px; left: 50%; transform: translateX(-50%);
   z-index: 60; pointer-events: none; width: 92%; max-width: 420px;
-  display: flex; flex-direction: column; align-items: center; gap: 5px;
+  display: flex; flex-direction: column-reverse; align-items: center; gap: 5px;
 }
 .toast-pill {
   width: fit-content; max-width: 100%; padding: 7px 12px;

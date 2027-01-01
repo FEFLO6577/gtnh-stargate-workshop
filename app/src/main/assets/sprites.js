@@ -183,13 +183,13 @@ window.GTSprites = (() => {
       // Spinning twin gears / rotor
       ctx.translate(cx, cy);
       if (active) ctx.rotate(timeSec * (sp === 'centrifuge' ? 5 : 2.5));
-      ctx.strokeStyle = active ? '#38bdf8' : '#64748b';
+      ctx.strokeStyle = active ? '#e8dc00' : '#64748b';
       ctx.lineWidth = Math.max(1.5, fw * 0.08);
       ctx.beginPath(); ctx.arc(0, 0, fw * 0.26, 0, Math.PI * 2); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(-fw * 0.3, 0); ctx.lineTo(fw * 0.3, 0); ctx.moveTo(0, -fw * 0.3); ctx.lineTo(0, fw * 0.3); ctx.stroke();
     } else if (sp === 'chem' || sp === 'distillery' || sp === 'electrolyzer') {
       // Glass vessel + bubbling fluid
-      ctx.fillStyle = active ? (sp === 'electrolyzer' ? '#facc15' : '#22c55e') : '#475569';
+      ctx.fillStyle = active ? (sp === 'electrolyzer' ? '#facc15' : '#32c37a') : '#475569';
       ctx.fillRect(fx + fw * 0.24, fy + fh * 0.38, fw * 0.52, fh * 0.44);
       ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 1.4;
       ctx.strokeRect(fx + fw * 0.22, fy + fh * 0.18, fw * 0.56, fh * 0.66);
@@ -205,7 +205,7 @@ window.GTSprites = (() => {
       ctx.fillStyle = '#facc15';
       ctx.fillRect(fx + fw * 0.32, fy + fh * 0.48, fw * 0.36, fh * 0.2);
       if (active) {
-        ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 1.5;
+        ctx.strokeStyle = '#e8dc00'; ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.moveTo(cx, fy + 2); ctx.lineTo(cx, cy + 2); ctx.stroke();
       }
     } else if (sp === 'turbine' || sp === 'generator') {
@@ -228,7 +228,7 @@ window.GTSprites = (() => {
       // Drill / Pump / Bender vertical press
       ctx.fillStyle = '#94a3b8';
       ctx.fillRect(fx + fw * 0.25, fy + fh * 0.15, fw * 0.5, fh * 0.28);
-      ctx.fillStyle = active ? '#38bdf8' : '#64748b';
+      ctx.fillStyle = active ? '#e8dc00' : '#64748b';
       ctx.beginPath();
       ctx.moveTo(cx - fw * 0.22, fy + fh * 0.45);
       ctx.lineTo(cx + fw * 0.22, fy + fh * 0.45);
@@ -269,7 +269,7 @@ window.GTSprites = (() => {
     ctx.fillStyle = rightC; ctx.fill(); ctx.stroke();
   }
 
-  const COIL_COLORS = ['#d97706', '#facc15', '#38bdf8', '#22c55e', '#c084fc'];
+  const COIL_COLORS = ['#b45309', '#e8dc00', '#94a3b8', '#32c37a', '#d97706'];
 
   function drawMultiMachine(ctx, x, y, wPx, hPx, machine, tierColor, active, timeSec, extra) {
     const cx = x + wPx * 0.5;
@@ -304,7 +304,7 @@ window.GTSprites = (() => {
         ctx.beginPath(); ctx.ellipse(cx, cy - baseH * 1.15, rx * 0.35, ry * 0.35, 0, 0, Math.PI * 2); ctx.fill();
       }
     } else if (sp === 'steam_multi' || sp === 'solar_boiler') {
-      const c = sp === 'solar_boiler' ? '#38bdf8' : '#c5874b';
+      const c = sp === 'solar_boiler' ? '#94a3b8' : '#c5874b';
       isoBox(ctx, cx, cy, rx, ry, baseH * 0.95, shade(c, 22), c, shade(c, -38));
       isoBox(ctx, cx, cy - baseH * 0.95, rx * 0.65, ry * 0.65, baseH * 0.45, '#e2e8f0', '#94a3b8', '#64748b');
     } else if (sp === 'distil_tower') {
@@ -314,16 +314,16 @@ window.GTSprites = (() => {
     } else if (sp === 'lcr' || sp === 'mega_chem' || sp === 'icd' || sp === 'digester') {
       const c = sp === 'icd' ? '#10b981' : (sp === 'digester' ? '#84cc16' : '#64748b');
       isoBox(ctx, cx, cy, rx, ry, baseH * 0.45, shade(c, 20), c, shade(c, -35));
-      isoBox(ctx, cx, cy - baseH * 0.45, rx * 0.78, ry * 0.78, baseH * 0.75, 'rgba(56,189,248,0.65)', 'rgba(34,197,94,0.55)', 'rgba(14,165,233,0.55)');
+      isoBox(ctx, cx, cy - baseH * 0.45, rx * 0.78, ry * 0.78, baseH * 0.75, 'rgba(232,220,0,0.48)', 'rgba(50,195,122,0.42)', 'rgba(212,200,0,0.38)');
       isoBox(ctx, cx, cy - baseH * 1.2, rx * 0.85, ry * 0.85, baseH * 0.25, '#cbd5e1', '#94a3b8', '#64748b');
     } else if (sp === 'fusion' || sp === 'stargate' || sp === 'godforge' || sp === 'eoh' || sp === 'dyson' || sp === 'artificial_star') {
       // Iconic Megastructure Rings & Cosmic Core!
       const ringR = Math.min(wPx, hPx) * 0.36;
       const my = y + hPx * 0.5;
-      const ringCol = sp === 'godforge' ? '#f59e0b' : (sp === 'fusion' ? '#e879f9' : (sp === 'stargate' ? '#38bdf8' : (sp === 'eoh' ? '#818cf8' : '#fb923c')));
+      const ringCol = sp === 'godforge' ? '#f59e0b' : (sp === 'fusion' ? '#e8dc00' : (sp === 'stargate' ? '#f4f4f0' : (sp === 'eoh' ? '#cbd5e1' : '#d97706')));
       // Outer energy halo
       const grad = ctx.createRadialGradient(cx, my, ringR * 0.2, cx, my, ringR * 1.25);
-      grad.addColorStop(0, sp === 'stargate' ? `rgba(56,189,248,${glow})` : `rgba(245,158,11,${glow * 0.65})`);
+      grad.addColorStop(0, sp === 'stargate' ? `rgba(236,236,230,${glow * 0.8})` : `rgba(232,220,0,${glow * 0.6})`);
       grad.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = grad;
       ctx.beginPath(); ctx.arc(cx, my, ringR * 1.25, 0, Math.PI * 2); ctx.fill();
@@ -344,22 +344,22 @@ window.GTSprites = (() => {
       ctx.setLineDash([]);
 
       // Core star / vortex
-      ctx.fillStyle = sp === 'stargate' ? '#e0f2fe' : '#fef08a';
+      ctx.fillStyle = sp === 'stargate' ? '#f4f4f0' : '#ece000';
       ctx.beginPath(); ctx.arc(0, 0, ringR * (sp === 'stargate' ? 0.55 : 0.28), 0, Math.PI * 2); ctx.fill();
       ctx.restore();
     } else if (sp === 'water_plant') {
-      isoBox(ctx, cx, cy, rx, ry, baseH * 0.6, '#e0f2fe', '#38bdf8', '#0284c7');
+      isoBox(ctx, cx, cy, rx, ry, baseH * 0.6, '#e2e8f0', '#94a3b8', '#475569');
       // 8 purification ring dots
       const tuned = (extra && extra.waterTuned) || [];
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * Math.PI * 2;
         const dx = cx + Math.cos(a) * rx * 0.72;
         const dy = cy - baseH * 0.75 + Math.sin(a) * ry * 0.72;
-        ctx.fillStyle = tuned[i] ? '#22d3ee' : '#334155';
+        ctx.fillStyle = tuned[i] ? '#e8dc00' : '#334155';
         ctx.beginPath(); ctx.arc(dx, dy, 3, 0, Math.PI * 2); ctx.fill();
       }
     } else if (sp === 'thaum' || sp === 'magic_matrix' || sp === 'blood_altar' || sp === 'botania' || sp === 'chaos') {
-      const mc = sp === 'blood_altar' ? '#dc2626' : (sp === 'botania' ? '#22c55e' : (sp === 'chaos' ? '#f59e0b' : '#a855f7'));
+      const mc = sp === 'blood_altar' ? '#dc2626' : (sp === 'botania' ? '#32c37a' : (sp === 'chaos' ? '#f59e0b' : '#94a3b8'));
       isoBox(ctx, cx, cy, rx * 0.9, ry * 0.9, baseH * 0.5, '#334155', '#1e293b', '#0f172a');
       ctx.save();
       ctx.translate(cx, cy - baseH * 0.95);
@@ -375,7 +375,7 @@ window.GTSprites = (() => {
       isoBox(ctx, cx, cy, rx, ry, baseH * 0.48, '#4ade80', '#713f12', '#451a03');
       if (sp === 'eden' || sp === 'eye_of_wood') {
         ctx.beginPath(); ctx.arc(cx, cy - baseH * 0.65, rx * 0.68, Math.PI, 0);
-        ctx.fillStyle = sp === 'eden' ? 'rgba(56,189,248,0.28)' : 'rgba(74,222,128,0.35)';
+        ctx.fillStyle = sp === 'eden' ? 'rgba(236,236,230,0.22)' : 'rgba(50,195,122,0.28)';
         ctx.fill();
         ctx.strokeStyle = gc; ctx.lineWidth = 2; ctx.stroke();
       } else {
@@ -383,7 +383,7 @@ window.GTSprites = (() => {
       }
     } else {
       // Assline / Tentacle / Miracle Top / DTPF / QFT / Space Elevator / Void Miner
-      const accent = tierColor || '#38bdf8';
+      const accent = tierColor || '#e8dc00';
       isoBox(ctx, cx, cy, rx, ry, baseH * 0.55, '#475569', '#334155', '#1e293b');
       isoBox(ctx, cx, cy - baseH * 0.55, rx * 0.78, ry * 0.78, baseH * 0.65, shade(accent, 25), accent, shade(accent, -45));
       if (active) {

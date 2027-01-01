@@ -46,7 +46,19 @@ const assert=require('node:assert/strict'), path=require('node:path');
  assert(!await el('#confirmTile').isVisible());
  await grid(270,252);await el('#confirmTile').waitFor();await tap('#confirmTile');
  assert(!await el('#brushBanner').isVisible());
- await grid(270,252);await el('#orderBtn').waitFor();await tap('#sheetCloseBtn');
+ await grid(270,252);await el('#orderBtn').waitFor();
+ // v1.6.0: singleblock must NOT show multiblock mode bar
+ assert.equal(await el('[data-set-mode]').count(),0);
+ await tap('#sheetCloseBtn');
+ // open a multiblock (coke_oven #5) from lines tab and verify mode switching
+ await tap('[data-tab=lines]');
+ await el('[data-line-node="5"]').tap();
+ await el('[data-set-mode="3"]').waitFor();
+ await tap('[data-set-mode="3"]');
+ assert(await el('[data-set-mode="3"]').evaluate(e=>e.classList.contains('active')));
+ await page.waitForTimeout(300);await page.screenshot({path:'build/mode.png'});
+ await tap('#sheetCloseBtn');
+ await tap('[data-tab=grid]');
  await tap('[data-tab=special]');await tap('[data-spec="storage|0"]');
  assert.match(await el('#sheetBody').innerText(),/钢锭/);
  assert(await el('#doUpgrade').isDisabled());
