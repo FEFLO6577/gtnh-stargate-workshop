@@ -84,6 +84,8 @@
             <span id="zoneInfoBadge" class="grid-badge mono tnum">12x12 / 6 UNIT</span>
             <button id="flowToggleBtn" class="grid-badge toggle-btn">物流示意: 开</button>
           </div>
+          <div id="pinHud" class="pin-hud hidden" aria-label="收藏物品实时监控"></div>
+          <div id="gridTooltip" class="grid-tooltip hidden" aria-hidden="true"></div>
 
           <div class="grid-float-bottom">
             <div id="brushBanner" class="hidden brush-banner">
@@ -119,7 +121,9 @@
       <!-- TAB 2: 产线总览 & 瓶颈诊断 -->
       <section id="view-lines" class="view hidden">
         <div class="scroll-view">
-          <div class="ops-head"><strong>产线监控</strong><span id="lineSummary"></span></div><div id="lineFilters" class="filter-strip"></div>
+          <div class="ops-head"><strong>产线监控</strong><span id="lineSummary"></span></div>
+          <input id="lineSearch" class="search-input" placeholder="检索产线（机器名、配方、产物、分区）" />
+          <div id="lineFilters" class="filter-strip"></div>
           <div id="linesList" class="stack-list"></div>
         </div>
       </section>

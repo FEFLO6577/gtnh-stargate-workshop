@@ -18,6 +18,7 @@ window.GTGrid = (() => {
   let getState = null;
   let onCellTap = null;
   let onNodeTap = null;
+  let onHover = null;
 
   // Pointer & pinch tracking
   const activePointers = new Map();
@@ -73,6 +74,7 @@ window.GTGrid = (() => {
     getState = opts.getState;
     onCellTap = opts.onCellTap;
     onNodeTap = opts.onNodeTap;
+    onHover = opts.onHover || null;
     resize();
     bindEvents();
   }
@@ -89,6 +91,12 @@ window.GTGrid = (() => {
 
   function centerView(gridDim) {
     const dim = gridDim || 12;
+    if (width >= 760 && height >= 480) {
+      tileSize = Math.max(36, Math.min(64, Math.floor(Math.min((width - 140) / dim, (height - 64) / dim))));
+      camX = Math.round((width - dim * tileSize) * 0.5);
+      camY = Math.round((height - dim * tileSize) * 0.5);
+      return;
+    }
     tileSize = Math.max(36, Math.min(58, Math.floor((Math.min(width, height) - 44) / Math.min(dim, 8))));
     camX = Math.round((width - dim * tileSize) * 0.5);
     camY = Math.round((height - dim * tileSize) * 0.5);
@@ -103,12 +111,59 @@ window.GTGrid = (() => {
     camY = Math.round(height * 0.5 - cy);
   }
 
-  function zoomBy(factor) {
+  function zoomBy(factor, anchorX, anchorY) {
     const oldTile = tileSize;
-    tileSize = Math.max(26, Math.min(84, Math.round(tileSize * factor)));
-    const cx = width * 0.5, cy = height * 0.5;
+    tileSize = Math.max(26, Math.min(92, Math.round(tileSize * factor)));
+    const cx = typeof anchorX === 'number' ? anchorX : width * 0.5;
+    const cy = typeof anchorY === 'number' ? anchorY : height * 0.5;
     camX = Math.round(cx - ((cx - camX) / oldTile) * tileSize);
     camY = Math.round(cy - ((cy - camY) / oldTile) * tileSize);
+  }
+
+  function getActiveGhostMachine(st) {
+    if (st.brushMachineId) return st.catalog.machineById[st.brushMachineId] || null;
+    if (st.movingNodeId) {
+      const mn = st.zoneNodes.find(x => x.id === st.movingNodeId);
+      return mn ? st.catalog.machines[mn.mIdx] : null;
+    }
+    return null;
+  }
+
+  function canPlaceAt(st, tx, ty, gm) {
+    const dim = st.snap.zSz[st.zone] || 12;
+    if (!gm || tx < 0 || ty < 0 || tx + gm.w > dim || ty + gm.h > dim) return false;
+    for (let i = 0; i < st.zoneNodes.length; i++) {
+      const n = st.zoneNodes[i];
+      if (st.movingNodeId && n.id === st.movingNodeId) continue;
+      const m = st.catalog.machines[n.mIdx];
+      if (tx < n.x + m.w && tx + gm.w > n.x && ty < n.y + m.h && ty + gm.h > n.y) return false;
+    }
+    return true;
+  }
+
+  function emitHover(px, py) {
+    if (!onHover || !getState) return;
+    if (px < 0 || py < 0 || px > width || py > height) { onHover(null); return; }
+    const st = getState();
+    if (!st || !st.catalog || !st.snap) { onHover(null); return; }
+    const { tx, ty } = screenToTile(px, py);
+    const dim = st.snap.zSz[st.zone] || 12;
+    if (tx < 0 || ty < 0 || tx >= dim || ty >= dim) { onHover(null); return; }
+    const gm = getActiveGhostMachine(st);
+    if (gm) {
+      onHover({ sx: px, sy: py, tx, ty, valid: canPlaceAt(st, tx, ty, gm), brushName: gm.name });
+      return;
+    }
+    const zoneNodes = st.zoneNodes;
+    for (let i = zoneNodes.length - 1; i >= 0; i--) {
+      const n = zoneNodes[i];
+      const m = st.catalog.machines[n.mIdx];
+      if (tx >= n.x && tx < n.x + m.w && ty >= n.y && ty < n.y + m.h) {
+        onHover({ sx: px, sy: py, tx, ty, node: n });
+        return;
+      }
+    }
+    onHover(null);
   }
 
   function setShowFlows(v) { showFlows = !!v; }
@@ -123,16 +178,17 @@ window.GTGrid = (() => {
 
   function bindEvents() {
     canvas.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 && e.button !== 1) return;
       e.preventDefault();
       canvas.setPointerCapture(e.pointerId);
       const rect = canvas.getBoundingClientRect();
       const px = e.clientX - rect.left, py = e.clientY - rect.top;
-      activePointers.set(e.pointerId, { x: px, y: py });
+      activePointers.set(e.pointerId, { x: px, y: py, btn: e.button });
       if (activePointers.size === 1) {
-        dragStart = { x: px, y: py, camX, camY };
+        dragStart = { x: px, y: py, camX, camY, btn: e.button };
         movedDist = 0;
         hoverTile = screenToTile(px, py);
+        if (onHover) onHover(null);
       } else if (activePointers.size === 2) {
         const pts = [...activePointers.values()];
         pinchStartDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
@@ -142,14 +198,20 @@ window.GTGrid = (() => {
     });
 
     canvas.addEventListener('pointermove', (e) => {
-      if (!activePointers.has(e.pointerId)) return;
       const rect = canvas.getBoundingClientRect();
       const px = e.clientX - rect.left, py = e.clientY - rect.top;
+      if (!activePointers.has(e.pointerId)) {
+        if (e.pointerType === 'mouse') {
+          hoverTile = screenToTile(px, py);
+          emitHover(px, py);
+        }
+        return;
+      }
       activePointers.set(e.pointerId, { x: px, y: py });
       if (activePointers.size === 2 && pinchStartDist > 10) {
         const pts = [...activePointers.values()];
         const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-        const target = Math.max(26, Math.min(84, Math.round(pinchStartTile * (dist / pinchStartDist))));
+        const target = Math.max(26, Math.min(92, Math.round(pinchStartTile * (dist / pinchStartDist))));
         if (target !== tileSize) {
           const midX = (pts[0].x + pts[1].x) * 0.5, midY = (pts[0].y + pts[1].y) * 0.5;
           camX = Math.round(midX - ((midX - camX) / tileSize) * target);
@@ -160,10 +222,11 @@ window.GTGrid = (() => {
       } else if (dragStart) {
         const dx = px - dragStart.x, dy = py - dragStart.y;
         movedDist = Math.max(movedDist, Math.hypot(dx, dy));
-        if (movedDist > 6) {
+        if (movedDist > 6 || dragStart.btn === 1) {
           camX = Math.round(dragStart.camX + dx);
           camY = Math.round(dragStart.camY + dy);
           hoverTile = null;
+          if (onHover) onHover(null);
         } else {
           hoverTile = screenToTile(px, py);
         }
@@ -174,28 +237,35 @@ window.GTGrid = (() => {
       const rect = canvas.getBoundingClientRect();
       const px = e.clientX - rect.left, py = e.clientY - rect.top;
       if (!activePointers.has(e.pointerId)) return;
-      const wasTap = e.type === 'pointerup' && activePointers.size === 1 && dragStart &&
+      const wasTap = e.type === 'pointerup' && activePointers.size === 1 && dragStart && dragStart.btn === 0 &&
         movedDist <= 6 && Math.hypot(px - dragStart.x, py - dragStart.y) <= 6;
       const start = dragStart;
-      hoverTile = null;
+      if (e.pointerType !== 'mouse') hoverTile = null;
       activePointers.delete(e.pointerId);
       if (activePointers.size < 2) pinchStartDist = 0;
       if (activePointers.size === 0) dragStart = null;
       if (wasTap) handleTap(start.x, start.y);
+      else if (e.pointerType === 'mouse' && activePointers.size === 0) emitHover(px, py);
     };
     canvas.addEventListener('pointerup', endPtr);
     canvas.addEventListener('pointercancel', endPtr);
     canvas.addEventListener('lostpointercapture', endPtr);
+    canvas.addEventListener('pointerleave', () => {
+      if (activePointers.size === 0) hoverTile = null;
+      if (onHover) onHover(null);
+    });
     canvas.addEventListener('contextmenu', e => e.preventDefault());
     window.addEventListener('blur', () => {
       activePointers.clear();
       dragStart = hoverTile = null;
       pinchStartDist = 0;
+      if (onHover) onHover(null);
     });
 
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
-      zoomBy(e.deltaY < 0 ? 1.12 : 0.9);
+      const rect = canvas.getBoundingClientRect();
+      zoomBy(e.deltaY < 0 ? 1.12 : 0.9, e.clientX - rect.left, e.clientY - rect.top);
     }, { passive: false });
   }
 
@@ -484,23 +554,35 @@ window.GTGrid = (() => {
       ctx.fillStyle=color; ctx.fill(); ctx.restore();
     }
 
-    // Ghost placement preview
+    // Ghost placement preview with real-time collision check
     const ghost = hoverTile || st.preview;
     if ((st.brushMachineId || st.movingNodeId) && ghost) {
-      let gm = null;
-      if (st.brushMachineId) gm = st.catalog.machineById[st.brushMachineId];
-      else {
-        const mn = zoneNodes.find(x => x.id === st.movingNodeId);
-        if (mn) gm = st.catalog.machines[mn.mIdx];
-      }
-      if (gm && ghost.tx >= 0 && ghost.ty >= 0 && ghost.tx + gm.w <= dim && ghost.ty + gm.h <= dim) {
+      const gm = getActiveGhostMachine(st);
+      if (gm && ghost.tx >= 0 && ghost.ty >= 0 && ghost.tx < dim && ghost.ty < dim) {
+        const valid = canPlaceAt(st, ghost.tx, ghost.ty, gm);
         const gx = camX + ghost.tx * tileSize;
         const gy = camY + ghost.ty * tileSize;
         const gw = gm.w * tileSize, gh = gm.h * tileSize;
-        ctx.fillStyle = 'rgba(236, 224, 0, 0.20)';
+        ctx.fillStyle = valid ? 'rgba(50, 195, 122, 0.24)' : 'rgba(239, 83, 80, 0.26)';
         ctx.fillRect(gx, gy, gw, gh);
-        drawCornerBrackets(ctx, gx + 1, gy + 1, gw - 2, gh - 2, 10, st.isLight ? '#141517' : accentCol, 2);
+        if (!valid) {
+          ctx.strokeStyle = 'rgba(239, 83, 80, 0.72)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(gx + 3, gy + 3); ctx.lineTo(gx + gw - 3, gy + gh - 3);
+          ctx.moveTo(gx + gw - 3, gy + 3); ctx.lineTo(gx + 3, gy + gh - 3);
+          ctx.stroke();
+        }
+        const bCol = valid ? (st.isLight ? '#197843' : '#32c37a') : (st.isLight ? '#b8242a' : '#ef5350');
+        drawCornerBrackets(ctx, gx + 1, gy + 1, gw - 2, gh - 2, 10, bCol, 2.2);
       }
+    } else if (hoverTile && !st.brushMachineId && !st.movingNodeId &&
+               hoverTile.tx >= 0 && hoverTile.ty >= 0 && hoverTile.tx < dim && hoverTile.ty < dim) {
+      const hx = camX + hoverTile.tx * tileSize;
+      const hy = camY + hoverTile.ty * tileSize;
+      ctx.strokeStyle = st.isLight ? 'rgba(20, 21, 23, 0.26)' : 'rgba(232, 220, 0, 0.35)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(hx + 0.5, hy + 0.5, tileSize - 1, tileSize - 1);
     }
   }
 

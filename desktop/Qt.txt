@@ -1,0 +1,10 @@
+格雷星门工坊 · Windows x64 · 1.13.0 Qt 窗口版
+
+解压整个文件夹到可写目录，双击根目录的 GTNH-Stargate.exe。无需安装 Java、Python 或浏览器。
+标题栏可拖动，双击最大化或还原。F11 切换全屏。Ctrl+S 保存，P 暂停，B 建造，F 居中，M 切换物流，G 折叠收藏面板，/ 或 Ctrl+K 搜索，数字 1–5 切换页面，右键或 Esc 退出放置/关闭面板。
+ME 仓储或物品详情点击 ★ 可收藏到工厂左上角常驻显示库存与 I/O；产线监控支持搜索与一键定位。
+点击标题栏的“存档目录”即可打开独立存档文件夹。游戏每 10 秒自动保存。UI 偏好（主题、收藏、布局）保存在 saves/.web。退出后稍等几秒再移动文件。
+saves/save.json 为当前存档，previous.json 是上次启动、导入或重置前的备份。
+迁移旧 WebUI 版时，先关闭两边游戏，再把旧版 saves/save.json 复制进本版 saves。请先备份已有进度。
+请保留 engine 和 _internal 目录，里面是模拟引擎及 Qt 运行库。程序仅在本机回环地址运行游戏服务。
+使用 PySide6、Qt WebEngine 及其 Chromium 组件。Qt 和 PySide6 动态库可替换，许可及源码参见 https://www.qt.io/licensing/open-source-lgpl-obligations 和 https://download.qt.io/official_releases/ 。

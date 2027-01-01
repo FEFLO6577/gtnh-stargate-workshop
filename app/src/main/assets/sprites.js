@@ -414,7 +414,7 @@ window.GTSprites = (() => {
       isoBox(ctx, cx, cy - baseH * 0.55, rx * 0.88, ry * 0.88, baseH * 0.72, shade(coilC, 30), coilC, shade(coilC, -35));
       isoBox(ctx, cx, cy - baseH * 1.25, rx * 0.95, ry * 0.95, baseH * 0.38, '#64748b', '#475569', '#334155');
     } else if (sp === 'bbf' || sp === 'mega_bbf' || sp === 'coke_oven') {
-      const topC = sp === 'coke_oven' ? '#b49068' : '#b4533c';
+      const topC = sp === 'coke_oven' ? '#b4533c' : '#b49068';
       isoBox(ctx, cx, cy, rx, ry, baseH * 1.15, topC, shade(topC, -25), shade(topC, -50));
       if (active) {
         ctx.fillStyle = `rgba(249,115,22,${glow})`;

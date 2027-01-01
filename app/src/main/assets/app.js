@@ -24,7 +24,7 @@
     endgame: '终局巨构', stargate: '星门', magic: '魔法', bio: '养蜂杂交',
   };
   const CAT_LABELS = {
-    all: '全部', short: '短缺(-)', active: '流转中', part: '板杆零件', ore: '矿石', metal: '金属',
+    all: '全部', pinned: '已收藏', short: '短缺(-)', active: '流转中', part: '板杆零件', ore: '矿石', metal: '金属',
     plat: '铂系', rare: '稀土', chem: '化工', water: '超纯水', naq: '硅岩聚变',
     circuit: '电路', comp: '部件星门', magic: '魔法', bee: '养蜂', crop: '杂交',
   };
@@ -100,8 +100,124 @@
   let brushRecipeId = null;
 
   let lineFilter = 'all';
+  let lineQuery = '';
   let meFilter = 'active';
   let meQuery = '';
+  let pinnedIds = [];
+  let pinHudCollapsed = localStorage.getItem('gtnh_pin_collapsed') === '1';
+  try {
+    const savedPins = JSON.parse(localStorage.getItem('gtnh_pinned_items') || '[]');
+    if (Array.isArray(savedPins)) pinnedIds = savedPins.filter(x => typeof x === 'string');
+  } catch { pinnedIds = []; }
+  const isPinned = id => pinnedIds.includes(id);
+  function savePins() {
+    try { localStorage.setItem('gtnh_pinned_items', JSON.stringify(pinnedIds)); } catch {}
+  }
+  function togglePin(id, silent = false) {
+    if (!catalog || !catalog.itemById[id]) return;
+    const idx = pinnedIds.indexOf(id);
+    const it = catalog.itemById[id];
+    if (idx >= 0) {
+      pinnedIds.splice(idx, 1);
+      if (!silent) toast(`已取消收藏 ${it.name}`, 'accent');
+    } else {
+      pinnedIds.push(id);
+      if (!silent) toast(`已收藏 ${it.name}，在工厂左上角常驻显示 I/O`, 'ok');
+    }
+    savePins();
+    renderPinHud();
+    if (currentTab === 'me') renderME();
+    if (sheetKind === 'item' && sheetItemId === id) {
+      const btn = document.getElementById('itemPinBtn');
+      if (btn) {
+        const p = isPinned(id);
+        btn.className = `btn ${p ? 'primary' : ''}`;
+        btn.textContent = p ? '★ 已收藏' : '☆ 收藏到左上角';
+      }
+    }
+  }
+  function fmtRate(v) {
+    if (!v || Math.abs(v) < 1e-4) return '0';
+    return fmt(v);
+  }
+  function renderPinHud() {
+    const hud = document.getElementById('pinHud');
+    if (!hud || !catalog || !snap) return;
+    const valid = pinnedIds.filter(id => catalog.itemById[id]);
+    if (valid.length !== pinnedIds.length) {
+      pinnedIds = valid;
+      savePins();
+    }
+    if (!valid.length) {
+      hud.classList.add('hidden');
+      hud.innerHTML = '';
+      return;
+    }
+    hud.classList.remove('hidden');
+    hud.classList.toggle('collapsed', pinHudCollapsed);
+    const rowsHtml = pinHudCollapsed ? '' : valid.map(id => {
+      const it = catalog.itemById[id];
+      const row = itemStateByIdx.get(it.idx);
+      const st = row ? row[1] : 0;
+      const net = row ? row[2] : 0;
+      const prod = row ? row[3] : 0;
+      const cons = row ? row[4] : 0;
+      const vf = row ? row[6] === 1 : false;
+      const tc = catalog.tiers[it.tier]?.color || 'var(--accent)';
+      const netCls = net < -1e-4 ? 'err' : (net > 1e-4 ? 'ok' : 'flat');
+      const netStr = `${net > 1e-4 ? '+' : ''}${fmtRate(net)}/s`;
+      return `<div class="pin-row ${netCls}" style="--material:${tc}" data-pin-open="${esc(id)}" title="点击查看 ${esc(it.name)} 详情与配方">
+        <img class="pin-icon" src="${GTSprites.getItemIconUrl(it, tc)}" alt="" />
+        <div class="pin-main">
+          <div class="pin-name-line">
+            <span class="pin-name">${esc(it.name)}</span>
+            ${vf ? '<span class="pin-void mono">V</span>' : ''}
+            <span class="pin-stock mono tnum">${fmt(st)}${it.fluid ? 'L' : ''}</span>
+          </div>
+          <div class="pin-io mono tnum">
+            <span class="pin-i" title="产入 (Input)"><b>I</b>:${fmtRate(prod)}</span>
+            <span class="pin-o" title="消耗 (Output)"><b>O</b>:${fmtRate(cons)}</span>
+            <span class="pin-net ${netCls}" title="净流速">${netStr}</span>
+          </div>
+        </div>
+        <button class="pin-unpin" type="button" data-pin-rm="${esc(id)}" title="取消收藏" aria-label="取消收藏 ${esc(it.name)}">×</button>
+      </div>`;
+    }).join('');
+    hud.innerHTML = `
+      <div class="pin-head">
+        <span class="pin-title mono">★ PIN I/O <b class="tnum">${valid.length}</b></span>
+        <div class="pin-head-btns">
+          <button class="pin-hbtn" type="button" id="pinClearBtn" title="清空全部收藏">清空</button>
+          <button class="pin-hbtn" type="button" id="pinFoldBtn" title="${pinHudCollapsed ? '展开面板' : '折叠面板'}">${pinHudCollapsed ? '展开' : '收起'}</button>
+        </div>
+      </div>
+      ${pinHudCollapsed ? '' : `<div class="pin-list">${rowsHtml}</div>`}
+    `;
+    const foldBtn = document.getElementById('pinFoldBtn');
+    if (foldBtn) foldBtn.onclick = e => {
+      e.stopPropagation();
+      pinHudCollapsed = !pinHudCollapsed;
+      localStorage.setItem('gtnh_pin_collapsed', pinHudCollapsed ? '1' : '0');
+      renderPinHud();
+    };
+    const clearBtn = document.getElementById('pinClearBtn');
+    if (clearBtn) clearBtn.onclick = e => {
+      e.stopPropagation();
+      pinnedIds = [];
+      savePins();
+      renderPinHud();
+      if (currentTab === 'me') renderME();
+      toast('已清空全部收藏物品', 'accent');
+    };
+    hud.querySelectorAll('[data-pin-rm]').forEach(b => b.onclick = e => {
+      e.stopPropagation();
+      togglePin(b.dataset.pinRm);
+    });
+    hud.querySelectorAll('[data-pin-open]').forEach(el => el.onclick = e => {
+      if (e.target.closest('[data-pin-rm]')) return;
+      openItemSheet(el.dataset.pinOpen);
+    });
+  }
 
   let buildQuery = '';
   let questChapterId = 'ch_steam';
@@ -466,6 +582,7 @@
       openVictorySheet();
     }
     renderHUD();
+    renderPinHud();
     if (touchActive) return;
     if(sheetKind==='jobs') refreshJobs();
     document.getElementById('jobs').textContent='任务队列'+(snap.jobs?.length?' '+snap.jobs.length:'');
@@ -1254,7 +1371,10 @@
               <div class="sub tnum" style="color:${net < 0 ? 'var(--err)' : 'var(--ok)'};">净流速 ${net >= 0 ? '+' : ''}${fmt(net)}/s</div>
             </div>
           </div>
-          <button id="itemVoidBtn" class="btn ${vf ? 'warn' : ''}">${vf ? '溢流阀: 开' : '溢流阀: 关'}</button>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+            <button id="itemPinBtn" class="btn ${isPinned(itemId) ? 'primary' : ''}">${isPinned(itemId) ? '★ 已收藏' : '☆ 收藏到左上角'}</button>
+            <button id="itemVoidBtn" class="btn ${vf ? 'warn' : ''}">${vf ? '溢流阀: 开' : '溢流阀: 关'}</button>
+          </div>
         </div>
       </div>
       <div class="micro-code mono">ME 下单 · 已设好配方的机器</div>
@@ -1279,6 +1399,9 @@
       document.getElementById('orderBtn').click();
       document.getElementById('orderItem').value=itemId;
     });
+    document.getElementById('itemPinBtn').onclick = () => {
+      togglePin(itemId);
+    };
     document.getElementById('itemVoidBtn').onclick = () => {
       const res = bridgeCall('toggleVoid', itemId);
       toast(res.msg, 'warn');
@@ -1317,12 +1440,23 @@
     }
     fBox.querySelectorAll('[data-lf]').forEach(b => b.classList.toggle('active', b.dataset.lf === lineFilter));
 
+    const lq = lineQuery.trim().toLowerCase();
     const all = [...nodesById.values()].filter(n => {
-      if (lineFilter === 'all') return true;
-      if (lineFilter === 'orders') return n.cpu || n.order >= 0;
-      if (lineFilter === 'alert') return n.en && n.status >= 2 && n.status <= 6;
-      const r = n.activeIdx >= 0 ? catalog.recipes[n.activeIdx] : null;
-      return r && r.line === lineFilter;
+      if (lineFilter === 'orders' && !(n.cpu || n.order >= 0)) return false;
+      else if (lineFilter === 'alert' && !(n.en && n.status >= 2 && n.status <= 6)) return false;
+      else if (!['all', 'orders', 'alert'].includes(lineFilter)) {
+        const r = n.activeIdx >= 0 ? catalog.recipes[n.activeIdx] : null;
+        if (!r || r.line !== lineFilter) return false;
+      }
+      if (lq) {
+        const m = catalog.machines[n.mIdx];
+        const r = n.activeIdx >= 0 ? catalog.recipes[n.activeIdx] : null;
+        const outs = r ? Object.keys(r.out).map(id => catalog.itemById[id]?.name || '').join(' ') : '';
+        const ins = r ? Object.keys(r.in).map(id => catalog.itemById[id]?.name || '').join(' ') : '';
+        const hay = `${m.name} ${m.id} ${ZONE_NAMES[n.zone]} ${r ? r.name : ''} ${outs} ${ins}`.toLowerCase();
+        if (!hay.includes(lq)) return false;
+      }
+      return true;
     });
 
     const box = document.getElementById('linesList');
@@ -1344,23 +1478,38 @@
           <div style="display:flex;align-items:center;gap:8px;min-width:0;">
             <img class="machine-thumb sm" src="${GTSprites.getMachineThumbUrl(m, tObj.color)}" alt="" />
             <div style="min-width:0;">
-              <div style="display:flex;align-items:center;gap:5px;">
+              <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
                 <span class="card-title" style="font-size:12.5px;">${esc(m.name)}${n.stack > 1 ? ' x' + n.stack : ''}</span>
                 <span class="tier-chip" style="color:${tObj.color};">${tObj.code}</span>
+                ${n.cpu ? '<span class="tag active mono">ME</span>' : ''}
               </div>
-              <div class="sub">${r ? esc(r.name) : '未选配方'} · ${ZONE_NAMES[n.zone]}</div>
+              <div class="sub">${r ? esc(r.name) : '未选配方'} · ${ZONE_NAMES[n.zone]} (${n.x},${n.y})</div>
               ${n.cpu||n.order>=0?`<div class="sub">${esc(orderLabel(n))}</div>`:''}
             </div>
           </div>
-          <div style="text-align:right;flex-shrink:0;" class="tnum">
-            <div style="font-size:11px;font-weight:800;color:${stCol};">${STATUS_TEXT[n.status].slice(0,4)}</div>
-            <div class="sub mono" style="font-size:10.5px;">${bItem && [2,3].includes(n.status) ? (n.status===2?'缺 ':'满 ') + esc(bItem.name) : fmt(n.cps) + '/s'}</div>
+          <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+            <div style="text-align:right;flex-shrink:0;" class="tnum">
+              <div style="font-size:11px;font-weight:800;color:${stCol};">${STATUS_TEXT[n.status].slice(0,4)}</div>
+              <div class="sub mono" style="font-size:10.5px;">${bItem && [2,3].includes(n.status) ? (n.status===2?'缺 ':'满 ') + esc(bItem.name) : fmt(n.cps) + '/s'}</div>
+            </div>
+            <button type="button" class="btn sm line-locate-btn" data-locate-node="${n.id}" title="在工厂画布中定位">定位</button>
           </div>
         </div>
       </div>`;
     }).join('');
 
-    box.querySelectorAll('[data-line-node]').forEach(el => el.onclick = () => {
+    box.querySelectorAll('[data-locate-node]').forEach(btn => btn.onclick = e => {
+      e.stopPropagation();
+      const n = nodesById.get(parseInt(btn.dataset.locateNode, 10));
+      if (!n) return;
+      currentZone = n.zone;
+      selectedNodeId = n.id;
+      syncZoneTabs();
+      switchTab('grid');
+      GTGrid.focusNode(n, catalog.machines[n.mIdx]);
+    });
+    box.querySelectorAll('[data-line-node]').forEach(el => el.onclick = e => {
+      if (e.target.closest('[data-locate-node]')) return;
       const n = nodesById.get(parseInt(el.dataset.lineNode, 10));
       if (!n) return;
       currentZone = n.zone;
@@ -1847,22 +1996,28 @@
       ).join('');
       fBox.querySelectorAll('[data-mf]').forEach(b => b.onclick = () => { meFilter = b.dataset.mf; renderME(); });
     }
+    const pinChip = fBox.querySelector('[data-mf="pinned"]');
+    if (pinChip) pinChip.textContent = pinnedIds.length ? `已收藏 ${pinnedIds.length}` : '已收藏';
     fBox.querySelectorAll('[data-mf]').forEach(b => b.classList.toggle('active', b.dataset.mf === meFilter));
 
     const q = meQuery.trim().toLowerCase();
     const list = catalog.items.filter(it => {
       const row = itemStateByIdx.get(it.idx);
+      if (meFilter === 'pinned' && !isPinned(it.id)) return false;
       if (meFilter === 'active' && !row && !q) return false;
       if (meFilter === 'short' && (!row || row[2] >= -1e-4)) return false;
-      if (!['all','active','short'].includes(meFilter) && it.cat !== meFilter) return false;
+      if (!['all','pinned','active','short'].includes(meFilter) && it.cat !== meFilter) return false;
       if (q && !((it.name || '').toLowerCase().includes(q) || (it.formula || '').toLowerCase().includes(q) || (it.id || '').toLowerCase().includes(q))) return false;
       return true;
-    });
+    }).sort((a, b) => Number(isPinned(b.id)) - Number(isPinned(a.id)));
 
     const box = document.getElementById('meList');
-    document.getElementById('meSummary').textContent=`${list.length} 种　净消耗 ${list.filter(x=>itemStateByIdx.get(x.idx)?.[2]<-1e-4).length} 种`;
+    document.getElementById('meSummary').textContent=`${list.length} 种　收藏 ${pinnedIds.length}　净消耗 ${list.filter(x=>itemStateByIdx.get(x.idx)?.[2]<-1e-4).length} 种`;
     if (list.length === 0) {
-      box.innerHTML = `<div class="card"><div class="sub" style="text-align:center;padding:16px;">无匹配物品（切换「全部」可浏览 全部物品与零件）</div></div>`;
+      const emptyMsg = meFilter === 'pinned'
+        ? '尚未收藏任何物品。在物品右上角点击 ★ 即可固定到工厂区左上角实时监控 I/O。'
+        : '无匹配物品（切换「全部」可浏览 全部物品与零件）';
+      box.innerHTML = `<div class="card"><div class="sub" style="text-align:center;padding:16px;">${emptyMsg}</div></div>`;
       return;
     }
 
@@ -1874,9 +2029,11 @@
       const prodPct = prod > 0 ? Math.min(100, (prod / totalFlow) * 100) : 0;
       const consPct = cons > 0 ? Math.min(100, (cons / totalFlow) * 100) : 0;
       const tc = catalog.tiers[it.tier]?.color;
-      const rowCls = net < -1e-4 ? 'short' : (vf ? 'voiding' : '');
+      const pinned = isPinned(it.id);
+      const rowCls = (net < -1e-4 ? 'short' : (vf ? 'voiding' : '')) + (pinned ? ' pinned' : '');
       return `<div class="me-row ef-brief ${rowCls}" style="--material:${tc}" data-open-item="${it.id}">
         <div class="stock-top mono"><span>${esc(catalog.tiers[it.tier]?.code)}</span><b>${net>0?'+':''}${fmt(net)}/s</b></div>
+        <button type="button" class="pin-btn ${pinned ? 'active' : ''}" data-pin-toggle="${it.id}" title="${pinned ? '取消收藏（移出工厂左上角）' : '收藏到工厂左上角监控 I/O'}" aria-label="${pinned ? '取消收藏' : '收藏'} ${esc(it.name)}">${pinned ? '★' : '☆'}</button>
         <div class="ef-brief-left">
           <img class="item-icon" src="${GTSprites.getItemIconUrl(it, tc)}" alt="" />
           <div style="min-width:0;">
@@ -1901,7 +2058,14 @@
         </div>
       </div>`;
     }).join('');
-    box.querySelectorAll('[data-open-item]').forEach(el => el.onclick = () => openItemSheet(el.dataset.openItem));
+    box.querySelectorAll('[data-pin-toggle]').forEach(btn => btn.onclick = e => {
+      e.stopPropagation();
+      togglePin(btn.dataset.pinToggle);
+    });
+    box.querySelectorAll('[data-open-item]').forEach(el => el.onclick = e => {
+      if (e.target.closest('[data-pin-toggle]')) return;
+      openItemSheet(el.dataset.openItem);
+    });
   }
 
   /* ---------- TAB 4: Specialized Megastructures & Side Systems ---------- */
@@ -2484,10 +2648,13 @@
         <div class="manual-card">
           <h4>画布与布局</h4>
           <div class="manual-kv">
-            <span class="manual-k">平移缩放</span><span>拖动画布平移，双指捏合或点右下角 +/- 缩放。</span>
-            <span class="manual-k">建造机器</span><span>点左下角「建造机器」挑设备，选好格子后点确认。</span>
+            <span class="manual-k">平移缩放</span><span>拖动画布（PC 支持鼠标中键）平移，双指捏合 / 滚轮围绕指针缩放。</span>
+            <span class="manual-k">建造机器</span><span>点左下角「建造机器」挑设备，选址实时显示绿（可放）/红（冲突）预览，确认放置；PC 右键或 Esc 退出。</span>
+            <span class="manual-k">收藏 PIN</span><span>在 ME 仓储或物品详情点 <strong>★</strong>，收藏物品会在工厂左上角常驻显示库存与 I/O。</span>
+            <span class="manual-k">产线定位</span><span>产线监控支持关键词检索，点「定位」可直接跳到对应分区并居中聚焦。</span>
             <span class="manual-k">搬迁拆除</span><span>点机器打开面板，可搬迁、克隆或拆除（拆除返还材料与仓口升级费）。</span>
-            <span class="manual-k">横竖切换</span><span>顶栏旋转按钮在 自动 / 横屏 / 竖屏 之间切换。</span>
+            <span class="manual-k">PC 快捷键</span><span><strong>1–5</strong> 切换页面，<strong>B</strong> 建造，<strong>P</strong> 暂停，<strong>F</strong> 居中，<strong>M</strong> 物流，<strong>G</strong> 折叠收藏，<strong>/</strong> 或 <strong>Ctrl+K</strong> 搜索，<strong>Ctrl+S</strong> 保存。</span>
+            <span class="manual-k">横竖切换</span><span>移动端顶栏旋转按钮在 自动 / 横屏 / 竖屏 之间切换。</span>
           </div>
         </div>
         <div class="manual-card">
@@ -2748,6 +2915,7 @@
         notifyTutorialAction('inspect_node');
         openNodeSheet(n.id);
       },
+      onHover: (info) => renderGridTooltip(info),
     });
 
     document.querySelectorAll('.nav-btn').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
@@ -2915,7 +3083,49 @@
         openBuildSheet();
       },
     });
+    const lineSearchEl = document.getElementById('lineSearch');
+    if (lineSearchEl) lineSearchEl.oninput = (e) => { lineQuery = e.target.value; renderLines(); };
     document.getElementById('meSearch').oninput = (e) => { meQuery = e.target.value; renderME(); };
+
+    function renderGridTooltip(info) {
+      const tip = document.getElementById('gridTooltip');
+      if (!tip) return;
+      if (!info || !snap || !catalog || sheetKind || currentTab !== 'grid') {
+        tip.classList.add('hidden');
+        return;
+      }
+      const { sx, sy, tx, ty, node, valid, brushName } = info;
+      const stage = tip.parentElement;
+      const sw = stage ? stage.clientWidth : window.innerWidth;
+      const sh = stage ? stage.clientHeight : window.innerHeight;
+      let html = '';
+      if (brushName) {
+        html = `<div class="gt-head"><span class="mono">(${tx}, ${ty})</span><span class="gt-badge ${valid ? 'ok' : 'err'}">${valid ? '可放置' : '空间冲突'}</span></div><div class="gt-title">${esc(brushName)}</div>`;
+      } else if (node) {
+        const m = catalog.machines[node.mIdx];
+        const r = node.activeIdx >= 0 ? catalog.recipes[node.activeIdx] : null;
+        const tObj = catalog.tiers[Math.min(node.vTier, catalog.tiers.length - 1)];
+        const stCls = node.status === 1 ? 'ok' : (node.status === 2 || node.status === 5 || node.status === 6 ? 'err' : (node.status === 3 || node.status === 4 ? 'warn' : ''));
+        const bItem = node.bItem >= 0 ? catalog.items[node.bItem] : null;
+        html = `<div class="gt-head"><span class="mono">${esc(tObj.code)} · (${node.x},${node.y})</span><span class="gt-badge ${stCls}">${esc(STATUS_TEXT[node.status] || '')}</span></div>
+          <div class="gt-title">${esc(m.name)}${node.stack > 1 ? ` ×${node.stack}` : ''}${node.cpu ? ' <span class="gt-me">ME</span>' : ''}</div>
+          <div class="gt-sub">${r ? esc(r.name) : '未设置配方'} · <span class="mono tnum">${fmt(node.cps)}/s</span></div>
+          ${bItem && [2,3].includes(node.status) ? `<div class="gt-sub gt-alert">${node.status===2?'缺少':'满仓'}: ${esc(bItem.name)}</div>` : ''}`;
+      } else {
+        tip.classList.add('hidden');
+        return;
+      }
+      tip.innerHTML = html;
+      tip.classList.remove('hidden');
+      const tw = tip.offsetWidth || 180;
+      const th = tip.offsetHeight || 64;
+      let left = sx + 14;
+      let top = sy + 14;
+      if (left + tw > sw - 8) left = Math.max(8, sx - tw - 12);
+      if (top + th > sh - 8) top = Math.max(8, sy - th - 12);
+      tip.style.left = `${left}px`;
+      tip.style.top = `${top}px`;
+    }
 
     window.addEventListener('resize', () => GTGrid.resize());
 
@@ -2933,6 +3143,9 @@
       if (currentTab === 'grid' && !sheetKind && (touchActive || now-lastDraw >= 32)) {
         lastDraw = now;
         GTGrid.draw(now);
+      } else if (currentTab !== 'grid' || sheetKind) {
+        const tip = document.getElementById('gridTooltip');
+        if (tip && !tip.classList.contains('hidden')) tip.classList.add('hidden');
       }
       requestAnimationFrame(raf);
     };
