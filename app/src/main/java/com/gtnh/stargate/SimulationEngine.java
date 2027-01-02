@@ -36,6 +36,7 @@ public final class SimulationEngine {
     public double[] tempCons;
     public double[] tempProd;
     public double[] tierVoltages;
+    public String[] tierCodes;
     public double[] totalProduced;
     public boolean[] voidOverflow;
     public Map<String, Integer> itemMap = new HashMap();
@@ -60,6 +61,22 @@ public final class SimulationEngine {
     public double storageBonusMult = 1.0d;
     public int aeCpuLvl = 0;
     public int aeParLvl = 0;
+    public final Map<String, Integer> machineStock = new java.util.LinkedHashMap<>();
+
+    private static String machKey(String mId, int tier) {
+        return mId + "|" + tier;
+    }
+
+    public int getMachineStock(String mId, int tier) {
+        return this.machineStock.getOrDefault(machKey(mId, tier), 0);
+    }
+
+    private void addMachineStock(String mId, int tier, int delta) {
+        String key = machKey(mId, tier);
+        int next = this.machineStock.getOrDefault(key, 0) + delta;
+        if (next <= 0) this.machineStock.remove(key);
+        else this.machineStock.put(key, Math.min(9999, next));
+    }
     public double euSupply = 0.0d;
     public double euDemand = 0.0d;
     public double euScale = 1.0d;
@@ -191,8 +208,11 @@ public final class SimulationEngine {
         Map<String, Object> mapAsMap = MiniJson.asMap(MiniJson.parse(str));
         List<Object> listAsList = MiniJson.asList(mapAsMap.get("tiers"));
         this.tierVoltages = new double[listAsList.size()];
+        this.tierCodes = new String[listAsList.size()];
         for (int i2 = 0; i2 < listAsList.size(); i2++) {
-            this.tierVoltages[i2] = MiniJson.asDouble(MiniJson.asMap(listAsList.get(i2)).get("eu"), 0.0d);
+            Map<String, Object> tMap = MiniJson.asMap(listAsList.get(i2));
+            this.tierVoltages[i2] = MiniJson.asDouble(tMap.get("eu"), 0.0d);
+            this.tierCodes[i2] = MiniJson.asStr(tMap.get("code"), "T" + i2);
         }
         List<Object> listAsList2 = MiniJson.asList(mapAsMap.get("items"));
         int size = listAsList2.size();
@@ -469,6 +489,7 @@ public final class SimulationEngine {
             this.storageBonusMult = 1.0d;
             this.aeCpuLvl = 0;
             this.aeParLvl = 0;
+            this.machineStock.clear();
             this.playSeconds = 0.0d;
             this.paused = false;
             setVoid("water", true);
@@ -1295,11 +1316,20 @@ public final class SimulationEngine {
                 if (idx == null || !compatible(machineDef, idx) || !supports(machineDef,tier,recipes[idx]))
                     return err("配方与型号不匹配");
             }
-            if (!buy(machineDef, tier, 1)) return err("建造材料不足");
+            int held = getMachineStock(machineDef.id, tier);
+            boolean fromStock = held > 0;
+            if (fromStock) {
+                addMachineStock(machineDef.id, tier, -1);
+            } else {
+                if (!buy(machineDef, tier, 1)) return err("建造材料不足");
+            }
             PlacedNode placedNodePlaceNodeInternal = placeNodeInternal(i, i2, i3, str, str2, tier);
             placedNodePlaceNodeInternal.paidVariants = tier > machineDef.minTier ? 1 : 0;
             recomputeWallsharing();
-            return ok("已部署 " + machineDef.name + " (#" + placedNodePlaceNodeInternal.id + ")", placedNodePlaceNodeInternal.id);
+            String msg = fromStock
+                ? "已从机器库存部署 " + machineDef.name + " (#" + placedNodePlaceNodeInternal.id + ")" + (held > 1 ? "，剩余 ×" + (held - 1) : "")
+                : "已部署 " + machineDef.name + " (#" + placedNodePlaceNodeInternal.id + ")";
+            return ok(msg, placedNodePlaceNodeInternal.id);
         }
     }
 
@@ -1328,7 +1358,29 @@ public final class SimulationEngine {
                 return err("机器不存在");
             }
             MachineDef machineDef = this.machines[placedNodeFindNode.machineIdx];
-            refund(placedNodeFindNode, 1);
+            int normalCount = Math.max(0, placedNodeFindNode.stackCount - placedNodeFindNode.legacyCount);
+            int returnedMachines = 0;
+            if (normalCount > 0) {
+                if (placedNodeFindNode.voltageTier > machineDef.minTier) {
+                    int paid = Math.max(0, Math.min(normalCount, placedNodeFindNode.paidVariants));
+                    int unpaid = normalCount - paid;
+                    if (paid > 0) {
+                        addMachineStock(machineDef.id, placedNodeFindNode.voltageTier, paid);
+                        returnedMachines += paid;
+                    }
+                    if (unpaid > 0) {
+                        addMachineStock(machineDef.id, machineDef.minTier, unpaid);
+                        returnedMachines += unpaid;
+                    }
+                } else {
+                    addMachineStock(machineDef.id, placedNodeFindNode.voltageTier, normalCount);
+                    returnedMachines += normalCount;
+                }
+            }
+            // Refund legacy cost differences and hatch upgrades directly to ME
+            for (Map.Entry<Integer, Double> old : machineDef.legacyCost.entrySet())
+                stock[old.getKey()] += old.getValue() * placedNodeFindNode.legacyCount;
+            refundHatch(placedNodeFindNode, 1);
             Integer num = this.itemMap.get("parallel_core");
             if (num != null && placedNodeFindNode.parallelCores > 0) {
                 double[] dArr2 = this.stock;
@@ -1337,7 +1389,10 @@ public final class SimulationEngine {
             }
             this.nodes.remove(placedNodeFindNode);
             recomputeWallsharing();
-            return ok("已拆除 " + machineDef.name + "（100% 返还建材）", 0);
+            String msg = returnedMachines > 0
+                ? "已回收 " + machineDef.name + " ×" + returnedMachines + " 至机器库存"
+                : "已拆除 " + machineDef.name + "（100% 返还建材）";
+            return ok(msg, returnedMachines);
         }
     }
 
@@ -1398,20 +1453,77 @@ public final class SimulationEngine {
         }
     }
 
+    public String craftMachine(String mId, int tier, int count) {
+        synchronized (this.lock) {
+            Integer idx = this.machineMap.get(mId);
+            if (idx == null) return err("未知机器");
+            MachineDef m = this.machines[idx];
+            int t = m.steamOnly ? m.minTier : tier;
+            if (t < m.minTier || t > m.maxTier) return err("该型号电压无效");
+            if (count < 1 || count > 64) return err("单次制造数量需在 1–64 之间");
+            if (!buy(m, t, count)) return err("材料不足，无法制造 " + count + " 台 " + m.name);
+            addMachineStock(m.id, t, count);
+            int total = getMachineStock(m.id, t);
+            String tCode = (this.tierCodes != null && t >= 0 && t < this.tierCodes.length) ? this.tierCodes[t] : "";
+            return ok("已制造 " + tCode + " " + m.name + " ×" + count + "（库存 ×" + total + "）", total);
+        }
+    }
+
+    public String salvageMachine(String mId, int tier, int count) {
+        synchronized (this.lock) {
+            Integer idx = this.machineMap.get(mId);
+            if (idx == null) return err("未知机器");
+            MachineDef m = this.machines[idx];
+            int t = m.steamOnly ? m.minTier : tier;
+            int held = getMachineStock(m.id, t);
+            if (held <= 0) return err("机器库存为空");
+            int n = Math.max(1, Math.min(held, count));
+            for (int k = 0; k < m.costItems.length; k++) {
+                stock[m.costItems[k]] += m.costQtys[k] * n;
+            }
+            if (t > m.minTier) {
+                Map<String, Double> extra = upgradeCostMap(m, t);
+                for (Map.Entry<String, Double> e : extra.entrySet()) {
+                    Integer itemIdx = itemMap.get(e.getKey());
+                    if (itemIdx != null) stock[itemIdx] += e.getValue() * n;
+                }
+            }
+            addMachineStock(m.id, t, -n);
+            return ok("已拆解 " + m.name + " ×" + n + "（100% 返还建材至 ME）", getMachineStock(m.id, t));
+        }
+    }
+
     public String addStackCopy(int i) {
+        return addStackCopy(i, 1);
+    }
+
+    public String addStackCopy(int i, int count) {
         synchronized (this.lock) {
             PlacedNode placedNodeFindNode = findNode(i);
             if (placedNodeFindNode == null) {
                 return err("机器不存在");
             }
-            if (placedNodeFindNode.stackCount >= 64) {
+            int avail = 64 - placedNodeFindNode.stackCount;
+            if (avail <= 0) {
                 return err("单格堆叠上限 64 台");
             }
+            if (count < 1 || count > avail) {
+                return err("本次最多可堆叠 " + avail + " 台（上限 ×64）");
+            }
             MachineDef machineDef = this.machines[placedNodeFindNode.machineIdx];
-            if (!buy(machineDef, placedNodeFindNode.voltageTier, 1)) return err("材料不足，无法扩建同型机组");
-            if (placedNodeFindNode.voltageTier > machineDef.minTier) placedNodeFindNode.paidVariants++;
-            placedNodeFindNode.stackCount++;
-            return ok("机组扩容至 ×" + placedNodeFindNode.stackCount, placedNodeFindNode.id);
+            int held = getMachineStock(machineDef.id, placedNodeFindNode.voltageTier);
+            int fromStock = Math.min(count, held);
+            int needBuy = count - fromStock;
+            if (needBuy > 0 && !buy(machineDef, placedNodeFindNode.voltageTier, needBuy)) {
+                return err("材料不足，无法补货堆叠 " + needBuy + " 台");
+            }
+            if (fromStock > 0) addMachineStock(machineDef.id, placedNodeFindNode.voltageTier, -fromStock);
+            if (placedNodeFindNode.voltageTier > machineDef.minTier) placedNodeFindNode.paidVariants += count;
+            placedNodeFindNode.stackCount += count;
+            String detail = fromStock > 0 && needBuy > 0
+                ? "（库存 ×" + fromStock + " + 现造 ×" + needBuy + "）"
+                : (fromStock > 0 ? "（消耗库存 ×" + fromStock + "）" : "");
+            return ok("机组扩容 +" + count + " → ×" + placedNodeFindNode.stackCount + detail, placedNodeFindNode.id);
         }
     }
 
@@ -1943,7 +2055,15 @@ public final class SimulationEngine {
                 sb.append(',').append(placedNode.patternLock ? 1 : 0);
                 sb.append(']');
             }
-            sb.append("],\"jobs\":").append(processor.json(false)).append('}');
+            sb.append("],\"machStock\":{");
+            boolean firstMs = true;
+            for (Map.Entry<String, Integer> ms : this.machineStock.entrySet()) {
+                if (ms.getValue() <= 0) continue;
+                if (!firstMs) sb.append(',');
+                sb.append('\"').append(ms.getKey()).append("\":").append(ms.getValue());
+                firstMs = false;
+            }
+            sb.append("},\"jobs\":").append(processor.json(false)).append('}');
             string = sb.toString();
         }
         return string;
@@ -1988,6 +2108,15 @@ public final class SimulationEngine {
             sb.append(this.storageBonusMult);
             sb.append(",\"aeCpu\":").append(this.aeCpuLvl);
             sb.append(",\"aePar\":").append(this.aeParLvl);
+            sb.append(",\"ms\":{");
+            boolean firstMsSave = true;
+            for (Map.Entry<String, Integer> ms : this.machineStock.entrySet()) {
+                if (ms.getValue() <= 0) continue;
+                if (!firstMsSave) sb.append(',');
+                sb.append('\"').append(ms.getKey()).append("\":").append(ms.getValue());
+                firstMsSave = false;
+            }
+            sb.append('}');
             sb.append(",\"tut\":");
             sb.append(this.tutorialDone);
             sb.append(",\"nextId\":");
@@ -2171,6 +2300,26 @@ public final class SimulationEngine {
                     this.storageBonusMult = Math.min(1e100, Math.max(1.0d, MiniJson.asDouble(mapAsMap.get("stor"), 1.0d)));
                     this.aeCpuLvl = Math.max(0, Math.min(CraftingCPU.CPU_TIERS.length - 1, MiniJson.asInt(mapAsMap.get("aeCpu"), 0)));
                     this.aeParLvl = Math.max(0, Math.min(6, MiniJson.asInt(mapAsMap.get("aePar"), 0)));
+                    this.machineStock.clear();
+                    Object rawMs = mapAsMap.get("ms");
+                    if (rawMs instanceof Map) {
+                        for (Map.Entry<String, Object> msEntry : MiniJson.asMap(rawMs).entrySet()) {
+                            String k = msEntry.getKey();
+                            int bar = k.indexOf('|');
+                            if (bar <= 0) continue;
+                            String mId = k.substring(0, bar);
+                            Integer mIdxObj = this.machineMap.get(mId);
+                            if (mIdxObj == null) continue;
+                            try {
+                                int t = Integer.parseInt(k.substring(bar + 1));
+                                MachineDef md = this.machines[mIdxObj];
+                                int cnt = Math.min(9999, MiniJson.asInt(msEntry.getValue(), 0));
+                                if (cnt > 0 && t >= md.minTier && t <= md.maxTier) {
+                                    this.machineStock.put(machKey(mId, t), cnt);
+                                }
+                            } catch (NumberFormatException ignored) {}
+                        }
+                    }
                     this.tutorialDone = MiniJson.asBool(mapAsMap.get("tut"), this.playSeconds > 60.0d);
                     this.nextNodeId = Math.max(1, MiniJson.asInt(mapAsMap.get("nextId"), 1));
                     if (this.nextNodeId >= Integer.MAX_VALUE-1) this.nextNodeId = 1;

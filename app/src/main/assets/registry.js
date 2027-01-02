@@ -435,8 +435,9 @@ window.GTNei = (() => {
       const m = catalog.machineById[mid];
       if (!m) return '';
       const tier = ctx.supports(r, m.minTier) ? m.minTier : r.tier;
+      const held = ctx.getMachStock ? ctx.getMachStock(m.id, tier) : 0;
       const cost = ctx.modelCost(m, tier);
-      const ok = ctx.canAfford(cost);
+      const ok = held > 0 || ctx.canAfford(cost);
       const existing = (deployedMap.get(m.idx) || []).filter(n => ctx.supports(r, n.vTier));
       const meNode = existing.find(n => n.cpu && n.en);
       const firstNode = meNode || existing[0];
@@ -447,9 +448,9 @@ window.GTNei = (() => {
         </button>`;
       }
       return `<div class="item-mach-pair">
-        <button type="button" class="item-mach-btn ${ok ? 'ready' : 'miss'}" data-nei-place="${ctx.esc(m.id)}|${tier}|${ctx.esc(r.id)}" title="${ok ? '直接放置此机器并预设该配方' : '缺料：点击 AE 补齐或查看缺料'}">
+        <button type="button" class="item-mach-btn ${ok ? 'ready' : 'miss'}" data-nei-place="${ctx.esc(m.id)}|${tier}|${ctx.esc(r.id)}" title="${held > 0 ? `免费消耗机器库存 ×${held}` : (ok ? '直接放置此机器并预设该配方' : '缺料：点击 AE 补齐或查看缺料')}">
           <span>${ctx.esc(m.name)} <small class="mono">${catalog.tiers[tier]?.code || ''}</small></span>
-          <b>${ok ? '部署' : '缺料'}</b>
+          <b>${held > 0 ? `库×${held}` : (ok ? '部署' : '缺料')}</b>
         </button>
         ${ok ? '' : `<button type="button" class="btn sm btn-ae-miss item-mach-ae" data-nei-ae="${ctx.esc(m.id)}|${tier}|${ctx.esc(r.id)}">AE补齐</button>`}
       </div>`;

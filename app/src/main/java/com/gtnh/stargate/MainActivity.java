@@ -425,9 +425,30 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public String addStack(int i) {
-            String strAddStackCopy = MainActivity.this.engine.addStackCopy(i);
+            String strAddStackCopy = MainActivity.this.engine.addStackCopy(i, 1);
             MainActivity.this.saveToDisk();
             return strAddStackCopy;
+        }
+
+        @JavascriptInterface
+        public String addStackN(int i, int count) {
+            String res = MainActivity.this.engine.addStackCopy(i, count);
+            MainActivity.this.saveToDisk();
+            return res;
+        }
+
+        @JavascriptInterface
+        public String craftMachine(String mId, int tier, int count) {
+            String res = MainActivity.this.engine.craftMachine(mId, tier, count);
+            MainActivity.this.saveToDisk();
+            return res;
+        }
+
+        @JavascriptInterface
+        public String salvageMachine(String mId, int tier, int count) {
+            String res = MainActivity.this.engine.salvageMachine(mId, tier, count);
+            MainActivity.this.saveToDisk();
+            return res;
         }
 
         @JavascriptInterface

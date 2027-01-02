@@ -28,7 +28,8 @@
     plat: '铂系', rare: '稀土', chem: '化工', water: '超纯水', naq: '硅岩聚变',
     circuit: '电路', comp: '部件星门', magic: '魔法', bee: '养蜂', crop: '杂交',
   };
-  const build = {tier:'', cat:'', mod:'', kind:'', ready:false};
+  const build = {tier:'', cat:'', mod:'', kind:'', ready:false, stockOnly:false};
+  let __lastBuildListKey = '';
   let brushTier = 0;
   let preview = null;
   let touchActive = false;
@@ -82,6 +83,41 @@
       }
     }
     return cost;
+  }
+  function machKey(mId, tier) { return `${mId}|${tier}`; }
+  function machStockOf(mId, tier) {
+    const ms = snap?.machStock;
+    return ms ? (ms[machKey(mId, tier)] || 0) : 0;
+  }
+  function scaleCostMap(cost, count) {
+    const n = Math.max(1, Number(count) || 1);
+    const out = {};
+    for (const [k, v] of Object.entries(cost || {})) out[k] = v * n;
+    return out;
+  }
+  function maxAffordableCount(unitCost, cap = 64) {
+    const entries = Object.entries(unitCost || {});
+    if (!entries.length) return cap;
+    let mx = cap;
+    for (const [id, need] of entries) {
+      if (need <= 0) continue;
+      const it = catalog.itemById[id];
+      if (!it) return 0;
+      mx = Math.min(mx, Math.floor((stockOf(it.idx) + 1e-6) / need));
+      if (mx <= 0) return 0;
+    }
+    return Math.max(0, mx);
+  }
+  function totalMachStockSummary() {
+    const ms = snap?.machStock || {};
+    let kinds = 0, total = 0;
+    for (const [k, v] of Object.entries(ms)) {
+      if (v > 0 && catalog?.machineById?.[k.split('|')[0]]) {
+        kinds++;
+        total += v;
+      }
+    }
+    return { kinds, total };
   }
   function supports(r, tier) {
     return r.tier <= tier || (tier < 2 && r.steam > 0 && r.eu >= 0);
@@ -383,6 +419,7 @@
       stSup: 240, stDem: 64, stScale: 1,
       playSec: 120, tickUs: 18.4, sg: false, tut: false, paused: false, offSec: 0, offGain: 0,
       zSz: [12,12,12,12], wTuned: [0,0,0,0,0,0,0,0], qDone: new Array(catalog.quests.length).fill(0),
+      machStock: {},
       items,
       nodes: [
         mkNode(1, 0, 1, 1, 'ore_drill', 'r_pump_water', 0),
@@ -403,19 +440,102 @@
     else mockState.items.push([it.idx, qty, 0, 0, 0, qty, 0, it.fluid ? 100000 : 5000]);
   }
 
+  function mockBuyCost(cost, count) {
+    const need = scaleCostMap(cost, count);
+    if (!canAffordMap(need)) return false;
+    for (const [id, q] of Object.entries(need)) {
+      const it = catalog.itemById[id];
+      if (!it) return false;
+      const row = mockState.items.find(x => x[0] === it.idx);
+      if (!row || row[1] + 1e-6 < q) return false;
+      row[1] = Math.max(0, row[1] - q);
+    }
+    return true;
+  }
+
   function mockCall(fn, ...args) {
     if (fn === 'getSnapshot') {
       mockState.playSec += 0.25;
       mockState.nodes.forEach(n => { n[15] = (n[15] + 0.08) % 1; });
       return mockState;
     }
+    if (fn === 'craftMachine') {
+      const [mId, tier, count] = args;
+      const m = catalog.machineById[mId];
+      if (!m) return { ok: false, msg: '未知机器' };
+      const t = m.steamOnly ? m.minTier : Math.max(m.minTier, Math.min(m.maxTier, Number(tier) || 0));
+      const cnt = Math.max(1, Math.min(64, Number(count) || 1));
+      if (!mockBuyCost(modelCost(m, t), cnt)) return { ok: false, msg: `材料不足，无法制造 ${cnt} 台 ${m.name}` };
+      mockState.machStock = mockState.machStock || {};
+      const k = machKey(mId, t);
+      mockState.machStock[k] = (mockState.machStock[k] || 0) + cnt;
+      return { ok: true, msg: `已制造 ${catalog.tiers[t]?.code || ''} ${m.name} ×${cnt}（库存 ×${mockState.machStock[k]}）`, id: mockState.machStock[k] };
+    }
+    if (fn === 'salvageMachine') {
+      const [mId, tier, count] = args;
+      const m = catalog.machineById[mId];
+      if (!m) return { ok: false, msg: '未知机器' };
+      const t = m.steamOnly ? m.minTier : Number(tier) || 0;
+      const k = machKey(mId, t);
+      const held = mockState.machStock?.[k] || 0;
+      if (held <= 0) return { ok: false, msg: '机器库存为空' };
+      const n = Math.max(1, Math.min(held, Number(count) || 1));
+      for (const [id, q] of Object.entries(scaleCostMap(modelCost(m, t), n))) mockGrantItem(id, q);
+      mockState.machStock[k] = held - n;
+      if (mockState.machStock[k] <= 0) delete mockState.machStock[k];
+      return { ok: true, msg: `已拆解 ${m.name} ×${n}（100% 返还建材）`, id: mockState.machStock[k] || 0 };
+    }
+    if (fn === 'addStackN' || fn === 'addStack') {
+      const nid = args[0];
+      const cnt = fn === 'addStackN' ? Math.max(1, Number(args[1]) || 1) : 1;
+      const n = mockState.nodes.find(a => a[0] === nid);
+      if (!n) return { ok: false, msg: '机器不存在' };
+      const m = catalog.machines[n[4]];
+      const avail = 64 - n[8];
+      if (avail <= 0) return { ok: false, msg: '单格堆叠上限 64 台' };
+      if (cnt > avail) return { ok: false, msg: `本次最多可堆叠 ${avail} 台` };
+      mockState.machStock = mockState.machStock || {};
+      const k = machKey(m.id, n[6]);
+      const held = mockState.machStock[k] || 0;
+      const fromStock = Math.min(cnt, held);
+      const needBuy = cnt - fromStock;
+      if (needBuy > 0 && !mockBuyCost(modelCost(m, n[6]), needBuy)) {
+        return { ok: false, msg: `材料不足，无法补货堆叠 ${needBuy} 台` };
+      }
+      if (fromStock > 0) {
+        mockState.machStock[k] = held - fromStock;
+        if (mockState.machStock[k] <= 0) delete mockState.machStock[k];
+      }
+      n[8] += cnt;
+      const detail = fromStock > 0 && needBuy > 0 ? `（库存 ×${fromStock} + 现造 ×${needBuy}）` : (fromStock > 0 ? `（消耗库存 ×${fromStock}）` : '');
+      return { ok: true, msg: `机组扩容 +${cnt} → ×${n[8]}${detail}`, id: n[0] };
+    }
+    if (fn === 'remove') {
+      const idx = mockState.nodes.findIndex(a => a[0] === args[0]);
+      if (idx < 0) return { ok: false, msg: '机器不存在' };
+      const n = mockState.nodes.splice(idx, 1)[0];
+      const m = catalog.machines[n[4]];
+      mockState.machStock = mockState.machStock || {};
+      const k = machKey(m.id, n[6]);
+      mockState.machStock[k] = (mockState.machStock[k] || 0) + n[8];
+      return { ok: true, msg: `已回收 ${m.name} ×${n[8]} 至机器库存`, id: n[8] };
+    }
     if (fn === 'place') {
       const [z, x, y, mId, rId, vt] = args;
       const m = catalog.machineById[mId];
+      const t = m.steamOnly ? m.minTier : Math.max(m.minTier, vt || 0);
+      mockState.machStock = mockState.machStock || {};
+      const k = machKey(mId, t);
+      const held = mockState.machStock[k] || 0;
+      const fromStock = held > 0;
+      if (fromStock) {
+        mockState.machStock[k] = held - 1;
+        if (mockState.machStock[k] <= 0) delete mockState.machStock[k];
+      }
       const r = rId ? catalog.recipeById[rId] : catalog.recipes.find(x => x.machines.includes(mId));
-      const nid = mockState.nodes.length + 10;
-      mockState.nodes.push([nid, z, x, y, m.idx, r ? r.idx : -1, Math.max(m.minTier, vt || 0), 0, 1, 1, 1, -1, 0.5, 0, 0, 0, -1, 0, 0, 0, 0, 0, 0, 1, 1000, 0, 0]);
-      return { ok: true, msg: `已部署 ${m.name}`, id: nid };
+      const nid = Math.max(10, ...mockState.nodes.map(a => a[0])) + 1;
+      mockState.nodes.push([nid, z, x, y, m.idx, r ? r.idx : -1, t, 0, 1, 1, 1, -1, 0.5, 0, 0, 0, -1, 0, 0, 0, 0, 0, 0, 1, 1000, 0, 0]);
+      return { ok: true, msg: fromStock ? `已从机器库存部署 ${m.name}${held > 1 ? `，剩余 ×${held - 1}` : ''}` : `已部署 ${m.name}`, id: nid };
     }
     if (fn === 'craft') {
       const rawAct = String(args[0] || '');
@@ -708,22 +828,7 @@
     if(sheetKind==='jobs') refreshJobs();
     document.getElementById('jobs').textContent='任务队列'+(snap.jobs?.length?' '+snap.jobs.length:'');
     if (sheetKind === 'build') {
-      for (const b of document.querySelectorAll('[data-pick-m]')) {
-        const m = catalog.machineById[b.dataset.pickM];
-        const cost = modelCost(m,build.tier === '' ? m.minTier : Number(build.tier));
-        const ready = canAffordMap(cost);
-        if (ready !== b.disabled) continue;
-        b.disabled = !ready;
-        b.classList.toggle('primary', ready);
-        const card = b.closest('.card');
-        if (card) card.classList.toggle('is-locked', !ready);
-        const pills = card?.querySelector('.io-pills');
-        if (pills) pills.innerHTML = renderCostPills(cost);
-        const missBtn = card?.querySelector('[data-craft-miss]');
-        if (missBtn && missBtn.classList.contains('hidden') !== ready) {
-          missBtn.classList.toggle('hidden', ready);
-        }
-      }
+      renderBuildSheet(true);
     }
     if (sheetKind === 'upgrade' && refreshUpgrade) refreshUpgrade();
     if (sheetKind === 'node' && selectedNodeId) {
@@ -773,10 +878,19 @@
     try { localStorage.setItem('gtnh_ae_pending_builds', JSON.stringify(pendingAeBuilds)); } catch {}
   }
   function addPendingBuild(ctx) {
-    if (!ctx || ctx.kind !== 'place' || !ctx.mId || !ctx.cost) return;
-    const key = `${ctx.mId}|${ctx.tier}|${ctx.rId || ''}`;
-    pendingAeBuilds = pendingAeBuilds.filter(x => `${x.mId}|${x.tier}|${x.rId || ''}` !== key);
-    pendingAeBuilds.unshift({ mId: ctx.mId, tier: Number(ctx.tier) || 0, rId: ctx.rId || '', cost: { ...ctx.cost }, readyNotified: false });
+    if (!ctx || !['place', 'craft', 'stack'].includes(ctx.kind) || !ctx.mId || !ctx.cost) return;
+    const key = `${ctx.kind}|${ctx.nodeId || 0}|${ctx.mId}|${ctx.tier}|${ctx.rId || ''}|${ctx.count || 1}`;
+    pendingAeBuilds = pendingAeBuilds.filter(x => `${x.kind || 'place'}|${x.nodeId || 0}|${x.mId}|${x.tier}|${x.rId || ''}|${x.count || 1}` !== key);
+    pendingAeBuilds.unshift({
+      kind: ctx.kind || 'place',
+      nodeId: Number(ctx.nodeId) || 0,
+      count: Math.max(1, Number(ctx.count) || 1),
+      mId: ctx.mId,
+      tier: Number(ctx.tier) || 0,
+      rId: ctx.rId || '',
+      cost: { ...ctx.cost },
+      readyNotified: false,
+    });
     if (pendingAeBuilds.length > 6) pendingAeBuilds = pendingAeBuilds.slice(0, 6);
     savePendingBuilds();
     renderAeHud();
@@ -791,8 +905,33 @@
     if (!item) return;
     const m = catalog.machineById[item.mId];
     if (!m) { removePendingBuild(idx); return; }
+    const kind = item.kind || 'place';
+    const count = Math.max(1, Number(item.count) || 1);
     if (!canAffordMap(item.cost)) {
-      openMissingCraftSheet(item.cost, `${catalog.tiers[item.tier]?.code || ''} · ${m.name}`, { kind: 'place', mId: item.mId, tier: item.tier, rId: item.rId, cost: item.cost });
+      const label = kind === 'stack'
+        ? `堆叠 +${count} · ${catalog.tiers[item.tier]?.code || ''} ${m.name}`
+        : (kind === 'craft' ? `制造 ×${count} · ${catalog.tiers[item.tier]?.code || ''} ${m.name}` : `${catalog.tiers[item.tier]?.code || ''} · ${m.name}`);
+      openMissingCraftSheet(item.cost, label, item);
+      return;
+    }
+    if (kind === 'craft') {
+      const res = bridgeCall('craftMachine', item.mId, item.tier, count);
+      toast(res.msg, res.ok ? 'ok' : 'err');
+      if (res.ok) {
+        removePendingBuild(idx);
+        haptic(12);
+        pollSnapshot();
+      }
+      return;
+    }
+    if (kind === 'stack') {
+      const res = bridgeCall('addStackN', item.nodeId, count);
+      toast(res.msg, res.ok ? 'ok' : 'err');
+      if (res.ok) {
+        removePendingBuild(idx);
+        haptic(12);
+        pollSnapshot();
+      }
       return;
     }
     brushMachineId = item.mId;
@@ -855,7 +994,8 @@
         b.readyNotified = true;
         buildReadyChanged = true;
         const m = catalog.machineById[b.mId];
-        toast(`材料已齐：${catalog.tiers[b.tier]?.code || ''} · ${m.name} 可直接放置`, 'ok');
+        const actTxt = b.kind === 'stack' ? `可直接堆叠 +${b.count || 1}` : (b.kind === 'craft' ? `可制造入库 ×${b.count || 1}` : '可直接放置');
+        toast(`材料已齐：${catalog.tiers[b.tier]?.code || ''} · ${m.name} ${actTxt}`, 'ok');
       } else if (!ready && b.readyNotified) {
         b.readyNotified = false;
         buildReadyChanged = true;
@@ -876,23 +1016,27 @@
     const buildsHtml = pendingAeBuilds.map((b, bi) => {
       const m = catalog.machineById[b.mId];
       const tObj = catalog.tiers[Math.min(b.tier || 0, catalog.tiers.length - 1)];
+      const kind = b.kind || 'place';
+      const cnt = Math.max(1, Number(b.count) || 1);
       const ready = canAffordMap(b.cost);
       const miss = ready ? [] : missingEntriesOf(b.cost);
+      const readyBtnLabel = kind === 'stack' ? `堆叠+${cnt}` : (kind === 'craft' ? `入库×${cnt}` : '放置');
+      const titleSuffix = kind === 'stack' ? ` (叠+${cnt})` : (kind === 'craft' ? ` ×${cnt}` : '');
       const missSub = ready
-        ? '材料已齐全，点击直接放置'
+        ? (kind === 'stack' ? `材料已齐，点击给 #${b.nodeId} 堆叠` : (kind === 'craft' ? '材料已齐，点击制造至机器库存' : '材料已齐全，点击直接放置'))
         : `待补 ${miss.length} 项：${miss.slice(0, 2).map(([id, q]) => `${catalog.itemById[id]?.name || id}×${fmt(q)}`).join('、')}${miss.length > 2 ? '…' : ''}`;
       return `<div class="ae-hud-build ${ready ? 'ready' : ''}">
         <img class="ae-hud-ic" src="${GTSprites.getMachineThumbUrl(m, tObj?.color)}" alt="" />
         <div class="ae-hud-bmain">
           <div class="ae-hud-top">
             <span class="ae-hud-tier mono" style="color:${tObj?.color};">${tObj?.code}</span>
-            <span class="ae-hud-name">${esc(m.name)}</span>
+            <span class="ae-hud-name">${esc(m.name)}${titleSuffix}</span>
           </div>
           <div class="ae-hud-sub" style="opacity:0.9;"><span>${esc(missSub)}</span></div>
         </div>
         <div class="ae-hud-bacts">
           ${ready
-            ? `<button type="button" class="ae-hud-place" data-ae-place="${bi}">放置</button>`
+            ? `<button type="button" class="ae-hud-place" data-ae-place="${bi}">${readyBtnLabel}</button>`
             : `<button type="button" class="ae-hud-retry" data-ae-place="${bi}">补料</button>`}
           <button type="button" class="pin-unpin" data-ae-brm="${bi}" title="移除提醒" aria-label="移除待放置提醒">×</button>
         </div>
@@ -1062,11 +1206,12 @@
     const modeTag = document.getElementById('brushModeTag');
     if (brushMachineId) {
       const m = catalog.machineById[brushMachineId];
+      const held = machStockOf(brushMachineId, brushTier);
       banner.classList.remove('hidden');
       quick.classList.add('hidden');
-      if (modeTag) modeTag.textContent = 'DEPLOY';
+      if (modeTag) modeTag.textContent = held > 0 ? `DEPLOY // STOCK ×${held}` : 'DEPLOY';
       document.getElementById('brushTitle').textContent = `${catalog.tiers[brushTier].code} · ${m.name} (${m.w}×${m.h})`;
-      document.getElementById('brushSub').textContent = '选位置后点确认';
+      document.getElementById('brushSub').textContent = held > 0 ? `免费消耗库存 · 剩余 ×${held}（可连放，右键/Esc退出）` : '选位置后点确认';
     } else if (movingNodeId) {
       const n = nodesById.get(movingNodeId);
       const m = n ? catalog.machines[n.mIdx] : null;
@@ -1084,6 +1229,8 @@
   /* ---------- Bottom Sheet Helpers ---------- */
   const SHEET_CODES = {
     build: 'BUILD // CATALOG',
+    buildQty: 'BUILD // BATCH ORDER',
+    stack: 'STACK // BULK EXPAND',
     node: 'UNIT // INSPECTOR',
     item: 'ITEM // INDEX',
     save: 'DATA // ARCHIVE',
@@ -1149,6 +1296,7 @@
   /* ---------- Build Picker Sheet ---------- */
   function openBuildSheet() {
     clearBrush();
+    __lastBuildListKey = '';
     openSheet('机器建造目录', 'build', true);
     const body = document.getElementById('sheetBody');
     const picker = (key,label,entries) => `<select class="search-input" aria-label="${label}" data-filter="${key}">
@@ -1164,9 +1312,16 @@
         ${picker('mod','模组',values('mod').map(v=>[v,v]))}
         ${picker('kind','结构',[['single','单方块'],['multi','多方块']])}
       </div>
-      <div class="card-row"><label><input type="checkbox" id="buildReady" ${build.ready?'checked':''}> 仅材料足够</label>
-      <span class="sub" id="buildCount"></span><button class="btn sm" id="clearBuild">重置</button></div>
-      <div class="sub">默认列出基础型号。选电压可查看该档型号和完整造价。</div>
+      <div class="card-row">
+        <label><input type="checkbox" id="buildReady" ${build.ready?'checked':''}> 仅可建造/有库存</label>
+        <label><input type="checkbox" id="buildStockOnly" ${build.stockOnly?'checked':''}> 仅看库存</label>
+      </div>
+      <div class="card-row">
+        <span class="sub mono tnum" id="buildStockSum"></span>
+        <span class="sub" id="buildCount"></span>
+        <button class="btn sm" id="clearBuild">重置</button>
+      </div>
+      <div class="sub">有库存机器自动置顶且不计入 ME 库存。点「批量」可一次下单多台入库或补料。</div>
     </div><div id="buildList" class="build-grid"></div>`;
     while (tmp.firstChild) wrap.appendChild(tmp.firstChild);
     body.replaceChildren(wrap);
@@ -1176,45 +1331,91 @@
       renderBuildSheet();
     });
     body.querySelector('#buildReady').onchange = e => { build.ready = e.target.checked; renderBuildSheet(); };
+    body.querySelector('#buildStockOnly').onchange = e => { build.stockOnly = e.target.checked; renderBuildSheet(); };
     body.querySelector('#clearBuild').onclick = () => { resetBuild(); openBuildSheet(); };
     renderBuildSheet();
     revealSheet();
   }
 
   function resetBuild() {
-    Object.assign(build,{tier:'',cat:'',mod:'',kind:'',ready:false});
+    Object.assign(build,{tier:'',cat:'',mod:'',kind:'',ready:false,stockOnly:false});
     buildQuery = '';
   }
 
-  function renderBuildSheet() {
+  function renderBuildSheet(fromPoll = false) {
     const body = document.getElementById('buildList');
     if (!body) return;
-    body.scrollTop = 0;
+    if (!fromPoll) body.scrollTop = 0;
+    const sum = totalMachStockSummary();
+    const sumEl = document.getElementById('buildStockSum');
+    if (sumEl) sumEl.textContent = sum.total > 0 ? `库存 ${sum.kinds} 种 / ${sum.total} 台` : '暂无库存机器';
+
     const q = buildQuery.trim().toLowerCase();
-    const tierOf = m => build.tier === '' ? m.minTier : Number(build.tier);
-    const list = catalog.machines.filter(m => {
-      const tier = tierOf(m);
+    const matchCommon = (m, tier) => {
       if (tier < m.minTier || tier > m.maxTier) return false;
-      if (['cat','mod','kind'].some(k=>build[k] && m[k] !== build[k])) return false;
-      if (build.ready && !canAffordMap(modelCost(m,tier))) return false;
+      if (['cat','mod','kind'].some(k => build[k] && m[k] !== build[k])) return false;
       return !q || m.search.includes(q);
-    }).sort((a,b)=>a.minTier-b.minTier);
+    };
+
+    const entries = [];
+    const seen = new Set();
+    const ms = snap?.machStock || {};
+    const stockedRows = Object.entries(ms)
+      .filter(([, cnt]) => cnt > 0)
+      .map(([k, cnt]) => {
+        const [mId, tStr] = k.split('|');
+        return { m: catalog.machineById[mId], tier: Number(tStr), held: cnt };
+      })
+      .filter(x => x.m && (build.tier === '' || x.tier === Number(build.tier)) && matchCommon(x.m, x.tier))
+      .sort((a, b) => (b.held - a.held) || (a.tier - b.tier));
+
+    for (const row of stockedRows) {
+      const key = machKey(row.m.id, row.tier);
+      seen.add(key);
+      entries.push({ m: row.m, tier: row.tier, held: row.held });
+    }
+
+    if (!build.stockOnly) {
+      const tierOf = m => build.tier === '' ? m.minTier : Number(build.tier);
+      const normal = catalog.machines.filter(m => {
+        const tier = tierOf(m);
+        if (!matchCommon(m, tier)) return false;
+        const key = machKey(m.id, tier);
+        if (seen.has(key)) return false;
+        if (build.ready && !canAffordMap(modelCost(m, tier))) return false;
+        return true;
+      }).sort((a, b) => a.minTier - b.minTier);
+      for (const m of normal) {
+        entries.push({ m, tier: tierOf(m), held: 0 });
+      }
+    }
+
     const countEl = document.getElementById('buildCount');
-    if (countEl) countEl.textContent = list.length + ' 种';
-    const cards = list.map(m => {
-      const tObj = catalog.tiers[tierOf(m)];
-      const cost = modelCost(m,tierOf(m));
+    if (countEl) countEl.textContent = entries.length + ' 种';
+
+    const listKey = entries.map(e => {
+      const ok = canAffordMap(modelCost(e.m, e.tier)) ? 1 : 0;
+      return `${e.m.id}|${e.tier}|${e.held}|${ok}`;
+    }).join(',');
+    if (fromPoll && listKey === __lastBuildListKey) return;
+    __lastBuildListKey = listKey;
+
+    const cards = entries.map(({ m, tier, held }) => {
+      const tObj = catalog.tiers[tier];
+      const cost = modelCost(m, tier);
       const ok = canAffordMap(cost);
       const thumb = GTSprites.getMachineThumbUrl(m, tObj.color);
       const modTag = m.mod !== 'GTNH' ? `<span class="tag mod-${m.mod}">${m.mod}</span>` : '';
       const repTag = m.replaces ? `<span class="tag">替换 ${esc(catalog.machineById[m.replaces].name)}</span>` : '';
-      return `<div class="card model-card${ok ? '' : ' is-locked'}" style="--model:${tObj.color};">
+      const stockTag = held > 0 ? `<span class="mach-stock-badge mono tnum">库存 ×${held}</span>` : '';
+      return `<div class="card model-card${held > 0 ? ' has-stock' : ''}${ok || held > 0 ? '' : ' is-locked'}" style="--model:${tObj.color};">
         <div class="card-row" style="align-items:flex-start;">
           <img class="machine-thumb" src="${thumb}" alt="" />
           <div style="flex:1;min-width:0;">
             <div style="display:flex;align-items:center;flex-wrap:wrap;gap:4px;">
               <span class="card-title" style="font-size:13px;">${esc(m.name)}</span>
               <span class="tier-chip" style="color:${tObj.color};">${tObj.code}</span>
+              ${stockTag}
               <span class="tag mono">${m.w}×${m.h} · ${m.parallelBase} 并行</span>
               ${modTag}${repTag}
             </div>
@@ -1224,33 +1425,361 @@
         <div class="card-divider"></div>
         <div class="card-row">
           <div class="io-pills" style="flex:1;">${renderCostPills(cost)}</div>
-          <div style="display:flex;gap:4px;flex-shrink:0;">
-            <button data-craft-miss="${m.id}" class="btn sm btn-ae-miss ${ok ? 'hidden' : ''}">AE 补料</button>
-            <button data-pick-m="${m.id}" class="btn ${ok ? 'primary' : ''}" ${ok ? '' : 'disabled'}>选用</button>
+          <div style="display:flex;gap:4px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end;">
+            <button data-batch-m="${m.id}|${tier}" class="btn sm">批量</button>
+            ${held > 0
+              ? `<button data-pick-m="${m.id}|${tier}" class="btn sm primary">放置 (×${held})</button>`
+              : (ok
+                ? `<button data-pick-m="${m.id}|${tier}" class="btn sm primary">选用</button>`
+                : `<button data-craft-miss="${m.id}|${tier}" class="btn sm btn-ae-miss">AE 补料</button>`)}
           </div>
         </div>
       </div>`;
     }).join('');
 
     const tmp = document.createElement('div');
-    tmp.innerHTML = cards || '<div class="sub">无匹配机器，请调整筛选。</div>';
+    tmp.innerHTML = cards || `<div class="sub">${build.stockOnly ? '暂无匹配的库存机器。' : '无匹配机器，请调整筛选。'}</div>`;
     const frag = document.createDocumentFragment();
     while (tmp.firstChild) frag.appendChild(tmp.firstChild);
     body.replaceChildren(frag);
+    body.querySelectorAll('[data-batch-m]').forEach(b => b.onclick = () => {
+      const [mId, tStr] = b.dataset.batchM.split('|');
+      openBuildQtySheet(mId, Number(tStr));
+    });
     body.querySelectorAll('[data-craft-miss]').forEach(b => b.onclick = () => {
-      const m = catalog.machineById[b.dataset.craftMiss];
+      const [mId, tStr] = b.dataset.craftMiss.split('|');
+      const m = catalog.machineById[mId];
       if (!m) return;
-      const t = tierOf(m);
+      const t = Number(tStr);
       const cost = modelCost(m, t);
-      openMissingCraftSheet(cost, `${catalog.tiers[t].code} · ${m.name}`, { kind: 'place', mId: m.id, tier: t, rId: '', cost });
+      openMissingCraftSheet(cost, `${catalog.tiers[t].code} · ${m.name}`, { kind: 'place', mId: m.id, tier: t, rId: '', cost, count: 1 });
     });
     body.querySelectorAll('[data-pick-m]').forEach(b => b.onclick = () => {
-      brushMachineId = b.dataset.pickM;
-      brushTier = tierOf(catalog.machineById[brushMachineId]);
+      const [mId, tStr] = b.dataset.pickM.split('|');
+      brushMachineId = mId;
+      brushTier = Number(tStr);
       brushRecipeId = movingNodeId = preview = null;
       syncBrushBanner();
       closeSheet();
     });
+  }
+
+  /* ---------- Build Batch Order Sub-Sheet ---------- */
+  function openBuildQtySheet(mId, tier) {
+    const m = catalog.machineById[mId];
+    if (!m) return;
+    const t = m.steamOnly ? m.minTier : Math.max(m.minTier, Math.min(m.maxTier, Number(tier) || 0));
+    const tObj = catalog.tiers[t];
+    const unitCost = modelCost(m, t);
+    const thumb = GTSprites.getMachineThumbUrl(m, tObj.color);
+    let qty = 1;
+
+    openSheet(`批量建造 · ${tObj.code} ${m.name}`, 'buildQty', true);
+    const body = document.getElementById('sheetBody');
+    const tmp = document.createElement('div');
+    tmp.innerHTML = `
+      <div class="card qty-head-card">
+        <div class="card-row" style="align-items:flex-start;">
+          <img class="machine-thumb" src="${thumb}" alt="" style="width:46px;height:46px;" />
+          <div style="flex:1;min-width:0;">
+            <div style="display:flex;align-items:center;flex-wrap:wrap;gap:5px;">
+              <b style="font-size:14px;">${esc(m.name)}</b>
+              <span class="tier-chip" style="color:${tObj.color};">${tObj.code}</span>
+              <span class="mach-stock-badge mono tnum" id="bqStockBadge">库存 ×${machStockOf(m.id, t)}</span>
+            </div>
+            <div class="sub" style="margin-top:3px;">机器作为独立物品存储，<b>不计入 ME 库存</b>；放置与堆叠时优先消耗库存。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card qty-ctrl-card">
+        <div class="micro-code mono">ORDER QUANTITY // 一次下单数量 (1–64)</div>
+        <div class="qty-stepper">
+          <button type="button" class="btn qty-step-btn" id="bqMinus">−</button>
+          <input type="number" id="bqInput" class="search-input mono tnum qty-num-input" min="1" max="64" value="1" aria-label="建造数量">
+          <button type="button" class="btn qty-step-btn" id="bqPlus">+</button>
+        </div>
+        <div class="qty-presets">
+          <button type="button" class="btn sm" data-bq-set="1">1</button>
+          <button type="button" class="btn sm" data-bq-add="1">+1</button>
+          <button type="button" class="btn sm" data-bq-add="4">+4</button>
+          <button type="button" class="btn sm" data-bq-add="8">+8</button>
+          <button type="button" class="btn sm" data-bq-add="16">+16</button>
+          <button type="button" class="btn sm" id="bqMaxBtn">最大可造</button>
+        </div>
+      </div>
+
+      <div class="card qty-cost-card">
+        <div class="card-row">
+          <span class="micro-code mono" id="bqCostTitle">TOTAL COST // 1 台总造价</span>
+          <span class="sub tnum" id="bqAffordTag" style="font-weight:800;"></span>
+        </div>
+        <div class="io-pills" id="bqCostPills"></div>
+      </div>
+
+      <div class="qty-actions">
+        <button type="button" class="btn" id="bqBackBtn">← 返回建造</button>
+        <button type="button" class="btn" id="bqSalvageBtn">拆解 1 台</button>
+        <button type="button" class="btn btn-ae-miss" id="bqAeBtn">AE 补料</button>
+        <button type="button" class="btn primary" id="bqCraftBtn">制造入库 ×1</button>
+      </div>
+      <button type="button" class="btn ok" id="bqPlaceNowBtn" style="width:100%;">直接进入放置模式</button>
+    `;
+    const frag = document.createDocumentFragment();
+    while (tmp.firstChild) frag.appendChild(tmp.firstChild);
+    body.replaceChildren(frag);
+    revealSheet();
+
+    const clampQty = v => Math.max(1, Math.min(64, Math.floor(Number(v) || 1)));
+    const inp = body.querySelector('#bqInput');
+    const patch = () => {
+      qty = clampQty(qty);
+      if (String(qty) !== inp.value) inp.value = String(qty);
+      const held = machStockOf(m.id, t);
+      const totalCost = scaleCostMap(unitCost, qty);
+      const ok = canAffordMap(totalCost);
+      const maxBuy = maxAffordableCount(unitCost, 64);
+
+      const sb = body.querySelector('#bqStockBadge');
+      if (sb) sb.textContent = `库存 ×${held}`;
+      const ct = body.querySelector('#bqCostTitle');
+      if (ct) ct.textContent = `TOTAL COST // ${qty} 台总造价`;
+      const at = body.querySelector('#bqAffordTag');
+      if (at) {
+        at.textContent = ok ? '材料齐全' : `缺 ${missingEntriesOf(totalCost).length} 项（可造 ${maxBuy} 台）`;
+        at.style.color = ok ? 'var(--ok)' : 'var(--err)';
+      }
+      const cp = body.querySelector('#bqCostPills');
+      if (cp) cp.innerHTML = renderCostPills(totalCost);
+
+      const maxBtn = body.querySelector('#bqMaxBtn');
+      if (maxBtn) { maxBtn.disabled = maxBuy < 1; maxBtn.textContent = maxBuy >= 1 ? `最大 (${maxBuy})` : '无足够料'; }
+
+      const craftBtn = body.querySelector('#bqCraftBtn');
+      if (craftBtn) { craftBtn.disabled = !ok; craftBtn.textContent = `制造入库 ×${qty}`; }
+
+      const aeBtn = body.querySelector('#bqAeBtn');
+      if (aeBtn) { aeBtn.classList.toggle('hidden', ok); aeBtn.textContent = `AE 补料 ×${qty}`; }
+
+      const salvBtn = body.querySelector('#bqSalvageBtn');
+      if (salvBtn) { salvBtn.classList.toggle('hidden', held <= 0); }
+
+      const placeBtn = body.querySelector('#bqPlaceNowBtn');
+      if (placeBtn) {
+        placeBtn.classList.toggle('hidden', held <= 0 && !canAffordMap(unitCost));
+        placeBtn.textContent = held > 0 ? `免费放置 1 台（剩余库存 ×${held}，支持连放）` : '直接放置 1 台';
+      }
+    };
+
+    inp.oninput = () => { qty = inp.value; patch(); };
+    body.querySelector('#bqMinus').onclick = () => { qty = Math.max(1, qty - 1); patch(); };
+    body.querySelector('#bqPlus').onclick = () => { qty = Math.min(64, qty + 1); patch(); };
+    body.querySelectorAll('[data-bq-set]').forEach(b => b.onclick = () => { qty = Number(b.dataset.bqSet); patch(); });
+    body.querySelectorAll('[data-bq-add]').forEach(b => b.onclick = () => { qty = Math.min(64, qty + Number(b.dataset.bqAdd)); patch(); });
+    body.querySelector('#bqMaxBtn').onclick = () => { const mx = maxAffordableCount(unitCost, 64); if (mx >= 1) { qty = mx; patch(); } };
+    body.querySelector('#bqBackBtn').onclick = openBuildSheet;
+    body.querySelector('#bqSalvageBtn').onclick = () => {
+      const res = bridgeCall('salvageMachine', m.id, t, 1);
+      toast(res.msg, res.ok ? 'warn' : 'err');
+      if (res.ok) { pollSnapshot(); patch(); }
+    };
+    body.querySelector('#bqCraftBtn').onclick = () => {
+      const res = bridgeCall('craftMachine', m.id, t, qty);
+      toast(res.msg, res.ok ? 'ok' : 'err');
+      if (res.ok) { haptic(12); pollSnapshot(); patch(); }
+    };
+    body.querySelector('#bqAeBtn').onclick = () => {
+      const totalCost = scaleCostMap(unitCost, qty);
+      openMissingCraftSheet(totalCost, `制造 ×${qty} · ${tObj.code} ${m.name}`, { kind: 'craft', mId: m.id, tier: t, rId: '', count: qty, cost: totalCost });
+    };
+    body.querySelector('#bqPlaceNowBtn').onclick = () => {
+      brushMachineId = m.id;
+      brushTier = t;
+      brushRecipeId = movingNodeId = preview = null;
+      syncBrushBanner();
+      closeSheet();
+    };
+    patch();
+  }
+
+  /* ---------- Stack Quantity Sub-Sheet ---------- */
+  function openStackSheet(nodeId) {
+    const n = nodesById.get(nodeId);
+    if (!n) return;
+    const m = catalog.machines[n.mIdx];
+    const tObj = catalog.tiers[n.vTier];
+    const unitCost = modelCost(m, n.vTier);
+    const thumb = GTSprites.getMachineThumbUrl(m, tObj.color);
+    const maxAdd = Math.max(0, 64 - n.stack);
+    if (maxAdd <= 0) { toast('单格堆叠已达上限 (×64)', 'warn'); return; }
+    let qty = 1;
+
+    openSheet(`堆叠扩容 · ${m.name} #${n.id}`, 'stack', true);
+    const body = document.getElementById('sheetBody');
+    const tmp = document.createElement('div');
+    tmp.innerHTML = `
+      <div class="card qty-head-card">
+        <div class="card-row" style="align-items:flex-start;">
+          <img class="machine-thumb" src="${thumb}" alt="" style="width:46px;height:46px;" />
+          <div style="flex:1;min-width:0;">
+            <div style="display:flex;align-items:center;flex-wrap:wrap;gap:5px;">
+              <b style="font-size:14px;">${esc(m.name)} #${n.id}</b>
+              <span class="tier-chip" style="color:${tObj.color};">${tObj.code}</span>
+              <span class="tag mono tnum" id="sqCurTag">当前 ×${n.stack} / 64</span>
+              <span class="mach-stock-badge mono tnum" id="sqStockBadge">库存 ×${machStockOf(m.id, n.vTier)}</span>
+            </div>
+            <div class="sub" id="sqPreviewLine" style="margin-top:3px;"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card qty-ctrl-card">
+        <div class="micro-code mono">STACK AMOUNT // 增加堆叠层数 (1–${maxAdd})</div>
+        <div class="qty-stepper">
+          <button type="button" class="btn qty-step-btn" id="sqMinus">−</button>
+          <input type="number" id="sqInput" class="search-input mono tnum qty-num-input" min="1" max="${maxAdd}" value="1" aria-label="堆叠数量">
+          <button type="button" class="btn qty-step-btn" id="sqPlus">+</button>
+        </div>
+        <div class="qty-presets">
+          <button type="button" class="btn sm" data-sq-add="1">+1</button>
+          <button type="button" class="btn sm" data-sq-add="5">+5</button>
+          <button type="button" class="btn sm" data-sq-add="10">+10</button>
+          <button type="button" class="btn sm" id="sqUseStockBtn">用完库存</button>
+          <button type="button" class="btn sm" id="sqMaxAffBtn">最大可堆</button>
+          <button type="button" class="btn sm" id="sqFillBtn">拉满 (×64)</button>
+        </div>
+      </div>
+
+      <div class="card qty-cost-card">
+        <div class="card-row">
+          <span class="micro-code mono" id="sqSplitTitle"></span>
+          <span class="sub tnum" id="sqAffordTag" style="font-weight:800;"></span>
+        </div>
+        <div class="io-pills" id="sqCostPills"></div>
+      </div>
+
+      <div class="qty-actions">
+        <button type="button" class="btn" id="sqBackBtn">← 返回机器</button>
+        <button type="button" class="btn btn-ae-miss" id="sqAeBtn">一键补料并堆叠</button>
+        <button type="button" class="btn primary" id="sqDoBtn">一键堆叠 +1</button>
+      </div>
+    `;
+    const frag = document.createDocumentFragment();
+    while (tmp.firstChild) frag.appendChild(tmp.firstChild);
+    body.replaceChildren(frag);
+    revealSheet();
+
+    const inp = body.querySelector('#sqInput');
+    const getLive = () => nodesById.get(nodeId) || n;
+    const patch = () => {
+      const cur = getLive();
+      const avail = Math.max(0, 64 - cur.stack);
+      if (avail <= 0) { openNodeSheet(nodeId); return; }
+      qty = Math.max(1, Math.min(avail, Math.floor(Number(qty) || 1)));
+      if (String(qty) !== inp.value) inp.value = String(qty);
+      inp.max = String(avail);
+
+      const held = machStockOf(m.id, cur.vTier);
+      const fromStock = Math.min(qty, held);
+      const needBuy = qty - fromStock;
+      const buyCost = needBuy > 0 ? scaleCostMap(unitCost, needBuy) : {};
+      const ok = needBuy === 0 || canAffordMap(buyCost);
+      const maxBuy = maxAffordableCount(unitCost, Math.max(0, avail - held));
+      const maxTotal = Math.min(avail, held + maxBuy);
+
+      const ct = body.querySelector('#sqCurTag');
+      if (ct) ct.textContent = `当前 ×${cur.stack} / 64`;
+      const sb = body.querySelector('#sqStockBadge');
+      if (sb) sb.textContent = `库存 ×${held}`;
+      const pl = body.querySelector('#sqPreviewLine');
+      if (pl) pl.textContent = `堆叠后：×${cur.stack + qty}（产能约 ×${((cur.stack + qty) / cur.stack).toFixed(2)}）· 优先消耗独立机器库存`;
+
+      const st = body.querySelector('#sqSplitTitle');
+      if (st) st.textContent = needBuy > 0
+        ? `COST // 库存 ×${fromStock} + 现造 ×${needBuy}`
+        : `COST // 全额消耗库存 ×${fromStock}（0 材料消耗）`;
+
+      const at = body.querySelector('#sqAffordTag');
+      if (at) {
+        at.textContent = needBuy === 0 ? '免材料' : (ok ? '材料齐全' : `缺 ${missingEntriesOf(buyCost).length} 项`);
+        at.style.color = ok ? 'var(--ok)' : 'var(--err)';
+      }
+
+      const cp = body.querySelector('#sqCostPills');
+      if (cp) cp.innerHTML = needBuy > 0 ? renderCostPills(buyCost) : '<span class="io-pill out">无需消耗 ME 材料</span>';
+
+      const usBtn = body.querySelector('#sqUseStockBtn');
+      if (usBtn) { usBtn.disabled = held <= 0; usBtn.textContent = held > 0 ? `用完库存 (${Math.min(held, avail)})` : '无库存'; }
+      const maBtn = body.querySelector('#sqMaxAffBtn');
+      if (maBtn) { maBtn.disabled = maxTotal <= 0; maBtn.textContent = maxTotal > 0 ? `最大可堆 (${maxTotal})` : '缺料'; }
+      const flBtn = body.querySelector('#sqFillBtn');
+      if (flBtn) { flBtn.textContent = `拉满 (+${avail})`; }
+
+      const doBtn = body.querySelector('#sqDoBtn');
+      if (doBtn) {
+        doBtn.disabled = !ok;
+        doBtn.textContent = needBuy === 0 ? `用库存堆叠 +${qty}` : `一键堆叠 +${qty}`;
+      }
+      const aeBtn = body.querySelector('#sqAeBtn');
+      if (aeBtn) {
+        aeBtn.classList.toggle('hidden', ok);
+        aeBtn.textContent = `AE 补料并堆叠 (+${qty})`;
+      }
+    };
+
+    inp.oninput = () => { qty = inp.value; patch(); };
+    body.querySelector('#sqMinus').onclick = () => { qty = Math.max(1, qty - 1); patch(); };
+    body.querySelector('#sqPlus').onclick = () => { const avail = Math.max(1, 64 - getLive().stack); qty = Math.min(avail, qty + 1); patch(); };
+    body.querySelectorAll('[data-sq-add]').forEach(b => b.onclick = () => {
+      const avail = Math.max(1, 64 - getLive().stack);
+      qty = Math.min(avail, qty + Number(b.dataset.sqAdd));
+      patch();
+    });
+    body.querySelector('#sqUseStockBtn').onclick = () => {
+      const cur = getLive();
+      const held = machStockOf(m.id, cur.vTier);
+      if (held > 0) { qty = Math.min(held, 64 - cur.stack); patch(); }
+    };
+    body.querySelector('#sqMaxAffBtn').onclick = () => {
+      const cur = getLive();
+      const avail = Math.max(0, 64 - cur.stack);
+      const held = machStockOf(m.id, cur.vTier);
+      const mx = Math.min(avail, held + maxAffordableCount(unitCost, Math.max(0, avail - held)));
+      if (mx >= 1) { qty = mx; patch(); }
+    };
+    body.querySelector('#sqFillBtn').onclick = () => {
+      qty = Math.max(1, 64 - getLive().stack);
+      patch();
+    };
+    body.querySelector('#sqBackBtn').onclick = () => openNodeSheet(nodeId);
+    body.querySelector('#sqDoBtn').onclick = () => {
+      const res = bridgeCall('addStackN', nodeId, qty);
+      toast(res.msg, res.ok ? 'ok' : 'err');
+      if (res.ok) {
+        haptic(12);
+        pollSnapshot();
+        openNodeSheet(nodeId);
+      } else {
+        patch();
+      }
+    };
+    body.querySelector('#sqAeBtn').onclick = () => {
+      const cur = getLive();
+      const held = machStockOf(m.id, cur.vTier);
+      const needBuy = Math.max(0, qty - Math.min(qty, held));
+      if (needBuy <= 0) { patch(); return; }
+      const buyCost = scaleCostMap(unitCost, needBuy);
+      openMissingCraftSheet(buyCost, `堆叠 +${qty} · ${tObj.code} ${m.name}`, {
+        kind: 'stack',
+        nodeId,
+        mId: m.id,
+        tier: cur.vTier,
+        rId: '',
+        count: qty,
+        cost: buyCost,
+      });
+    };
+    patch();
   }
 
   function orderLabel(n) {
@@ -1369,7 +1898,8 @@
     if (ordBtn) ordBtn.disabled = !!(n.cpu || !r || !Object.keys(r.out).length);
     const stBtn = document.getElementById('actStackBtn');
     if (stBtn) {
-      const want = `堆叠x${n.stack + 1}`;
+      const held = machStockOf(m.id, n.vTier);
+      const want = held > 0 ? `堆叠×${n.stack}·库${held}` : `堆叠 ×${n.stack}`;
       if (stBtn.dataset.stackLabel !== want) {
         stBtn.dataset.stackLabel = want;
         stBtn.innerHTML = `${ic('plus', 11)}${want}`;
@@ -1594,7 +2124,7 @@
         <div class="grid-3">
           <button id="orderBtn" class="btn primary" ${n.cpu || !r || !Object.keys(r.out).length?'disabled':''}>库存订单</button>
           <button id="actCoreBtn" class="btn">${ic('plus', 11)}并行核心</button>
-          <button id="actStackBtn" class="btn" data-stack-label="堆叠x${n.stack + 1}">${ic('plus', 11)}堆叠x${n.stack + 1}</button>
+          <button id="actStackBtn" class="btn" data-stack-label="">${ic('plus', 11)}${machStockOf(m.id, n.vTier) > 0 ? `堆叠×${n.stack}·库${machStockOf(m.id, n.vTier)}` : `堆叠 ×${n.stack}`}</button>
           <button id="actCloneBtn" class="btn">${ic('copy', 11)}克隆</button>
           <button id="actMoveBtn" class="btn">${ic('move', 11)}搬迁</button>
           <button id="actToggleBtn" class="btn ${n.en ? 'warn' : 'ok'}" data-en-state="${n.en ? '1' : '0'}">${ic(n.en ? 'pause' : 'play', 10)}${n.en ? '暂停' : '启动'}</button>
@@ -1644,13 +2174,13 @@
         })():''}
         ${confirmRemoveNodeId === n.id
           ? `<div class="card alert-err" style="padding:8px 10px;gap:6px;">
-              <div style="font-size:11.5px;font-weight:700;color:var(--err);">确认拆除 ${esc(m.name)} (#${n.id})？将 100% 返还建材</div>
+              <div style="font-size:11.5px;font-weight:700;color:var(--err);">确认回收 ${esc(m.name)} (#${n.id}) ×${n.stack} 至独立机器库存？（不占 ME）</div>
               <div class="grid-2">
                 <button id="cancelRemoveBtn" class="btn sm">取消</button>
-                <button id="confirmRemoveBtn" class="btn sm danger">确认拆除</button>
+                <button id="confirmRemoveBtn" class="btn sm danger">确认回收</button>
               </div>
             </div>`
-          : `<button id="actRemoveBtn" class="btn danger" style="width:100%;">拆除机器（100% 返还建材）</button>`}
+          : `<button id="actRemoveBtn" class="btn danger" style="width:100%;">拆除回收至机器库存（无损可重放）</button>`}
       </div>
       <button class="btn primary" id="programBtn">电路与输入槽 · ${r?.circuit != null ? '电路 '+r.circuit : '无电路'} · ${r ? esc(r.name) : '未设置'}</button>
       <div id="liveAlert"></div>
@@ -1721,7 +2251,7 @@
       body.querySelector('#backNode').onclick = () => openNodeSheet(n.id);
     };
     document.getElementById('actCoreBtn').onclick = () => { const res = bridgeCall('addCore', n.id); toast(res.msg, res.ok ? 'accent' : 'err'); if (res.ok) { haptic(10); pollSnapshot(); } };
-    document.getElementById('actStackBtn').onclick = () => { const res = bridgeCall('addStack', n.id); toast(res.msg, res.ok ? 'ok' : 'err'); if (res.ok) { haptic(10); pollSnapshot(); } };
+    document.getElementById('actStackBtn').onclick = () => openStackSheet(n.id);
     document.getElementById('actToggleBtn').onclick = () => { const res = bridgeCall('toggleNode', n.id); toast(res.msg); pollSnapshot(); };
     document.getElementById('actCloneBtn').onclick = () => {
       preview = null;
@@ -1841,8 +2371,9 @@
         const m = catalog.machineById[mid];
         if (!m) return '';
         const tier = supports(r, m.minTier) ? m.minTier : r.tier;
+        const held = machStockOf(m.id, tier);
         const cost = modelCost(m, tier);
-        const ok = canAffordMap(cost);
+        const ok = held > 0 || canAffordMap(cost);
         const existing = (deployedByMach.get(m.idx) || []).filter(n => supports(r, n.vTier));
         const meNode = existing.find(n => n.cpu && n.en);
         const firstNode = meNode || existing[0];
@@ -1853,9 +2384,9 @@
           </button>`;
         }
         return `<div class="item-mach-pair">
-          <button type="button" class="item-mach-btn ${ok ? 'ready' : 'miss'}" data-quick-brush="${m.id}|${r.id}" title="${ok ? '点击直接部署该机器并预设本配方' : '点击查看缺料或用 AE 补齐'}">
+          <button type="button" class="item-mach-btn ${ok ? 'ready' : 'miss'}" data-quick-brush="${m.id}|${r.id}" title="${held > 0 ? `免费消耗机器库存 ×${held}` : (ok ? '点击直接部署该机器并预设本配方' : '点击查看缺料或用 AE 补齐')}">
             <span>${esc(m.name)} <small class="mono">${catalog.tiers[tier]?.code || ''}</small></span>
-            <b>${ok ? '部署' : '缺料'}</b>
+            <b>${held > 0 ? `库×${held}` : (ok ? '部署' : '缺料')}</b>
           </button>
           ${ok ? '' : `<button type="button" class="btn sm btn-ae-miss item-mach-ae" data-item-ae="${m.id}|${tier}|${r.id}">AE补齐</button>`}
         </div>`;
@@ -1968,7 +2499,7 @@
       const m = catalog.machineById[mId], r = catalog.recipeById[rId];
       const tier = supports(r,m.minTier) ? m.minTier : r.tier;
       const cost = modelCost(m, tier);
-      if (!canAffordMap(cost)) {
+      if (machStockOf(mId, tier) <= 0 && !canAffordMap(cost)) {
         openMissingCraftSheet(cost, `${catalog.tiers[tier].code} · ${m.name}`, { kind: 'place', mId, tier: tier, rId, cost });
         return;
       }
@@ -2382,7 +2913,7 @@
       const res = bridgeCall('craft', 'submitBatch:' + aeSelectedCpu, JSON.stringify(pairs), 0);
       toast(res?.msg || '提交失败', res?.ok ? 'ok' : 'err');
       if (res?.ok) {
-        if (context && context.kind === 'place') addPendingBuild(context);
+        if (context && ['place', 'craft', 'stack'].includes(context.kind)) addPendingBuild(context);
         haptic(14);
         pollSnapshot();
         if (track) showJobs();
@@ -3524,6 +4055,7 @@
       getStock: idx => stockOf(idx),
       getNet: idx => { const row = itemStateByIdx.get(idx); return row ? row[2] : 0; },
       getNodes: () => [...nodesById.values()],
+      getMachStock: (mId, tier) => machStockOf(mId, tier),
       supports,
       modelCost,
       canAfford: canAffordMap,
@@ -3541,7 +4073,7 @@
         const m = catalog.machineById[mId];
         if (!m) return;
         const cost = modelCost(m, tier);
-        if (!canAffordMap(cost)) {
+        if (machStockOf(mId, tier) <= 0 && !canAffordMap(cost)) {
           openMissingCraftSheet(cost, `${catalog.tiers[tier]?.code || ''} · ${m.name}`, { kind: 'place', mId, tier, rId: rId || '', cost });
           return;
         }
@@ -3670,14 +4202,24 @@
       if (!preview || sheetKind || currentTab !== 'grid') return;
       const {tx,ty} = preview;
       const placing = !!brushMachineId;
+      const prevM = brushMachineId, prevT = brushTier, prevR = brushRecipeId;
       const res = placing ? bridgeCall('place',currentZone,tx,ty,brushMachineId,brushRecipeId || '',brushTier)
         : bridgeCall('move',movingNodeId,tx,ty);
       toast(res.msg, res.ok ? 'ok' : 'err');
       if (res.ok) {
-        clearBrush();
         haptic(10);
         if (placing) notifyTutorialAction('place_machine');
         pollSnapshot();
+        if (placing && machStockOf(prevM, prevT) > 0) {
+          brushMachineId = prevM;
+          brushTier = prevT;
+          brushRecipeId = prevR;
+          movingNodeId = null;
+          preview = null;
+          syncBrushBanner();
+        } else {
+          clearBrush();
+        }
       }
     };
     document.getElementById('zoomInBtn').onclick = () => GTGrid.zoomBy(1.18);

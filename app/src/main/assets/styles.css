@@ -2802,3 +2802,90 @@ html.is-qt .hud-actions {
   .nei-slot { height: 46px; }
   .ae-hud.on-nei { display: none; }
 }
+
+/* =====================================================================
+   Independent Machine Stockpile & Quantity Stepper Sub-Sheets
+   ===================================================================== */
+.mach-stock-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  font-size: 10px;
+  font-weight: 900;
+  color: #ffffff;
+  background: #197843;
+  border-radius: 3px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+:root:not([data-theme="light"]) .mach-stock-badge {
+  background: #1f8a4c;
+  color: #f4f4f0;
+}
+.model-card.has-stock {
+  border-left: 4px solid #197843 !important;
+  background: linear-gradient(135deg, rgba(25, 120, 67, 0.09), transparent 56%), var(--surface);
+}
+:root:not([data-theme="light"]) .model-card.has-stock {
+  border-left: 4px solid #32c37a !important;
+  background: linear-gradient(135deg, rgba(50, 195, 122, 0.14), transparent 56%), var(--surface);
+}
+.model-card.has-stock .machine-thumb { opacity: 1 !important; }
+.qty-head-card,
+.qty-ctrl-card,
+.qty-cost-card {
+  gap: 7px;
+  padding: 10px 11px;
+}
+.qty-stepper {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  gap: 8px;
+  align-items: center;
+}
+.qty-step-btn {
+  height: 38px;
+  font-size: 18px;
+  font-weight: 900;
+  padding: 0;
+  line-height: 1;
+}
+.qty-num-input {
+  height: 38px;
+  min-height: 38px;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 900;
+}
+.qty-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.qty-presets .btn.sm {
+  flex: 1 0 auto;
+  min-width: 48px;
+  padding: 5px 8px;
+  font-weight: 800;
+}
+.qty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.qty-actions .btn {
+  flex: 1 1 120px;
+  min-height: 38px;
+  font-weight: 800;
+}
+.sheet[data-kind="buildQty"],
+.sheet[data-kind="stack"] {
+  max-width: min(92vw, 560px);
+}
+#bqPlaceNowBtn {
+  background: #197843;
+  color: #ffffff;
+  border: 0;
+  font-weight: 800;
+}
+#bqPlaceNowBtn:hover { background: #1e8e4f; }
