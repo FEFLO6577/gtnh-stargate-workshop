@@ -12367,9 +12367,9 @@
         "hatch_energy_iv": 1,
         "motor_iv": 4,
         "pump_iv": 2,
-        "bat_luv": 1
+        "bat_iv": 2
       },
-      "desc": "IV 大型燃气涡轮 (LGT)，钨钢涡轮壳体 + IV 能源仓",
+      "desc": "IV 大型燃气涡轮 (LGT)，钨钢涡轮壳体 + IV 能源仓与兰波顿水晶缓存",
       "legacyCost": {
         "casing_turbine_ts": 4,
         "tungstensteel_plate": 24,
@@ -12402,10 +12402,9 @@
         "hatch_energy_iv": 2,
         "hatch_bus": 2,
         "field_gen_iv": 2,
-        "bat_iv": 4,
-        "bat_luv": 2
+        "bat_iv": 8
       },
-      "desc": "IV 兰波顿超级电容库 (LSC)，全厂主蓄水池！内置双 IV 仓与多层兰波顿核心",
+      "desc": "IV 兰波顿超级电容库 (LSC)，全厂主蓄水池！内置双 IV 仓与 8 枚兰波顿水晶核心",
       "legacyCost": {
         "casing_robust_tungstensteel": 6,
         "casing_fusion_glass": 2,
@@ -12467,18 +12466,16 @@
       "sprite": "mega_cap",
       "cost": {
         "hull_uhv": 1,
-        "circ_uev": 6,
+        "circ_uhv": 6,
         "casing_neutronium": 32,
         "casing_fusion_glass": 16,
         "hatch_energy_uhv": 2,
         "hatch_laser_uhv": 2,
         "hatch_bus": 4,
         "field_gen_uhv": 4,
-        "bat_uhv": 4,
-        "bat_uev": 2,
-        "bat_uiv": 1
+        "bat_uhv": 6
       },
-      "desc": "[GTNL] UHV+ 超维零点能电容库，终局无线电网前的超巨量储能核心",
+      "desc": "[GTNL] UHV 超维零点能电容库，终局无线电网前的超巨量储能核心",
       "legacyCost": {
         "casing_neutronium": 8,
         "bat_uhv": 4,
@@ -17501,8 +17498,8 @@
         "gt292_21054",
         "gt292_21088"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 28,
       "steam": 0,
       "dur": 2,
       "in": {
@@ -17528,8 +17525,8 @@
         "gt292_21054",
         "gt292_21088"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 28,
       "steam": 0,
       "dur": 2,
       "in": {
@@ -17554,8 +17551,8 @@
         "gt292_21054",
         "gt292_21088"
       ],
-      "tier": 4,
-      "eu": 384,
+      "tier": 3,
+      "eu": 120,
       "steam": 0,
       "dur": 2.2,
       "in": {
@@ -19412,8 +19409,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 88.2,
       "sourceMap": "gt.recipe.metalbender",
@@ -19483,8 +19480,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 88.2,
       "sourceMap": "gt.recipe.metalbender",
@@ -19735,8 +19732,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 53.1,
       "sourceMap": "gt.recipe.metalbender",
@@ -19782,8 +19779,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 27,
       "sourceMap": "gt.recipe.metalbender",
@@ -19929,8 +19926,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 11.8,
       "sourceMap": "gt.recipe.metalbender",
@@ -19953,8 +19950,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 6.3,
       "sourceMap": "gt.recipe.metalbender",
@@ -20029,8 +20026,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 7.6,
       "sourceMap": "gt.recipe.metalbender",
@@ -20076,8 +20073,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 6,
       "sourceMap": "gt.recipe.metalbender",
@@ -20240,8 +20237,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 4.8,
       "sourceMap": "gt.recipe.metalbender",
@@ -20264,8 +20261,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 27,
       "sourceMap": "gt.recipe.metalbender",
@@ -20412,8 +20409,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 26.1,
       "sourceMap": "gt.recipe.metalbender",
@@ -20434,8 +20431,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 2.6,
       "sourceMap": "gt.recipe.metalbender",
@@ -20534,8 +20531,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 34.2,
       "sourceMap": "gt.recipe.metalbender",
@@ -20582,8 +20579,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 5.6,
       "sourceMap": "gt.recipe.metalbender",
@@ -20628,8 +20625,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 5.6,
       "sourceMap": "gt.recipe.metalbender",
@@ -20804,8 +20801,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 19.6,
       "sourceMap": "gt.recipe.metalbender",
@@ -21137,8 +21134,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 6,
       "sourceMap": "gt.recipe.metalbender",
@@ -21687,8 +21684,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 53.1,
       "sourceMap": "gt.recipe.metalbender",
@@ -21832,8 +21829,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 5.8,
       "sourceMap": "gt.recipe.metalbender",
@@ -21953,8 +21950,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 6.3,
       "sourceMap": "gt.recipe.metalbender",
@@ -22072,8 +22069,8 @@
         "gt292_21048",
         "gt292_21154"
       ],
-      "tier": 3,
-      "eu": 120,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 1.2,
       "sourceMap": "gt.recipe.extruder",
@@ -22142,8 +22139,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 11.9,
       "sourceMap": "gt.recipe.metalbender",
@@ -22238,8 +22235,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 7.6,
       "sourceMap": "gt.recipe.metalbender",
@@ -22483,8 +22480,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 28.35,
       "sourceMap": "gt.recipe.metalbender",
@@ -22656,8 +22653,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 5.6,
       "sourceMap": "gt.recipe.metalbender",
@@ -22706,8 +22703,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 26.1,
       "sourceMap": "gt.recipe.metalbender",
@@ -22970,8 +22967,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 4.8,
       "sourceMap": "gt.recipe.metalbender",
@@ -23289,8 +23286,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 34.2,
       "sourceMap": "gt.recipe.metalbender",
@@ -23412,8 +23409,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 28.35,
       "sourceMap": "gt.recipe.metalbender",
@@ -23636,8 +23633,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 11.8,
       "sourceMap": "gt.recipe.metalbender",
@@ -23732,8 +23729,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 2.6,
       "sourceMap": "gt.recipe.metalbender",
@@ -23800,8 +23797,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 11.9,
       "sourceMap": "gt.recipe.metalbender",
@@ -23920,8 +23917,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 25.2,
       "sourceMap": "gt.recipe.metalbender",
@@ -24194,8 +24191,8 @@
         "gt292_21048",
         "gt292_21154"
       ],
-      "tier": 3,
-      "eu": 120,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 1.2,
       "sourceMap": "gt.recipe.extruder",
@@ -24605,8 +24602,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 5.6,
       "sourceMap": "gt.recipe.metalbender",
@@ -24629,8 +24626,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 25.2,
       "sourceMap": "gt.recipe.metalbender",
@@ -24775,8 +24772,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 5.8,
       "sourceMap": "gt.recipe.metalbender",
@@ -24799,8 +24796,8 @@
         "gt292_21046",
         "gt292_21146"
       ],
-      "tier": 3,
-      "eu": 96,
+      "tier": 2,
+      "eu": 30,
       "steam": 0,
       "dur": 19.6,
       "sourceMap": "gt.recipe.metalbender",
@@ -29279,7 +29276,11 @@
       "name": "锂电池 (LV)",
       "line": "circuit",
       "machines": [
-        "assembler"
+        "assembler",
+        "gt292_21054",
+        "gt292_21088",
+        "assline",
+        "gtnl_grand_assline"
       ],
       "tier": 2,
       "eu": 16,
@@ -29300,7 +29301,11 @@
       "name": "钠电池 (MV)",
       "line": "circuit",
       "machines": [
-        "assembler"
+        "assembler",
+        "gt292_21054",
+        "gt292_21088",
+        "assline",
+        "gtnl_grand_assline"
       ],
       "tier": 3,
       "eu": 64,
@@ -29321,7 +29326,11 @@
       "name": "镉电池 (HV)",
       "line": "circuit",
       "machines": [
-        "assembler"
+        "assembler",
+        "gt292_21054",
+        "gt292_21088",
+        "assline",
+        "gtnl_grand_assline"
       ],
       "tier": 4,
       "eu": 256,
@@ -29331,7 +29340,7 @@
         "bat_mv": 2,
         "stainless_plate": 6,
         "gold_plate": 4,
-        "polyethylene": 200
+        "polyethylene": 4
       },
       "out": {
         "bat_hv": 1
@@ -29342,7 +29351,11 @@
       "name": "能量水晶 (EV)",
       "line": "circuit",
       "machines": [
-        "assembler"
+        "assembler",
+        "gt292_21054",
+        "gt292_21088",
+        "assline",
+        "gtnl_grand_assline"
       ],
       "tier": 5,
       "eu": 1024,
@@ -29352,7 +29365,7 @@
         "bat_hv": 2,
         "titanium_plate": 6,
         "redstone": 16,
-        "epoxy": 200
+        "epoxy": 4
       },
       "out": {
         "bat_ev": 1
@@ -29363,7 +29376,11 @@
       "name": "兰波顿水晶 (IV)",
       "line": "circuit",
       "machines": [
-        "assembler"
+        "assembler",
+        "gt292_21054",
+        "gt292_21088",
+        "assline",
+        "gtnl_grand_assline"
       ],
       "tier": 6,
       "eu": 4096,
@@ -29373,7 +29390,7 @@
         "bat_ev": 2,
         "tungstensteel_plate": 6,
         "platinum_plate": 4,
-        "ptfe": 200
+        "ptfe": 4
       },
       "out": {
         "bat_iv": 1
@@ -29385,7 +29402,11 @@
       "line": "circuit",
       "machines": [
         "assline",
-        "assembler"
+        "assembler",
+        "gtnl_grand_assline",
+        "tst_tentacle",
+        "gt292_21054",
+        "gt292_21088"
       ],
       "tier": 7,
       "eu": 16384,
@@ -29405,7 +29426,12 @@
       "name": "能量球簇 (ZPM)",
       "line": "circuit",
       "machines": [
-        "assline"
+        "assline",
+        "assembler",
+        "gtnl_grand_assline",
+        "tst_tentacle",
+        "gt292_21054",
+        "gt292_21088"
       ],
       "tier": 8,
       "eu": 65536,
@@ -29426,7 +29452,12 @@
       "name": "终极电池 (UV)",
       "line": "circuit",
       "machines": [
-        "assline"
+        "assline",
+        "assembler",
+        "gtnl_grand_assline",
+        "tst_tentacle",
+        "gt292_21054",
+        "gt292_21088"
       ],
       "tier": 9,
       "eu": 262144,
@@ -29447,7 +29478,11 @@
       "line": "circuit",
       "machines": [
         "assline",
-        "gtnl_grand_assline"
+        "gtnl_grand_assline",
+        "assembler",
+        "tst_tentacle",
+        "gt292_21054",
+        "gt292_21088"
       ],
       "tier": 10,
       "eu": 1048576,
@@ -29468,7 +29503,11 @@
       "line": "circuit",
       "machines": [
         "gtnl_grand_assline",
-        "assline"
+        "assline",
+        "assembler",
+        "tst_tentacle",
+        "gt292_21054",
+        "gt292_21088"
       ],
       "tier": 11,
       "eu": 4194304,
@@ -29488,7 +29527,12 @@
       "name": "超维矩阵电池 (UIV)",
       "line": "circuit",
       "machines": [
-        "gtnl_grand_assline"
+        "gtnl_grand_assline",
+        "assembler",
+        "assline",
+        "tst_tentacle",
+        "gt292_21054",
+        "gt292_21088"
       ],
       "tier": 12,
       "eu": 16777216,
@@ -29508,7 +29552,12 @@
       "name": "终极鸿蒙电池 (MAX)",
       "line": "circuit",
       "machines": [
-        "gtnl_grand_assline"
+        "gtnl_grand_assline",
+        "assembler",
+        "assline",
+        "tst_tentacle",
+        "gt292_21054",
+        "gt292_21088"
       ],
       "tier": 14,
       "eu": 67108864,
@@ -30383,8 +30432,8 @@
       "in": {
         "hull_uev": 1,
         "circ_uxv": 2,
-        "eternity": 8,
-        "mhdcsm": 8,
+        "magmatter": 8,
+        "qgp": 200,
         "bat_max": 1,
         "hatch_wireless_umv": 1
       },
@@ -31847,14 +31896,13 @@
       "ch": "ch_iv",
       "tier": 6,
       "title": "兰波顿超级电容库 (LSC)",
-      "desc": "你的公共小电池箱已经像纸糊一样薄了！用 36 块坚固钨钢机械方块、12 块聚变玻璃、多层兰波顿水晶与双 IV 能源仓立起 GTNH 的电网心脏——LSC！",
+      "desc": "你的公共小电池箱已经像纸糊一样薄了！用 36 块坚固钨钢机械方块、12 块聚变玻璃、8 枚兰波顿水晶与双 IV 能源仓立起 GTNH 的电网心脏——LSC！",
       "tip": "点击顶栏电量条进入「电网与储能总览」，实时监控 LSC + 节点电池箱的总容量与预计续航 ETA！",
       "deps": [
         "q_iv_wsteel"
       ],
       "req": {
-        "bat_iv": 4,
-        "bat_luv": 2,
+        "bat_iv": 8,
         "casing_robust_tungstensteel": 36
       },
       "reqMach": [
@@ -32402,7 +32450,7 @@
       "ch": "ch_uv_uhv",
       "tier": 10,
       "title": "[GTNL] 超维零点能电容库",
-      "desc": "LSC 在亿级 EU/t 面前终于开始喘气？建造超维零点能电容库，用 UHV/UEV/UIV 级电容核心构筑足以吞吐恒星能量的超级蓄水池！",
+      "desc": "LSC 在亿级 EU/t 面前终于开始喘气？建造超维零点能电容库，用 6 枚 UHV 零点能电容核心与 32 块中子素外壳构筑足以吞吐恒星能量的超级蓄水池！",
       "tip": "它同样支持继续升级槽位倍率，拆机时返还全部高级电池核心。",
       "deps": [
         "q_uhv_naq_arr"
