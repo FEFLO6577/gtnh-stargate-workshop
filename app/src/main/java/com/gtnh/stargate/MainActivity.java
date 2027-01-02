@@ -401,7 +401,8 @@ public class MainActivity extends Activity {
         public String craft(String action, String item, int value) {
             try {
                 String result = engine.craft(action, item, value);
-                if (!"plan".equals(action)) saveToDisk();
+                if (action != null && !action.startsWith("plan") && !action.startsWith("maxCraft")
+                    && !action.startsWith("jobTree") && !"nodeAdv".equals(action) && !"itemLocks".equals(action)) saveToDisk();
                 return result;
             } catch (Throwable t) {
                 android.util.Log.e("Stargate", "craft failed: " + action, t);
@@ -524,7 +525,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public boolean importBase64(String str) {
             try {
-                boolean zImportSaveJson = MainActivity.this.engine.importSaveJson(new String(Base64.decode(str.trim(), 0), StandardCharsets.UTF_8), false);
+                boolean zImportSaveJson = MainActivity.this.engine.importSaveJson(new String(Base64.decode(str.trim().replaceAll("\\s+", ""), 0), StandardCharsets.UTF_8), false);
                 if (zImportSaveJson) {
                     MainActivity.this.saveToDisk();
                 }

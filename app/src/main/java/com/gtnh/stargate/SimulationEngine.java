@@ -135,6 +135,7 @@ public final class SimulationEngine {
     public long lastSaveEpochMs = System.currentTimeMillis();
     public double lastOfflineSeconds = 0.0d;
     public int lastOfflineItemsGained = 0;
+    public String lastOfflineDetailJson = "";
     public boolean paused = false;
     private final CraftingCPU processor = new CraftingCPU(this);
     public final Object lock = new Object();
@@ -1570,6 +1571,16 @@ public final class SimulationEngine {
                 case "batchModelAe": return batchModelAe(item);
                 case "batchModelAdv": return batchModelAdv(item, value != 0);
                 case "copyNodeSettings": return copyNodeSettings(item, value != 0);
+                case "itemLocks": {
+                    Integer li = itemMap.get(item);
+                    if (li == null) return err("未知物品");
+                    double free = stock[li];
+                    double cached = aeCache != null ? aeCache[li] : 0.0;
+                    double held = processor.held(li);
+                    double incoming = processor.reserved(li);
+                    return "{\"ok\":true,\"free\":" + round2(free) + ",\"cache\":" + round2(cached) +
+                        ",\"held\":" + round2(held) + ",\"incoming\":" + round2(incoming) + "}";
+                }
                 case "setRegions": return setRegions(item);
                 case "batchMove": return batchMove(item);
                 case "batchRemove": return batchRemove(item);
@@ -2255,21 +2266,87 @@ public final class SimulationEngine {
         if (paused || dMin < 5.0d) {
             return;
         }
+        double[] prodBefore = this.totalProduced.clone();
+        double[] stockBefore = this.stock.clone();
+        int doneBefore = processor.doneSeqValue();
         double d2 = 0.0d;
-        for (double d3 : this.totalProduced) {
-            d2 += d3;
-        }
+        for (double d3 : this.totalProduced) d2 += d3;
         int iMin = Math.min(600, Math.max(20, (int) Math.ceil(dMin / 5.0d)));
         double d4 = dMin / iMin;
+        int powerOutSteps = 0, shortSteps = 0, fullSteps = 0;
         for (int i = 0; i < iMin; i++) {
             tick(d4);
+            boolean pOut = false, sh = false, fl = false;
+            for (PlacedNode n : nodes) {
+                if (!n.enabled) continue;
+                if (n.status == ST_LOW_POWER || n.waitReason == WR_LOW_POWER) pOut = true;
+                else if (n.status == ST_NO_INPUT || n.waitReason == WR_NO_INPUT) sh = true;
+                else if (n.status == ST_OUTPUT_FULL || n.waitReason == WR_OUTPUT_FULL) fl = true;
+            }
+            if (pOut) powerOutSteps++;
+            if (sh) shortSteps++;
+            if (fl) fullSteps++;
         }
         double d5 = 0.0d;
-        for (double d6 : this.totalProduced) {
-            d5 += d6;
+        for (double d6 : this.totalProduced) d5 += d6;
+        int jobsDone = Math.max(0, processor.doneSeqValue() - doneBefore);
+        // Top 6 gains & Top 6 net consumptions
+        List<int[]> gains = new ArrayList<>();
+        List<double[]> gainVals = new ArrayList<>();
+        List<double[]> lossVals = new ArrayList<>();
+        for (int i = 0; i < numItems; i++) {
+            double gp = totalProduced[i] - prodBefore[i];
+            if (gp > 0.5) gainVals.add(new double[]{i, gp});
+            double dl = stockBefore[i] - stock[i];
+            if (dl > 0.5) lossVals.add(new double[]{i, dl});
         }
+        gainVals.sort((a, b) -> Double.compare(b[1], a[1]));
+        lossVals.sort((a, b) -> Double.compare(b[1], a[1]));
+        StringJoiner gj = new StringJoiner(",", "[", "]");
+        for (int i = 0; i < Math.min(8, gainVals.size()); i++)
+            gj.add("[" + (int) gainVals.get(i)[0] + "," + round2(gainVals.get(i)[1]) + "]");
+        StringJoiner lj = new StringJoiner(",", "[", "]");
+        for (int i = 0; i < Math.min(8, lossVals.size()); i++)
+            lj.add("[" + (int) lossVals.get(i)[0] + "," + round2(lossVals.get(i)[1]) + "]");
         this.lastOfflineSeconds = dMin;
         this.lastOfflineItemsGained = (int) Math.min(2.147483647E9d, Math.max(0.0d, d5 - d2));
+        this.lastOfflineDetailJson = "{\"sec\":" + (long) dMin + ",\"jobsDone\":" + jobsDone +
+            ",\"powerOutSec\":" + Math.round(powerOutSteps * d4) +
+            ",\"shortSec\":" + Math.round(shortSteps * d4) +
+            ",\"fullSec\":" + Math.round(fullSteps * d4) +
+            ",\"gains\":" + gj + ",\"losses\":" + lj + "}";
+    }
+
+    /** F03: 只读校验存档 JSON 的完整性与兼容性，绝不修改当前引擎状态 */
+    public String previewSaveInfo(String jsonStr) {
+        try {
+            Map<String, Object> root = MiniJson.asMap(MiniJson.parse(jsonStr));
+            if (!(root.get("nd") instanceof List) || !(root.get("st") instanceof Map) || !(root.get("tp") instanceof Map))
+                return "{\"ok\":false,\"msg\":\"缺少核心存档字段 (nd/st/tp)\"}";
+            if (!(root.get("v") instanceof Number))
+                return "{\"ok\":false,\"msg\":\"缺少存档版本号\"}";
+            int v = MiniJson.asInt(root.get("v"), -1);
+            if (v < 1 || v > 6) return "{\"ok\":false,\"msg\":\"不支持的存档版本: v" + v + "\"}";
+            Set<Integer> ids = new HashSet<>();
+            int unknownMach = 0;
+            List<Object> nds = MiniJson.asList(root.get("nd"));
+            for (Object o : nds) {
+                Map<String, Object> row = MiniJson.asMap(o);
+                int id = MiniJson.asInt(row.get("id"), -1);
+                if (id <= 0 || !ids.add(id)) return "{\"ok\":false,\"msg\":\"存在无效或重复机器 ID\"}";
+                if (!machineMap.containsKey(row.get("m"))) unknownMach++;
+            }
+            if (unknownMach > 0) return "{\"ok\":false,\"msg\":\"包含 " + unknownMach + " 台未知机器型号\"}";
+            Map<String, Object> tp = MiniJson.asMap(root.get("tp"));
+            int tier = Math.max(0, Math.min(tierCodes.length - 1, MiniJson.asInt(tp.get("tier"), 0)));
+            long playSec = Math.max(0L, (long) MiniJson.asDouble(tp.get("play"), 0));
+            String migrate = v < 6 ? "旧版本 v" + v + " 将自动迁移（保留地块、坐标、配方、库存与任务进度，新增策略默认关闭）" : "版本匹配，无需迁移";
+            return "{\"ok\":true,\"version\":" + v + ",\"nodes\":" + nds.size() +
+                ",\"tier\":" + tier + ",\"tierCode\":\"" + MiniJson.escape(tierCodes[tier]) + "\"" +
+                ",\"playSec\":" + playSec + ",\"migrate\":\"" + MiniJson.escape(migrate) + "\"}";
+        } catch (Exception ex) {
+            return "{\"ok\":false,\"msg\":\"存档格式损坏或非有效 JSON\"}";
+        }
     }
 
     // An advanced model pays for its own tier, independent of player progress.
@@ -3993,6 +4070,9 @@ public final class SimulationEngine {
             sb.append((long) this.lastOfflineSeconds);
             sb.append(",\"offGain\":");
             sb.append(this.lastOfflineItemsGained);
+            if (this.lastOfflineDetailJson != null && !this.lastOfflineDetailJson.isEmpty()) {
+                sb.append(",\"offDetail\":").append(this.lastOfflineDetailJson);
+            }
             sb.append(",\"zSz\":[");
             for (int i = 0; i < 4; i++) {
                 if (i > 0) {
@@ -4138,6 +4218,7 @@ public final class SimulationEngine {
         synchronized (this.lock) {
             this.lastOfflineSeconds = 0.0d;
             this.lastOfflineItemsGained = 0;
+            this.lastOfflineDetailJson = "";
         }
     }
 

@@ -22,7 +22,7 @@ window.GTNei = (() => {
   let recByMachine = new Map();
 
   // State
-  let mode = 'recipe'; // 'recipe' | 'uses' | 'machines' | 'bookmarks'
+  let mode = 'recipe'; // 'recipe' | 'uses' | 'tree' | 'calc' | 'machines' | 'bookmarks'
   let mobilePane = 'items'; // 'items' | 'center' | 'machines' | 'bookmarks'
   let selectedType = 'item'; // 'item' | 'machine'
   let selectedId = null;
@@ -33,10 +33,17 @@ window.GTNei = (() => {
   let sideFilter = 'all'; // 'all' | 'solid' | 'fluid' | 'craftable' | 'stocked'
   let sideTier = '';
   let sideQuery = '';
+  let hideLocked = false; // N03: 隐藏未解锁配方与物品
   let machFilter = '';
   let machTier = '';
   let machQuery = '';
   let recQuery = '';
+  let calcQty = 64;
+  let calcMode = 'total'; // 'total' | 'per_sec'
+  let calcTier = 2;
+  const calcRoutePick = new Map(); // itemId -> recipeId
+  let longPressTimer = 0;
+  let suppressNextClick = false;
   let hoveredItemId = null;
   let hoverTipVis = false;
   let lastStockHash = '';
@@ -123,10 +130,16 @@ window.GTNei = (() => {
   }
 
   function pushHistory(type, id, nextMode) {
+    const centerEl = rootEl?.querySelector('#neiCenterBody');
     const cur = history[histIdx];
+    if (cur && centerEl) cur.scrollTop = centerEl.scrollTop || 0;
     if (cur && cur.type === type && cur.id === id && cur.mode === nextMode) return;
     history = history.slice(0, histIdx + 1);
-    history.push({ type, id, mode: nextMode });
+    history.push({
+      type, id, mode: nextMode,
+      sideFilter, sideTier, sideQuery, hideLocked, selectedMapKey,
+      scrollTop: 0,
+    });
     if (history.length > 50) history.shift();
     histIdx = history.length - 1;
   }
@@ -136,11 +149,24 @@ window.GTNei = (() => {
     selectedType = entry.type;
     selectedId = entry.id;
     mode = entry.mode || 'recipe';
-    selectedMapKey = '';
+    selectedMapKey = entry.selectedMapKey || '';
+    if (entry.sideFilter !== undefined) sideFilter = entry.sideFilter;
+    if (entry.sideTier !== undefined) sideTier = entry.sideTier;
+    if (entry.sideQuery !== undefined) sideQuery = entry.sideQuery;
+    if (entry.hideLocked !== undefined) hideLocked = !!entry.hideLocked;
     recQuery = '';
     mobilePane = entry.type === 'machine' ? 'center' : (mode === 'bookmarks' ? 'bookmarks' : 'center');
+    if (rootEl) {
+      rootEl.querySelectorAll('[data-ns-f]').forEach(x => x.classList.toggle('active', x.dataset.nsF === sideFilter));
+      const tSel = rootEl.querySelector('#neiSideTier'); if (tSel) tSel.value = sideTier;
+      const sInp = rootEl.querySelector('#neiSearch'); if (sInp && sInp.value !== sideQuery) sInp.value = sideQuery;
+      const hlBtn = rootEl.querySelector('#neiHideLockedBtn'); if (hlBtn) hlBtn.classList.toggle('active', hideLocked);
+      renderSideGrid();
+    }
     syncModeUI();
     renderCenter();
+    const centerEl = rootEl?.querySelector('#neiCenterBody');
+    if (centerEl) requestAnimationFrame(() => { centerEl.scrollTop = entry.scrollTop || 0; });
     updateHistoryButtons();
   }
 
@@ -359,6 +385,7 @@ window.GTNei = (() => {
       if (sideFilter === 'craftable' && !(producersByItem.get(it.id)?.length)) return false;
       if (sideFilter === 'stocked' && ctx.getStock(it.idx) <= 0.001) return false;
       if (sideTier !== '' && it.tier !== Number(sideTier)) return false;
+      if (hideLocked && (it.tier || 0) > (ctx.getTier ? ctx.getTier() : 99)) return false;
       if (modMatches.length) {
         const mods = new Set();
         (producersByItem.get(it.id) || []).forEach(r => (r.machines || []).forEach(mid => {
@@ -441,12 +468,13 @@ window.GTNei = (() => {
       const cost = ctx.modelCost(m, tier);
       const ok = held > 0 || ctx.canAfford(cost);
       const existing = (deployedMap.get(m.idx) || []).filter(n => ctx.supports(r, n.vTier));
+      const idleCnt = existing.filter(n => n.en && n.status === 0).length;
       const meNode = existing.find(n => n.cpu && n.en);
       const firstNode = meNode || existing[0];
       if (firstNode) {
-        return `<button type="button" class="item-mach-btn ${meNode ? 'me' : 'built'}" data-nei-jump="${firstNode.id}" title="定位至 #${firstNode.id} ${ctx.esc(m.name)}">
+        return `<button type="button" class="item-mach-btn ${meNode ? 'me' : 'built'}" data-nei-jump="${firstNode.id}" title="定位至 #${firstNode.id} ${ctx.esc(m.name)}（兼容 ${existing.length} 组，空闲 ${idleCnt} 组）">
           <span>${ctx.esc(m.name)}</span>
-          <b class="mono">${meNode ? 'ME' : '已建'} #${firstNode.id}</b>
+          <b class="mono">${meNode ? 'ME' : '建'}${existing.length}·空${idleCnt}</b>
         </button>`;
       }
       return `<div class="item-mach-pair">
@@ -649,6 +677,195 @@ window.GTNei = (() => {
     box.querySelectorAll('[data-nei-bm-rm]').forEach(b => b.onclick = () => toggleBookmark(b.dataset.neiBmRm));
   }
 
+  function itemFormLabel(it) {
+    if (!it) return '材料';
+    if (it.fluid) return '流体';
+    const id = (it.id || '').toLowerCase(), n = it.name || '';
+    if (id.includes('ore') || n.includes('矿')) return '矿石';
+    if (id.includes('crushed') || n.includes('碎')) return '粉碎';
+    if (id.includes('dust') || n.includes('粉')) return '粉体';
+    if (id.includes('ingot') || n.includes('锭')) return '锭';
+    if (id.includes('plate') || n.includes('板')) return '板材';
+    if (id.includes('rod') || id.includes('bolt') || id.includes('screw') || n.includes('杆') || n.includes('螺')) return '机加';
+    if (id.includes('circ') || id.includes('chip') || n.includes('电路')) return '电路';
+    return '组件';
+  }
+
+  /** N06: GT 材料处理树（按真实配方展示材料形态、加工步骤与上游/下游分支，独立于 AE 合成树） */
+  function renderMaterialTreeView(box, it) {
+    const catalog = ctx.catalog;
+    const renderUpBranch = (itemId, depth, seen) => {
+      if (depth > 2 || seen.has(itemId)) return '';
+      const nextSeen = new Set(seen); nextSeen.add(itemId);
+      const prods = (producersByItem.get(itemId) || []).filter(r => !hideLocked || (r.tier || 0) <= (ctx.getTier ? ctx.getTier() : 99)).slice(0, 4);
+      if (!prods.length) return '';
+      return `<div class="nei-mt-children">${prods.map(r => {
+        const mName = r.machines?.[0] ? (catalog.machineById[r.machines[0]]?.name || r.machines[0]) : '工艺';
+        const ins = Object.keys(r.in || {}).slice(0, 3);
+        return `<div class="nei-mt-edge">
+          <div class="nei-mt-step mono">${ctx.esc(mName)}${r.circuit != null ? ' C' + r.circuit : ''} ← ${ctx.esc(r.name)}</div>
+          <div class="nei-mt-inputs">${ins.map(inId => {
+            const inIt = catalog.itemById[inId];
+            if (!inIt) return '';
+            return `<div class="nei-mt-col">
+              <button type="button" class="nei-mt-node" data-nei-item="${ctx.esc(inId)}"><span class="tag mono">${itemFormLabel(inIt)}</span><b>${ctx.esc(inIt.name)}</b></button>
+              ${renderUpBranch(inId, depth + 1, nextSeen)}
+            </div>`;
+          }).join('')}</div>
+        </div>`;
+      }).join('')}</div>`;
+    };
+    const outs = (consumersByItem.get(it.id) || []).filter(r => !hideLocked || (r.tier || 0) <= (ctx.getTier ? ctx.getTier() : 99)).slice(0, 12);
+    box.innerHTML = `
+      <div class="nei-detail-head">
+        <div class="nei-detail-info">
+          <div class="nei-detail-title"><b>GT 材料处理树 · ${ctx.esc(it.name)}</b><span class="tag mono">${itemFormLabel(it)}</span></div>
+          <div class="sub">按真实配方追踪上游来源与下游加工形态（与 AE 订单合成树独立；点击节点查配方，右键/长按查用途）。</div>
+        </div>
+        <div class="nei-detail-acts">
+          <button type="button" class="btn sm" data-nei-switch="recipe">配方</button>
+          <button type="button" class="btn sm" data-nei-switch="calc">算产线</button>
+        </div>
+      </div>
+      <div class="nei-mt-wrap">
+        <div class="micro-code mono">UPSTREAM // 上游加工形态</div>
+        <div class="nei-mt-root">
+          <button type="button" class="nei-mt-node is-focus" data-nei-item="${ctx.esc(it.id)}"><span class="tag mono">${itemFormLabel(it)}</span><b>${ctx.esc(it.name)}</b></button>
+          ${renderUpBranch(it.id, 0, new Set()) || '<div class="sub" style="padding:6px;">基础原料或当前阶段暂无上游加工配方。</div>'}
+        </div>
+        <div class="micro-code mono" style="margin-top:8px;">DOWNSTREAM // 下游加工去向 (${outs.length})</div>
+        <div class="nei-mt-down">
+          ${outs.map(r => {
+            const mName = r.machines?.[0] ? (catalog.machineById[r.machines[0]]?.name || r.machines[0]) : '工艺';
+            const outTags = Object.keys(r.out || {}).map(oid => {
+              const oIt = catalog.itemById[oid];
+              return oIt ? `<button type="button" class="nei-mt-node" data-nei-item="${ctx.esc(oid)}"><span class="tag mono">${itemFormLabel(oIt)}</span><b>${ctx.esc(oIt.name)}</b></button>` : '';
+            }).join('');
+            return `<div class="nei-mt-down-row"><span class="nei-mt-step mono">${ctx.esc(mName)} · ${ctx.esc(r.name)} →</span><div class="nei-mt-inputs">${outTags}</div></div>`;
+          }).join('') || '<div class="sub">无下游消耗配方。</div>'}
+        </div>
+      </div>
+    `;
+    box.querySelectorAll('[data-nei-switch]').forEach(b => b.onclick = () => switchMode(b.dataset.neiSwitch));
+  }
+
+  /** N07: 产线计算器（估算原料/机器数/并行/功率，支持选路线、识别副产物与循环，绝不扣料） */
+  function renderCalcView(box, it) {
+    const catalog = ctx.catalog;
+    const rawTotals = new Map();
+    const byprodTotals = new Map();
+    const stepsList = [];
+    const loops = new Set();
+    const routeChoices = [];
+    const curTier = Math.max(0, calcTier);
+    const ratePerSecTarget = calcMode === 'per_sec' ? Math.max(0.01, calcQty) : Math.max(1, calcQty);
+    const effUnitLabel = calcMode === 'per_sec' ? (it.fluid ? 'mB/s' : '个/s') : (it.fluid ? 'mB' : '个');
+
+    const expand = (itemId, qty, depth, visiting) => {
+      if (qty <= 1e-9) return;
+      if (depth > 14 || visiting.has(itemId)) {
+        loops.add(itemId);
+        rawTotals.set(itemId, (rawTotals.get(itemId) || 0) + qty);
+        return;
+      }
+      const prods = (producersByItem.get(itemId) || []).filter(r => r.eu >= 0 && r.steam >= 0 && r.out[itemId] > 0 && (!r.outChance?.[itemId] || r.outChance[itemId] >= 9999));
+      if (!prods.length) {
+        rawTotals.set(itemId, (rawTotals.get(itemId) || 0) + qty);
+        return;
+      }
+      let picked = prods.find(r => r.id === calcRoutePick.get(itemId)) || prods[0];
+      if (prods.length > 1 && !routeChoices.some(x => x.itemId === itemId)) {
+        routeChoices.push({ itemId, prods, pickedId: picked.id });
+      }
+      const outPerRound = picked.out[itemId];
+      const rounds = qty / outPerRound;
+      const mId = picked.machines?.[0];
+      const m = mId ? catalog.machineById[mId] : null;
+      const baseSec = Math.max(0.05, Math.min(picked.dur || 1, Math.sqrt(2 * Math.max(0.01, picked.dur || 1))));
+      const machTier = Math.max(curTier, picked.tier || 0, m?.minTier || 0);
+      const oc = machTier < 2 ? 0 : Math.min(4, Math.max(0, machTier - Math.max(2, picked.tier || 2)));
+      const speedOc = Math.pow(m?.perfectOC ? 4 : 2, oc);
+      const euOc = Math.pow(4, oc);
+      const parBase = m?.parallelBase || 1;
+      const singleCps = (m?.speedMult || 1) * parBase * speedOc / baseSec;
+      const machCount = calcMode === 'per_sec' ? Math.max(0.01, rounds / singleCps) : Math.max(1, Math.ceil(rounds / parBase));
+      const euPerTick = (picked.eu || 0) * euOc * (m?.energyDiscount || 1) * (calcMode === 'per_sec' ? machCount : Math.ceil(machCount));
+      stepsList.push({ itemId, r: picked, m, rounds, machCount, recParallel: Math.ceil(Math.max(1, rounds / Math.max(1, speedOc))), euPerTick });
+      Object.entries(picked.out || {}).forEach(([oid, oq]) => {
+        if (oid !== itemId && oq > 0) {
+          const ch = picked.outChance?.[oid] != null ? picked.outChance[oid] / 10000 : 1;
+          byprodTotals.set(oid, (byprodTotals.get(oid) || 0) + rounds * oq * ch);
+        }
+      });
+      const nextVis = new Set(visiting); nextVis.add(itemId);
+      Object.entries(picked.in || {}).forEach(([inId, iq]) => expand(inId, rounds * iq, depth + 1, nextVis));
+    };
+
+    expand(it.id, ratePerSecTarget, 0, new Set());
+    const totalEu = stepsList.reduce((a, s) => a + s.euPerTick, 0);
+
+    box.innerHTML = `
+      <div class="nei-detail-head">
+        <div class="nei-detail-info">
+          <div class="nei-detail-title"><b>产线计算器 · ${ctx.esc(it.name)}</b><span class="tag mono">只读估算 · 不扣料</span></div>
+          <div class="sub">输入目标产量，自动估算原料、设备数、建议并行与功率，并识别副产物与循环依赖。</div>
+        </div>
+        <div class="nei-detail-acts">
+          <button type="button" class="btn sm" data-nei-switch="tree">材料树</button>
+          <button type="button" class="btn sm" data-nei-switch="recipe">配方</button>
+        </div>
+      </div>
+      <div class="nei-calc-bar">
+        <label class="sub">目标数量<input id="neiCalcQty" class="search-input" type="number" min="0.1" step="any" value="${calcQty}" style="width:92px;"></label>
+        <select id="neiCalcMode" class="search-input" style="width:110px;">
+          <option value="total" ${calcMode === 'total' ? 'selected' : ''}>总量 (${it.fluid ? 'mB' : '件'})</option>
+          <option value="per_sec" ${calcMode === 'per_sec' ? 'selected' : ''}>持续速率 (/s)</option>
+        </select>
+        <select id="neiCalcTier" class="search-input" style="width:96px;">
+          ${catalog.tiers.map(t => `<option value="${t.id}" ${t.id === calcTier ? 'selected' : ''}>${t.code}</option>`).join('')}
+        </select>
+        <button type="button" class="btn sm primary" id="neiCalcRun">重算</button>
+      </div>
+      <div class="nei-calc-kpis mono tnum">
+        <div><span>估算总功率</span><b>${ctx.fmt(Math.round(totalEu))} EU/t</b></div>
+        <div><span>加工步骤</span><b>${stepsList.length} 步</b></div>
+        <div><span>基础原料</span><b>${rawTotals.size} 种</b></div>
+        <div><span>副产 / 循环</span><b>${byprodTotals.size} / ${loops.size}</b></div>
+      </div>
+      ${loops.size ? `<div class="card alert-warn" style="padding:5px 8px;font-size:11px;color:var(--warn);">检测到循环依赖：${[...loops].map(id => ctx.esc(catalog.itemById[id]?.name || id)).join('、')}</div>` : ''}
+      ${routeChoices.length ? `<div class="card" style="gap:4px;"><div class="micro-code mono">ROUTE PICKS // 可切换路线 (${routeChoices.length})</div>
+        ${routeChoices.slice(0, 6).map(rc => `<div class="nei-calc-route"><span class="sub">${ctx.esc(catalog.itemById[rc.itemId]?.name || rc.itemId)}</span>
+          <select class="search-input" data-calc-route="${ctx.esc(rc.itemId)}" style="flex:1;min-height:26px;height:26px;font-size:11px;">
+            ${rc.prods.map(p => `<option value="${ctx.esc(p.id)}" ${p.id === rc.pickedId ? 'selected' : ''}>${ctx.esc(p.name)} (${ctx.esc(catalog.machineById[p.machines?.[0]]?.name || '')})</option>`).join('')}
+          </select></div>`).join('')}
+      </div>` : ''}
+      <div class="card" style="gap:3px;">
+        <div class="micro-code mono">RAW INPUTS // 基础原料需求 (${effUnitLabel})</div>
+        <div class="io-pills">${[...rawTotals.entries()].map(([id, q]) => `<button type="button" class="io-pill io-link" data-nei-item="${ctx.esc(id)}">${ctx.esc(catalog.itemById[id]?.name || id)} × ${ctx.fmt(q)}</button>`).join('') || '<span class="sub">无</span>'}</div>
+      </div>
+      ${byprodTotals.size ? `<div class="card" style="gap:3px;">
+        <div class="micro-code mono">BYPRODUCTS // 预计副产物</div>
+        <div class="io-pills">${[...byprodTotals.entries()].map(([id, q]) => `<button type="button" class="io-pill io-link chance" data-nei-item="${ctx.esc(id)}">${ctx.esc(catalog.itemById[id]?.name || id)} × ${ctx.fmt(q)}</button>`).join('')}</div>
+      </div>` : ''}
+      <div class="card" style="gap:3px;">
+        <div class="micro-code mono">MACHINES & PARALLEL // 所需设备估算</div>
+        ${stepsList.map(s => `<div class="nei-calc-step mono tnum"><span>${ctx.esc(s.m?.name || '—')} · ${ctx.esc(s.r.name)}</span><span>${calcMode === 'per_sec' ? s.machCount.toFixed(2) + ' 台' : s.rounds.toFixed(1) + ' 轮'} · 建议并行 ${s.recParallel} · ${ctx.fmt(Math.round(s.euPerTick))} EU/t</span></div>`).join('')}
+      </div>
+    `;
+    box.querySelectorAll('[data-nei-switch]').forEach(b => b.onclick = () => switchMode(b.dataset.neiSwitch));
+    box.querySelector('#neiCalcRun').onclick = () => {
+      const raw = Number(box.querySelector('#neiCalcQty').value);
+      calcQty = Number.isFinite(raw) ? Math.max(0.01, Math.min(1e9, raw)) : 1;
+      calcMode = box.querySelector('#neiCalcMode').value;
+      calcTier = Number(box.querySelector('#neiCalcTier').value) || 0;
+      renderCalcView(box, it);
+    };
+    box.querySelectorAll('[data-calc-route]').forEach(sel => sel.onchange = () => {
+      calcRoutePick.set(sel.dataset.calcRoute, sel.value);
+      renderCalcView(box, it);
+    });
+  }
+
   function renderCenter() {
     if (!rootEl) return;
     const box = rootEl.querySelector('#neiCenterBody');
@@ -668,9 +885,12 @@ window.GTNei = (() => {
       return;
     }
     selectedId = it.id;
+    if (mode === 'tree') { renderMaterialTreeView(box, it); return; }
+    if (mode === 'calc') { renderCalcView(box, it); return; }
     const deployedMap = deployedByMachineMap();
     const isUses = mode === 'uses';
-    const baseList = (isUses ? consumersByItem.get(it.id) : producersByItem.get(it.id)) || [];
+    const baseList = ((isUses ? consumersByItem.get(it.id) : producersByItem.get(it.id)) || [])
+      .filter(r => !hideLocked || (r.tier || 0) <= (ctx.getTier ? ctx.getTier() : 99));
 
     // Sort recipes: deterministic first, deployed machine first, tier ascending
     const sorted = [...baseList].sort((a, b) => {
@@ -826,6 +1046,9 @@ window.GTNei = (() => {
 
   function handleKey(e) {
     if (!mounted || !rootEl) return false;
+    // N01: 输入框聚焦时绝不响应快捷键
+    const ae = document.activeElement;
+    if (ae && (ae.matches('input,textarea,select,[contenteditable="true"]') || ae.isContentEditable)) return false;
     const view = rootEl.closest('.view');
     if (!view || view.classList.contains('hidden')) return false;
     if (e.code === 'Backspace') {
@@ -886,6 +1109,8 @@ window.GTNei = (() => {
             <div class="nei-mode-tabs">
               <button type="button" class="nei-mtab active" data-nei-mode="recipe">合成</button>
               <button type="button" class="nei-mtab" data-nei-mode="uses">用途</button>
+              <button type="button" class="nei-mtab" data-nei-mode="tree">材料树</button>
+              <button type="button" class="nei-mtab" data-nei-mode="calc">计算器</button>
               <button type="button" class="nei-mtab" data-nei-mode="machines">机器表</button>
               <button type="button" class="nei-mtab" data-nei-mode="bookmarks">书签</button>
             </div>
@@ -909,6 +1134,7 @@ window.GTNei = (() => {
               <option value="">全部电压</option>
               ${tiers.map(t => `<option value="${t.id}">${t.code}</option>`).join('')}
             </select>
+            <button type="button" class="chip ${hideLocked ? 'active' : ''}" id="neiHideLockedBtn" title="隐藏超出当前电压阶段的物品与配方">隐藏未解锁</button>
           </div>
           <div id="neiItemGrid" class="nei-item-grid"></div>
           <div class="nei-search-bar">
@@ -942,6 +1168,12 @@ window.GTNei = (() => {
       sideTier = e.target.value;
       renderSideGrid();
     };
+    rootEl.querySelector('#neiHideLockedBtn').onclick = e => {
+      hideLocked = !hideLocked;
+      e.currentTarget.classList.toggle('active', hideLocked);
+      renderSideGrid();
+      renderCenter();
+    };
     const sInput = rootEl.querySelector('#neiSearch');
     sInput.oninput = () => { sideQuery = sInput.value; renderSideGrid(); };
     rootEl.querySelector('#neiSearchClear').onclick = () => {
@@ -951,8 +1183,27 @@ window.GTNei = (() => {
       sInput.focus();
     };
 
+    // N01: 手机长按查用途 (500ms)，短按查配方
+    rootEl.addEventListener('pointerdown', e => {
+      if (e.pointerType !== 'touch') return;
+      const itemEl = e.target.closest('[data-nei-item]');
+      if (!itemEl) return;
+      clearTimeout(longPressTimer);
+      const id = itemEl.dataset.neiItem;
+      longPressTimer = setTimeout(() => {
+        suppressNextClick = true;
+        openItem(id, 'uses');
+        ctx.toast?.(`已查看用途：${ctx.catalog.itemById[id]?.name || id}`, 'accent');
+      }, 500);
+    });
+    const cancelLp = () => { clearTimeout(longPressTimer); longPressTimer = 0; };
+    rootEl.addEventListener('pointerup', cancelLp);
+    rootEl.addEventListener('pointercancel', cancelLp);
+    rootEl.addEventListener('pointermove', e => { if (e.pointerType === 'touch') cancelLp(); });
+
     // Delegated clicks, right-clicks (Uses!), and hover tooltips
     rootEl.addEventListener('click', e => {
+      if (suppressNextClick) { suppressNextClick = false; e.preventDefault(); return; }
       const jumpBtn = e.target.closest('[data-nei-jump]');
       if (jumpBtn) { ctx.onJumpNode?.(Number(jumpBtn.dataset.neiJump)); return; }
       const aeBtn = e.target.closest('[data-nei-ae]');

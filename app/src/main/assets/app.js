@@ -42,6 +42,128 @@ const aeTreeStates = new Map();
 const WAIT_REASON_LABELS = ['', '无料', '拉取受限', '输出堵塞', '配方不可用', '条件停机', '缺电/缺汽', '线圈不足', '电压不足', '等待 AE', '已达目标', '手动暂停'];
 const ROUTE_POLICY_LABELS = ['默认 / 优先中间品', '低功耗路线', '低成本路线', '高速度路线'];
 let __activeJobTreeCtx = null;
+let openPerfSheet = () => {};
+// Batch 5: S01-S04 storage tracking & D01-D03 diagnostics state
+const __itemRateSmooth = new Map(); // idx -> { prod, cons, net, prevNet }
+const __itemPrevStock = new Map();  // idx -> stock
+const __recentGained = new Map();   // idx -> timestamp ms
+const __nodeIdleSince = new Map();  // nodeId -> timestamp ms
+let meTierFilter = '', meFormFilter = '', meModFilter = '', meRecentOnly = false;
+const __diagMuted = new Map();      // key -> expireMs
+const __diagExpanded = new Set();
+let __diagZoneFilter = -1;
+let __diagActive = [];
+let __diagCounts = { p1: 0, p2: 0, total: 0 };
+
+function itemFormOf(it) {
+  if (!it) return 'other';
+  if (it.fluid) return 'fluid';
+  const id = (it.id || '').toLowerCase();
+  const n = (it.name || '');
+  if (id.includes('ore') || n.includes('矿')) return 'ore';
+  if (id.includes('dust') || id.includes('crushed') || n.includes('粉') || n.includes('碎')) return 'dust';
+  if (id.includes('ingot') || id.includes('billet') || n.includes('锭')) return 'ingot';
+  if (id.includes('plate') || id.includes('foil') || n.includes('板') || n.includes('箔')) return 'plate';
+  if (id.includes('rod') || id.includes('bolt') || id.includes('screw') || id.includes('wire') || n.includes('杆') || n.includes('螺') || n.includes('线')) return 'rod';
+  if (id.includes('circ') || id.includes('chip') || id.includes('cpu') || n.includes('电路') || n.includes('芯片')) return 'circ';
+  return 'other';
+}
+
+function updateBatch5Telemetry(nowMs) {
+  if (!snap || !catalog) return;
+  const alpha = 0.25;
+  for (const row of (snap.items || [])) {
+    const idx = row[0], st = row[1] || 0, net = row[2] || 0, prod = row[3] || 0, cons = row[4] || 0;
+    const prevSt = __itemPrevStock.get(idx);
+    if (prevSt !== undefined && st > prevSt + 0.01) __recentGained.set(idx, nowMs);
+    __itemPrevStock.set(idx, st);
+    const sm = __itemRateSmooth.get(idx);
+    if (!sm) {
+      __itemRateSmooth.set(idx, { prod, cons, net, prevNet: net });
+    } else {
+      sm.prevNet = sm.net;
+      sm.prod = sm.prod + (prod - sm.prod) * alpha;
+      sm.cons = sm.cons + (cons - sm.cons) * alpha;
+      sm.net = sm.net + (net - sm.net) * alpha;
+    }
+  }
+  const seenNodes = new Set();
+  for (const n of nodesById.values()) {
+    seenNodes.add(n.id);
+    const m = catalog.machines[n.mIdx];
+    const isIdle = n.en && !n.cpu && !isStorageMach(m) && n.status === 0 && n.waitReason !== 5 && n.waitReason !== 10;
+    if (isIdle) {
+      if (!__nodeIdleSince.has(n.id)) __nodeIdleSince.set(n.id, nowMs);
+    } else {
+      __nodeIdleSince.delete(n.id);
+    }
+  }
+  for (const id of __nodeIdleSince.keys()) {
+    if (!seenNodes.has(id)) __nodeIdleSince.delete(id);
+  }
+  __diagActive = computeDiagnostics(nowMs);
+  let p1 = 0, p2 = 0;
+  for (const d of __diagActive) {
+    if (d.muted) continue;
+    if (d.sev === 1) p1++;
+    else if (d.sev === 2) p2++;
+  }
+  __diagCounts = { p1, p2, total: p1 + p2 };
+}
+
+function computeDiagnostics(nowMs) {
+  if (!snap || !catalog) return [];
+  const groups = new Map();
+  const add = (key, sev, kind, title, sub, n, itemId = '') => {
+    let g = groups.get(key);
+    if (!g) {
+      const muteUntil = __diagMuted.get(key) || 0;
+      if (muteUntil > 0 && muteUntil <= nowMs) __diagMuted.delete(key);
+      g = { key, sev, kind, title, sub, itemId, nodes: [], zones: new Set(), muted: muteUntil > nowMs, muteUntil };
+      groups.set(key, g);
+    }
+    g.nodes.push(n);
+    g.zones.add(n.zone);
+  };
+  for (const n of nodesById.values()) {
+    const m = catalog.machines[n.mIdx];
+    if (!n.en || isStorageMach(m)) continue;
+    // D01: 严格排除正常待命、满电停机（gen status=0）、订单达标（wr=10/st=8）、条件停机（wr=5）、等待AE（wr=9）
+    if (n.waitReason === 5 || n.waitReason === 9 || n.waitReason === 10 || n.status === 8) continue;
+    if (m.generator && n.status === 0 && n.waitReason !== 2 && n.waitReason !== 1) continue;
+    const bi = n.bItem >= 0 ? catalog.items[n.bItem] : null;
+    if (n.status === 4 || n.waitReason === 6) {
+      const isSteam = n.vTier < 2 && (catalog.recipes[n.rIdx]?.steam || 0) > 0;
+      add(isSteam ? 'steam_low' : 'power_low', 1, 'power', isSteam ? '蒸汽供应不足' : '全厂电力不足', isSteam ? '请扩建锅炉或降低蒸汽消耗' : '请增设发电机或扩容电容库', n, isSteam ? 'steam' : '');
+    } else if (n.status === 5 || n.waitReason === 7) {
+      const need = catalog.recipes[n.rIdx]?.coilReq || 0;
+      add(`coil_${need}`, 1, 'coil', `高炉线圈温度不足 (需 Lv.${need})`, '前往专项升级提升线圈等级', n);
+    } else if (n.status === 6 || n.waitReason === 8) {
+      const need = catalog.recipes[n.rIdx]?.tier || 0;
+      add(`volt_${need}`, 1, 'volt', `电压不足 (需 ${catalog.tiers[need]?.code || need})`, '升级设备电压或切换低阶配方', n);
+    } else if (n.waitReason === 2) {
+      const bid = bi ? bi.id : 'unknown';
+      add(`pull_${bid}`, 2, 'pull', bi ? `拉取受限：${bi.name}` : '拉取受限', '受本机白/黑名单或最低保留库存限制', n, bi ? bi.id : '');
+    } else if (n.status === 2 || n.waitReason === 1) {
+      const bid = bi ? bi.id : 'unknown';
+      const hasProd = bi ? catalog.recipes.some(r => r.out[bi.id] !== undefined && !(r.eu < 0 || r.steam < 0)) : false;
+      add(`miss_${bid}`, 1, 'miss', bi ? `缺料：${bi.name}` : '原料不足', hasProd ? '上游产能不足或尚未接入' : '需采集/虚空采矿机补充基础原料', n, bi ? bi.id : '');
+    } else if (n.status === 3 || n.waitReason === 3) {
+      const bid = bi ? bi.id : 'unknown';
+      add(`full_${bid}`, 2, 'full', bi ? `输出满仓：${bi.name}` : '输出仓库已满', '扩容 ME 驱动器、消费该产物或手动开溢流阀', n, bi ? bi.id : '');
+    } else if (n.waitReason === 4) {
+      add(`norec_${n.mIdx}`, 2, 'norec', `配方不可用/未选：${m.name}`, '检查是否未选配方或当前配方已被禁用', n);
+    } else {
+      const since = __nodeIdleSince.get(n.id);
+      if (since && nowMs - since >= 60000) {
+        add(`idle_${n.mIdx}`, 3, 'idle', `长期闲置：${m.name}`, '已开启但持续空闲超过 60 秒', n);
+      }
+    }
+  }
+  const arr = [...groups.values()];
+  arr.sort((a, b) => (Number(a.muted) - Number(b.muted)) || (a.sev - b.sev) || (b.nodes.length - a.nodes.length));
+  return arr;
+}
 let __pwTrendRange = '1m';
 const __pwHistory = { '1m': [], '10m': [], '1h': [] };
 const __pwLastSample = { '1m': 0, '10m': 0, '1h': 0 };
@@ -1155,8 +1277,13 @@ function parseQtyInput(rawText, isFluid) {
     }
 
     if (snap.offSec >= 20) {
-      toast(`离线结算 ${fmtDur(snap.offSec)} · 累计产出 ${fmt(snap.offGain)} 单位`, 'ok');
+      const offS = snap.offSec, offG = snap.offGain, offD = snap.offDetail || null;
       bridgeCall('clearOffline');
+      if (offD) {
+        openOfflineReportSheet(offS, offG, offD);
+      } else {
+        toast(`离线结算 ${fmtDur(offS)} · 累计产出 ${fmt(offG)} 单位`, 'ok');
+      }
     }
     if (!snap.sg) stargateAlertShown=false;
     if (snap.sg && !stargateAlertShown && !sheetKind) {
@@ -1181,7 +1308,10 @@ function parseQtyInput(rawText, isFluid) {
     processPendingAeBuilds();
     renderAeHud();
     if (touchActive) return;
-    recordPowerSample(Date.now());
+    const _nowMs = Date.now();
+    recordPowerSample(_nowMs);
+    updateBatch5Telemetry(_nowMs);
+    if(sheetKind==='perf') openPerfSheet(true);
     if(sheetKind==='jobs') refreshJobs();
     if(sheetKind==='jobtree' && __activeJobTreeCtx) __activeJobTreeCtx.refresh();
     document.getElementById('jobs').textContent='任务队列'+(snap.jobs?.length?' '+snap.jobs.length:'');
@@ -1700,10 +1830,13 @@ function parseQtyInput(rawText, isFluid) {
     const { tps, mspt } = calcTps(snap.tickUs);
     const perfEl = document.getElementById('hudPerf');
     if (perfEl) {
-      const tpsTxt = `${tps.toFixed(1)} TPS`;
+      const alertSuffix = __diagCounts.total > 0 ? ` · ⚠${__diagCounts.total}` : '';
+      const tpsTxt = `${tps.toFixed(1)} TPS${alertSuffix}`;
       if (perfEl.textContent !== tpsTxt) perfEl.textContent = tpsTxt;
-      perfEl.style.color = tps >= 18 ? 'var(--ok)' : (tps >= 12 ? 'var(--warn)' : 'var(--err)');
-      perfEl.title = `MSPT: ${mspt.toFixed(2)} ms · 参考 MC 20 TPS (50ms/tick)`;
+      perfEl.classList.toggle('has-p1', __diagCounts.p1 > 0);
+      perfEl.classList.toggle('has-p2', __diagCounts.p1 === 0 && __diagCounts.p2 > 0);
+      perfEl.style.color = __diagCounts.p1 > 0 ? '' : (tps >= 18 ? 'var(--ok)' : (tps >= 12 ? 'var(--warn)' : 'var(--err)'));
+      perfEl.title = `MSPT: ${mspt.toFixed(2)} ms · 告警 ${__diagCounts.total} 组（P1:${__diagCounts.p1} / P2:${__diagCounts.p2}）\n点击打开性能与诊断中心`;
     }
     const pBtn = document.getElementById('pauseBtn');
     const wantIcon = snap.paused ? 'play' : 'pause';
@@ -1926,7 +2059,7 @@ function parseQtyInput(rawText, isFluid) {
     const scrimEl = document.getElementById('sheetScrim');
     if (scrimEl) scrimEl.dataset.kind = '';
     const bodyEl = document.getElementById('sheetBody');
-    if (bodyEl) { delete bodyEl.dataset.nodeKey; delete bodyEl.dataset.nodeStructKey; delete bodyEl.dataset.alertKey; }
+    if (bodyEl) { delete bodyEl.dataset.nodeKey; delete bodyEl.dataset.nodeStructKey; delete bodyEl.dataset.alertKey; delete bodyEl.dataset.perfSig; }
     scrimEl.classList.add('hidden');
     if (tutActive) renderTutorial();
   }
@@ -3986,14 +4119,40 @@ function parseQtyInput(rawText, isFluid) {
     }).join('') || '<div class="sub">暂无相关配方</div>';
 
     const body = document.getElementById('sheetBody');
+    const locks = hasNative ? bridgeCall('craft', 'itemLocks', itemId, 0) : null;
+    const freeSt = locks?.ok ? locks.free : (row ? row[1] : 0);
+    const lockCache = locks?.ok ? locks.cache : cached;
+    const heldJob = locks?.ok ? locks.held : 0;
+    const incJob = locks?.ok ? locks.incoming : 0;
+    // S02: 统计当前运行节点对该物品的实际实时产/耗速率
+    const liveProds = [], liveCons = [];
+    for (const n of nodesById.values()) {
+      if (n.status !== 1 || n.cps <= 0) continue;
+      const r = catalog.recipes[n.activeIdx >= 0 ? n.activeIdx : n.rIdx];
+      if (!r) continue;
+      const m = catalog.machines[n.mIdx];
+      if (r.out[itemId] !== undefined) {
+        const ch = r.outChance?.[itemId] != null ? Math.min(1, (r.outChance[itemId] / 10000) * (MODE_META[n.mode]?.chanceMult || 1)) : 1;
+        liveProds.push({ n, m, rate: r.out[itemId] * ch * n.cps });
+      }
+      if (r.in[itemId] !== undefined) {
+        liveCons.push({ n, m, rate: r.in[itemId] * n.cps });
+      }
+    }
+    liveProds.sort((a, b) => b.rate - a.rate);
+    liveCons.sort((a, b) => b.rate - a.rate);
+    const sm = __itemRateSmooth.get(it.idx);
+    const sNet = sm ? sm.net : net;
+    const etaTxt = sNet < -1e-4 && freeSt > 0 ? ` · 预计 ${fmtDur(freeSt / (-sNet))} 耗尽` : (sNet > 1e-4 ? ` · 增产趋势 ↑` : '');
+
     body.innerHTML = `
       <div class="card">
         <div class="card-row">
           <div style="display:flex;align-items:center;gap:8px;">
             <img class="item-icon" src="${GTSprites.getItemIconUrl(it, tc)}" alt="" />
             <div>
-              <div class="card-title tnum">库存 ${it.fluid ? `${fmtAeQty(it, st)} (${fmt(st)} mB)` : fmt(st)}${cached >= 0.01 ? ` <span class="tag mono ae-lock-tag" title="已锁入 AE2 合成缓存，防普通机器消耗">锁 ${fmtAeQty(it, cached)}</span>` : ''}</div>
-              <div class="sub tnum" style="color:${net < 0 ? 'var(--err)' : 'var(--ok)'};">净流速 ${net >= 0 ? '+' : ''}${fmtAeQty(it, net)}/s</div>
+              <div class="card-title tnum">${esc(it.name)} · 总仓 ${fmtAeQty(it, freeSt + lockCache)}</div>
+              <div class="sub tnum" style="color:${sNet < -1e-4 ? 'var(--err)' : 'var(--ok)'};">平滑净流速 ${sNet >= 0 ? '+' : ''}${fmtAeQty(it, sNet)}/s${etaTxt}</div>
             </div>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
@@ -4003,7 +4162,20 @@ function parseQtyInput(rawText, isFluid) {
             <button id="itemVoidBtn" class="btn ${vf ? 'warn' : ''}">${vf ? '溢流阀: 开' : '溢流阀: 关'}</button>
           </div>
         </div>
+        <div class="s4-ledger mono tnum">
+          <div class="s4-cell"><span>普通库存 (自由)</span><b>${fmtAeQty(it, freeSt)}</b></div>
+          <div class="s4-cell"><span>AE 保护缓存</span><b style="color:#38bdf8;">${fmtAeQty(it, lockCache)}</b></div>
+          <div class="s4-cell"><span>当前可用量 (普通机)</span><b>${fmtAeQty(it, freeSt)}</b></div>
+          <div class="s4-cell"><span>任务锁定 (已扣出)</span><b style="color:var(--warn);">${fmtAeQty(it, heldJob)}</b></div>
+          <div class="s4-cell"><span>在途量 (待交付)</span><b style="color:var(--ok);">${fmtAeQty(it, incJob)}</b></div>
+        </div>
+        <div class="sub">关系说明：总仓 = 普通库存 + AE 保护缓存（互斥）；任务锁定已从库存扣出，在途量尚未入库，二者不重复计入可用量。</div>
       </div>
+      ${(liveProds.length || liveCons.length) ? `<div class="card" style="gap:4px;">
+        <div class="micro-code mono">S02 // LIVE FLOW · 主要生产者 (${liveProds.length}) / 消费者 (${liveCons.length})</div>
+        ${liveProds.slice(0, 5).map(x => `<div class="s2-flow-row mono tnum"><span>▲ #${x.n.id} ${esc(x.m?.name || '')} (${ZONE_NAMES[x.n.zone]})</span><span><b style="color:var(--ok);">+${fmtAeQty(it, x.rate)}/s</b> <button type="button" class="btn sm" data-jump-node="${x.n.id}">定位</button></span></div>`).join('')}
+        ${liveCons.slice(0, 5).map(x => `<div class="s2-flow-row mono tnum"><span>▼ #${x.n.id} ${esc(x.m?.name || '')} (${ZONE_NAMES[x.n.zone]})</span><span><b style="color:var(--err);">-${fmtAeQty(it, x.rate)}/s</b> <button type="button" class="btn sm" data-jump-node="${x.n.id}">定位</button></span></div>`).join('')}
+      </div>` : ''}
       <div class="micro-code mono">EXISTING UNITS // 已部署可用机器 (${relatedNodes.length})</div>
       <div class="item-existing-list">
         ${relatedNodes.map(n=>{
@@ -5044,11 +5216,17 @@ function parseQtyInput(rawText, isFluid) {
       };
       const saveCond = body.querySelector('#advSaveCond');
       if (saveCond) saveCond.onclick = () => {
+        const onV = Number(body.querySelector('#advCondOn').value);
+        const offV = Number(body.querySelector('#advCondOff').value);
+        if (!Number.isFinite(onV) || !Number.isFinite(offV) || onV < 0 || offV < 0) {
+          toast('阈值须为非负有限数字', 'err');
+          return;
+        }
         saveAdv({
           condType: Number(body.querySelector('#advCondType').value) || 0,
           condItem: body.querySelector('#advCondItem').value,
-          condStart: Number(body.querySelector('#advCondOn').value) || 0,
-          condStop: Number(body.querySelector('#advCondOff').value) || 0,
+          condStart: onV,
+          condStop: offV,
         });
       };
       body.querySelectorAll('[data-model-ae]').forEach(b => b.onclick = () => {
@@ -5170,62 +5348,6 @@ function parseQtyInput(rawText, isFluid) {
       b.onclick=()=>openNodeSheet(id);
     });
   }
-  function buildAeTreeHtml(result, targetId, targetQty) {
-    const p = result.plan;
-    const heldMap = new Map(p.held.map(([i, q]) => [i, q]));
-    const missMap = new Map(result.missing.map(([i, q]) => [i, q]));
-    const stepByOut = new Map();
-    p.steps.forEach(([nid, rid, rounds]) => {
-      const r = catalog.recipeById[rid];
-      if (!r) return;
-      Object.keys(r.out).forEach(ok => {
-        const idx = catalog.itemById[ok]?.idx;
-        if (idx != null && !r.outChance?.[ok] && !stepByOut.has(idx)) {
-          stepByOut.set(idx, { nid, r, rounds });
-        }
-      });
-    });
-    const usedSteps = new Set();
-    const renderNode = (idx, qty, depth) => {
-      const it = catalog.items[idx];
-      if (!it) return '';
-      const tc = catalog.tiers[it.tier]?.color;
-      const miss = missMap.get(idx) || 0;
-      const held = heldMap.get(idx) || 0;
-      const step = depth < 32 ? stepByOut.get(idx) : null;
-      let children = '';
-      if (step && !usedSteps.has(step.nid + ':' + step.r.id)) {
-        usedSteps.add(step.nid + ':' + step.r.id);
-        const n = nodesById.get(step.nid);
-        const m = n ? catalog.machines[n.mIdx] : catalog.machineById[step.r.machines[0]];
-        const mThumb = m ? GTSprites.getMachineThumbUrl(m, catalog.tiers[n?.vTier ?? m.minTier]?.color) : '';
-        const ins = Object.entries(step.r.in).map(([ik, iq]) => renderNode(catalog.itemById[ik].idx, iq * step.rounds, depth + 1)).join('');
-        children = `<div class="ae-branch">
-          <div class="ae-tree-node mach" data-ae-node="${step.nid}" title="${esc(m?.name||'')} · ${esc(step.r.name)}">
-            ${mThumb ? `<img src="${mThumb}" alt="">` : ''}
-            <span>${esc(m?.name||step.r.name)}</span>
-            <small>#${step.nid} · ${fmt(step.rounds)} 次${step.r.circuit!=null?" · C"+step.r.circuit:""}</small>
-          </div>
-          ${ins ? `<div class="ae-tree-children">${ins}</div>` : ''}
-        </div>`;
-      } else if (miss > 0) {
-        children = `<div class="ae-branch"><div class="ae-tree-node miss" data-part="${idx}"><span>缺</span><small>${fmtAeQty(it, miss)}</small></div></div>`;
-      } else if (held > 0) {
-        children = `<div class="ae-branch"><div class="ae-tree-node stock" data-part="${idx}"><span>↓</span><small>${fmtAeQty(it, Math.min(held, qty))}</small></div></div>`;
-      }
-      return `<div class="ae-tree-col">
-        <button class="ae-tree-node item ${miss > 0 ? 'is-miss' : ''}" data-part="${idx}" title="${esc(it.name)} ${it.fluid ? fmtAeQty(it, qty) + ' (' + fmt(qty) + ' mB)' : '× ' + fmt(qty)}">
-          <img src="${GTSprites.getItemIconUrl(it, tc)}" alt="">
-          <span>${esc(it.name)}</span>
-          <small>${it.fluid ? fmtAeQty(it, qty) : '× ' + fmt(qty)} · ${esc(catalog.tiers[it.tier]?.code||"")}</small>
-        </button>
-        ${children}
-      </div>`;
-    };
-    const rootIdx = catalog.itemById[targetId]?.idx ?? p.item;
-    return `<div class="ae-tree-canvas"><div class="ae-tree-root">${renderNode(rootIdx, targetQty, 0)}</div></div>`;
-  }
-
   function missingEntriesOf(costMap) {
     const out = [];
     for (const [id, rawQty] of Object.entries(costMap || {})) {
@@ -5844,20 +5966,57 @@ function parseQtyInput(rawText, isFluid) {
       ).join('');
       fBox.querySelectorAll('[data-mf]').forEach(b => b.onclick = () => { meFilter = b.dataset.mf; renderME(); });
     }
+    const tierSel = document.getElementById('meTierSel');
+    if (tierSel && tierSel.options.length <= 1) {
+      tierSel.innerHTML = '<option value="">全部电压</option>' + catalog.tiers.map((t, i) => `<option value="${i}">${esc(t.code)}</option>`).join('');
+      tierSel.onchange = () => { meTierFilter = tierSel.value; renderME(); };
+    }
+    const formSel = document.getElementById('meFormSel');
+    if (formSel && !formSel.dataset.bound) {
+      formSel.dataset.bound = '1';
+      formSel.onchange = () => { meFormFilter = formSel.value; renderME(); };
+    }
+    const modSel = document.getElementById('meModSel');
+    if (modSel && modSel.options.length <= 1) {
+      const mods = [...new Set(catalog.items.map(x => x.mod).filter(Boolean))].sort();
+      modSel.innerHTML = '<option value="">全部模组</option>' + mods.map(md => `<option value="${esc(md)}">${esc(md)}</option>`).join('');
+      modSel.onchange = () => { meModFilter = modSel.value; renderME(); };
+    }
+    const recBtn = document.getElementById('meRecentBtn');
+    if (recBtn && !recBtn.dataset.bound) {
+      recBtn.dataset.bound = '1';
+      recBtn.onclick = () => { meRecentOnly = !meRecentOnly; recBtn.classList.toggle('active', meRecentOnly); renderME(); };
+    }
     const pinChip = fBox.querySelector('[data-mf="pinned"]');
     if (pinChip) pinChip.textContent = pinnedIds.length ? `已收藏 ${pinnedIds.length}` : '已收藏';
     fBox.querySelectorAll('[data-mf]').forEach(b => b.classList.toggle('active', b.dataset.mf === meFilter));
 
     const q = meQuery.trim().toLowerCase();
+    const qTokens = q ? q.split(/\s+/).filter(Boolean) : [];
     const list = catalog.items.filter(it => {
       const row = itemStateByIdx.get(it.idx);
       if (meFilter === 'pinned' && !isPinned(it.id)) return false;
-      if (meFilter === 'active' && !row && !q) return false;
+      if (meFilter === 'active' && !row && !q && !meRecentOnly) return false;
       if (meFilter === 'short' && (!row || row[2] >= -1e-4)) return false;
       if (!['all','pinned','active','short'].includes(meFilter) && it.cat !== meFilter) return false;
-      if(q && !q.split(/\s+/).every(k=>[it.name,it.formula,it.id].join(' ').toLowerCase().includes(k)))return false;
+      if (meTierFilter !== '' && String(it.tier) !== meTierFilter) return false;
+      if (meFormFilter && itemFormOf(it) !== meFormFilter) return false;
+      if (meModFilter && it.mod !== meModFilter) return false;
+      if (meRecentOnly && !__recentGained.has(it.idx)) return false;
+      if (qTokens.length) {
+        const hay = [it.name, it.formula, it.id, it.mod || ''].join(' ');
+        const matched = window.GTPinyin && window.GTPinyin.matchAll
+          ? window.GTPinyin.matchAll(hay, qTokens)
+          : qTokens.every(k => hay.toLowerCase().includes(k));
+        if (!matched) return false;
+      }
       return true;
-    }).sort((a, b) => Number(isPinned(b.id)) - Number(isPinned(a.id)));
+    }).sort((a, b) => {
+      const pDiff = Number(isPinned(b.id)) - Number(isPinned(a.id));
+      if (pDiff !== 0) return pDiff;
+      if (meRecentOnly) return (__recentGained.get(b.idx) || 0) - (__recentGained.get(a.idx) || 0);
+      return 0;
+    });
 
     const box = document.getElementById('meList');
     const meSumTxt = `${list.length} 种　收藏 ${pinnedIds.length}　净消耗 ${list.filter(x=>itemStateByIdx.get(x.idx)?.[2]<-1e-4).length} 种`;
@@ -5867,13 +6026,20 @@ function parseQtyInput(rawText, isFluid) {
       ? (() => {
         const emptyMsg = meFilter === 'pinned'
           ? '尚未收藏任何物品。在物品右上角点击 ★ 即可固定到工厂区左上角实时监控 I/O。'
-          : '无匹配物品（切换「全部」可浏览 全部物品与零件）';
+          : '无匹配物品（切换「全部」或清空筛选可浏览全部物品与零件）';
         return `<div class="card"><div class="sub" style="text-align:center;padding:16px;">${emptyMsg}</div></div>`;
       })()
       : list.map(it => {
       const row = itemStateByIdx.get(it.idx);
       const cached = cacheOf(it.idx);
-      const st = (row ? row[1] : 0) + cached, net = row ? row[2] : 0, prod = row ? row[3] : 0, cons = row ? row[4] : 0, vf = row ? row[6] === 1 : false, cap = row ? row[7] : (it.fluid ? 200000 : 5000);
+      const freeSt = row ? row[1] : 0;
+      const st = freeSt + cached, vf = row ? row[6] === 1 : false, cap = row ? row[7] : (it.fluid ? 200000 : 5000);
+      const sm = __itemRateSmooth.get(it.idx);
+      const prod = sm ? sm.prod : (row ? row[3] : 0);
+      const cons = sm ? sm.cons : (row ? row[4] : 0);
+      const net = sm ? sm.net : (row ? row[2] : 0);
+      const trend = !sm ? '' : (sm.net - sm.prevNet > 0.05 ? ' ↑' : (sm.net - sm.prevNet < -0.05 ? ' ↓' : ' →'));
+      const eta = net < -1e-4 && freeSt > 0 ? ` · 余${fmtDur(freeSt / (-net))}` : (net > 1e-4 && cap > st ? ` · 满${fmtDur((cap - st) / net)}` : '');
       const pct = Math.min(100, (st / Math.max(1, cap)) * 100);
       const totalFlow = Math.max(1e-6, prod + cons);
       const prodPct = prod > 0 ? Math.min(100, (prod / totalFlow) * 100) : 0;
@@ -5882,7 +6048,7 @@ function parseQtyInput(rawText, isFluid) {
       const pinned = isPinned(it.id);
       const rowCls = (net < -1e-4 ? 'short' : (vf ? 'voiding' : '')) + (pinned ? ' pinned' : '');
       return `<div class="me-row ef-brief ${rowCls}" style="--material:${tc}" data-open-item="${it.id}">
-        <div class="stock-top mono"><span>${esc(catalog.tiers[it.tier]?.code)}</span><b>${net>0?'+':''}${fmtAeQty(it,net)}/s</b></div>
+        <div class="stock-top mono"><span>${esc(catalog.tiers[it.tier]?.code)}</span><b>${net>0?'+':''}${fmtAeQty(it,net)}/s${trend}</b></div>
         <button type="button" class="pin-btn ${pinned ? 'active' : ''}" data-pin-toggle="${it.id}" title="${pinned ? '取消收藏（移出工厂左上角）' : '收藏到工厂左上角监控 I/O'}" aria-label="${pinned ? '取消收藏' : '收藏'} ${esc(it.name)}">${pinned ? '★' : '☆'}</button>
         <div class="ef-brief-left">
           <img class="item-icon" src="${GTSprites.getItemIconUrl(it, tc)}" alt="" />
@@ -5893,7 +6059,7 @@ function parseQtyInput(rawText, isFluid) {
               ${vf ? '<span class="tag warn mono">VOID</span>' : ''}
               ${cached >= 0.01 ? `<span class="tag mono ae-lock-tag" title="已锁入 AE2 合成缓存，防普通机器消耗">锁 ${fmtAeQty(it, cached)}</span>` : ''}
             </div>
-            <div class="sub mono tnum" style="font-size:10px;"><span class="storage-label">仓储 </span>${fmtAeQty(it, st)} · ${pct.toFixed(0)}%</div>
+            <div class="sub mono tnum" style="font-size:10px;"><span class="storage-label">仓储 </span>${fmtAeQty(it, st)} · ${pct.toFixed(0)}%${eta}</div>
           </div>
         </div>
         <div class="ef-brief-meter" title="产耗对比">
@@ -5921,6 +6087,93 @@ function parseQtyInput(rawText, isFluid) {
       openItemSheet(el.dataset.openItem);
     });
   }
+
+  openPerfSheet = function(inPlace = false) {
+    if (!inPlace) openSheet('性能与诊断中心', 'perf', true);
+    const body = document.getElementById('sheetBody');
+    if (!body || sheetKind !== 'perf') return;
+    const { tps, mspt } = calcTps(snap?.tickUs || 0);
+    const list = __diagActive.filter(d => __diagZoneFilter < 0 || d.zones.has(__diagZoneFilter));
+    const sig = [
+      Math.round(tps * 10), Math.round(mspt * 10), nodesById.size, __diagZoneFilter,
+      __lowPerfMode ? 1 : 0, [...__diagExpanded].join(','),
+      list.map(d => `${d.key}:${d.nodes.length}:${d.muted ? 1 : 0}`).join('|'),
+    ].join('#');
+    if (inPlace && body.dataset.perfSig === sig) return;
+    body.dataset.perfSig = sig;
+    const prevScroll = inPlace ? body.scrollTop : 0;
+
+    const sevLbl = s => s === 1 ? 'P1 严重' : (s === 2 ? 'P2 警告' : 'P3 提示');
+    const html = `
+      <div class="power-kpi-grid">
+        <div class="power-kpi ${tps >= 18 ? 'ok' : (tps >= 12 ? '' : 'err')}"><small class="mono">模拟速率</small><b class="mono tnum">${tps.toFixed(1)} TPS</b><small>MSPT ${mspt.toFixed(2)} ms</small></div>
+        <div class="power-kpi"><small class="mono">已部署设备</small><b class="mono tnum">${nodesById.size} 组</b><small>快照耗时 ${__lastPollCostMs.toFixed(1)} ms</small></div>
+        <div class="power-kpi ${__diagCounts.p1 ? 'err' : (__diagCounts.p2 ? '' : 'ok')}"><small class="mono">未静音告警</small><b class="mono tnum">${__diagCounts.total} 组</b><small>P1:${__diagCounts.p1} / P2:${__diagCounts.p2}</small></div>
+        <div class="power-kpi info"><small class="mono">低性能模式</small><b class="mono">${__lowPerfMode ? '已开启' : '关闭'}</b><button type="button" class="btn sm" id="perfLowToggle" style="margin-top:2px;">切换</button></div>
+      </div>
+      <div class="card">
+        <div class="card-row" style="flex-wrap:wrap;gap:6px;">
+          <span class="micro-code mono">D01–D03 // CENTRALIZED DIAGNOSTICS (不弹窗 · 恢复自动清除)</span>
+          <div style="display:flex;gap:4px;flex-wrap:wrap;">
+            <select id="perfZoneSel" class="search-input" style="width:auto;min-height:26px;height:26px;font-size:11px;padding:1px 6px;">
+              <option value="-1" ${__diagZoneFilter === -1 ? 'selected' : ''}>全部车间</option>
+              ${[0, 1, 2, 3].map(z => `<option value="${z}" ${__diagZoneFilter === z ? 'selected' : ''}>${ZONE_NAMES[z]}</option>`).join('')}
+            </select>
+            ${__diagMuted.size ? '<button type="button" class="btn sm" id="perfUnmuteAll">全部解除静音</button>' : ''}
+          </div>
+        </div>
+        <div class="stack-list tight">
+          ${list.length ? list.map(d => {
+            const exp = __diagExpanded.has(d.key);
+            return `<div class="diag-item ${d.sev === 1 ? 'p1' : (d.sev === 3 ? 'p3' : '')}${d.muted ? ' muted' : ''}">
+              <div class="diag-head">
+                <div style="min-width:0;flex:1;">
+                  <span class="tag ${d.sev === 1 ? 'warn' : ''} mono">${sevLbl(d.sev)}</span>
+                  <b style="margin-left:4px;">${esc(d.title)}</b>
+                  <span class="sub mono"> · 影响 ${d.nodes.length} 台</span>
+                  <div class="sub">${esc(d.sub)}${d.muted ? ' · （已临时静音）' : ''}</div>
+                </div>
+                <div style="display:flex;gap:3px;flex-shrink:0;flex-wrap:wrap;">
+                  ${d.itemId ? `<button type="button" class="btn sm" data-diag-item="${esc(d.itemId)}">查上游</button>` : ''}
+                  <button type="button" class="btn sm" data-diag-exp="${esc(d.key)}">${exp ? '收起' : '展开'}</button>
+                  <button type="button" class="btn sm" data-diag-mute="${esc(d.key)}">${d.muted ? '解除静音' : '静音10m'}</button>
+                </div>
+              </div>
+              ${exp ? `<div class="diag-nodes">${d.nodes.slice(0, 40).map(n => `<button type="button" class="btn sm" data-diag-loc="${n.id}">#${n.id} ${ZONE_NAMES[n.zone]}</button>`).join('')}${d.nodes.length > 40 ? `<span class="sub">…等 ${d.nodes.length} 台</span>` : ''}</div>` : ''}
+            </div>`;
+          }).join('') : '<div class="sub" style="padding:10px;text-align:center;">当前车间无活动异常（正常待命、满电停机、订单达标与 AE 待命已自动排除）。</div>'}
+        </div>
+      </div>
+    `;
+    body.innerHTML = html;
+    if (inPlace) body.scrollTop = prevScroll;
+    else revealSheet();
+
+    const lowBtn = body.querySelector('#perfLowToggle');
+    if (lowBtn) lowBtn.onclick = () => {
+      document.getElementById('lowPerfBtn')?.click();
+      openPerfSheet(true);
+    };
+    const zSel = body.querySelector('#perfZoneSel');
+    if (zSel) zSel.onchange = () => { __diagZoneFilter = Number(zSel.value); openPerfSheet(true); };
+    const uAll = body.querySelector('#perfUnmuteAll');
+    if (uAll) uAll.onclick = () => { __diagMuted.clear(); updateBatch5Telemetry(Date.now()); renderHUD(); openPerfSheet(true); };
+    body.querySelectorAll('[data-diag-item]').forEach(b => b.onclick = () => openItemSheet(b.dataset.diagItem));
+    body.querySelectorAll('[data-diag-exp]').forEach(b => b.onclick = () => {
+      const k = b.dataset.diagExp;
+      if (__diagExpanded.has(k)) __diagExpanded.delete(k); else __diagExpanded.add(k);
+      openPerfSheet(true);
+    });
+    body.querySelectorAll('[data-diag-mute]').forEach(b => b.onclick = () => {
+      const k = b.dataset.diagMute;
+      if (__diagMuted.has(k)) __diagMuted.delete(k);
+      else __diagMuted.set(k, Date.now() + 600000);
+      updateBatch5Telemetry(Date.now());
+      renderHUD();
+      openPerfSheet(true);
+    });
+    body.querySelectorAll('[data-diag-loc]').forEach(b => b.onclick = () => locateNodeOnGrid(+b.dataset.diagLoc));
+  };
 
   /* ---------- TAB 4: Specialized Megastructures & Side Systems ---------- */
   function renderSpecial() {
@@ -6198,23 +6451,59 @@ function parseQtyInput(rawText, isFluid) {
         </div>
         <div class="grid-3" style="padding-top:2px;">
           <button id="qOpenManualBtn" class="btn sm primary">${ic('book', 11)}操作手册</button>
-          <button id="qReplayTutBtn" class="btn sm">新手引导</button>
+          <button id="qReplayTutBtn" class="btn sm">引导/实践</button>
           <button id="qToggleSaveBtn" class="btn sm">${ic('gear', 11)}${showSavePanel ? '收起存档' : '存档管理'}</button>
         </div>
       </div>
+      ${(() => {
+        // N08: 按任务进度提示下一阶段材料、自动化与供电缺口（无硬性门槛）
+        const nextQ = catalog.quests.find((qq, qi) => evals[qi]?.unlocked && !evals[qi]?.done);
+        if (!nextQ) return '';
+        const gaps = [];
+        const missItems = Object.entries(nextQ.req || {}).filter(([id, q]) => totalProdOf(catalog.itemById[id]?.idx) + 1e-6 < q);
+        if (missItems.length) gaps.push(`材料缺 ${missItems.length} 项`);
+        const meCnt = [...nodesById.values()].filter(x => x.cpu && x.en).length;
+        if ((nextQ.tier || 0) >= 3 && meCnt === 0) gaps.push('建议接入 ME 自动化');
+        if ((nextQ.tier || 0) >= 2 && (snap.euScale || 1) < 0.99) gaps.push('供电不足');
+        if ((nextQ.tier || 0) < 2 && (snap.stScale || 1) < 0.99) gaps.push('蒸汽不足');
+        return `<div class="q-gap-banner"><span><b>下一阶段提示</b> · ${esc(nextQ.title)}${gaps.length ? '（' + gaps.join(' / ') + '）' : '（条件即将达成）'}</span><button type="button" class="btn sm" id="qJumpNextBtn" data-jump-ch="${esc(nextQ.ch)}" data-jump-q="${esc(nextQ.id)}">跳转任务</button></div>`;
+      })()}
     `;
 
     const saveCard = showSavePanel ? (() => {
       const { tps, mspt } = calcTps(snap.tickUs);
+      const isPc = typeof window.GTBridge?.saveMeta === 'function' && document.documentElement.classList.contains('is-desktop');
+      let meta = null;
+      if (isPc) { try { meta = JSON.parse(window.GTBridge.saveMeta()); } catch {} }
+      const kbTxt = meta ? `${(meta.diskBytes / 1024).toFixed(1)} KB` : '—';
+      const lastTxt = meta?.lastSaveOkMs ? new Date(meta.lastSaveOkMs).toLocaleTimeString() : '尚未写入';
       return `
       <div class="card">
-        <div class="micro-code mono">DATA // ENGINE STATUS</div>
+        <div class="micro-code mono">F01–F04 // ENGINE & SAVE MANAGER</div>
         <div class="sub tnum">运行时长 ${fmtDur(snap.playSec)} · 已部署 ${snap.nodes.length} 台 · ${tps.toFixed(1)} TPS (MSPT ${mspt.toFixed(2)} ms)</div>
+        ${meta ? `<div class="sub mono tnum">备份 ${meta.backups}/${meta.maxBackups} 份 · 占用 ${kbTxt} · 最近保存 ${lastTxt}${meta.unsaved ? ` · <b style="color:var(--err);">失败：${esc(meta.lastSaveErr || '写入异常')}</b>` : ''}</div>` : ''}
         <div class="grid-3">
           <button id="expSaveBtn" class="btn sm">导出存档</button>
-          <button id="impSaveBtn" class="btn sm">导入存档</button>
-          <button id="resetSaveBtn" class="btn sm danger">重置存档</button>
+          <button id="impSaveBtn" class="btn sm">导入/校验</button>
+          <button id="saveNowBtn" class="btn sm primary">立即保存</button>
         </div>
+        ${isPc ? `
+          <div style="display:flex;gap:4px;margin-top:4px;flex-wrap:wrap;">
+            <input id="slotNameInput" class="search-input" placeholder="新槽位名称（如 蒸汽期备份）" style="flex:1;min-width:120px;">
+            <button type="button" id="saveSlotBtn" class="btn sm">存入槽位</button>
+            <button type="button" id="openSavesDirBtn" class="btn sm">打开存档目录</button>
+          </div>
+          <div class="stack-list tight" style="margin-top:4px;">
+            ${(meta?.slots || []).map(sl => `<div class="save-slot-row mono tnum">
+              <span><b>${esc(sl.label)}</b> · ${esc(sl.tierCode || 'Steam')} · ${fmtDur(sl.playSec || 0)} · ${sl.nodes || 0}台 · ${(sl.size / 1024).toFixed(1)}KB</span>
+              <span style="display:flex;gap:3px;">
+                <button type="button" class="btn sm" data-load-slot="${esc(sl.id)}">读取</button>
+                <button type="button" class="btn sm danger" data-del-slot="${esc(sl.id)}">删</button>
+              </span>
+            </div>`).join('') || '<div class="sub">暂无命名存档槽位。</div>'}
+          </div>
+        ` : ''}
+        <button id="resetSaveBtn" class="btn sm danger" style="margin-top:2px;">重置存档</button>
       </div>
     `;
     })() : '';
@@ -6456,7 +6745,13 @@ function parseQtyInput(rawText, isFluid) {
     });
 
     document.getElementById('qOpenManualBtn').onclick = () => openManualSheet('basic');
-    document.getElementById('qReplayTutBtn').onclick = () => startTutorial(true);
+    document.getElementById('qReplayTutBtn').onclick = () => openPracticeSheet();
+    const jumpNextBtn = document.getElementById('qJumpNextBtn');
+    if (jumpNextBtn) jumpNextBtn.onclick = () => {
+      questChapterId = jumpNextBtn.dataset.jumpCh;
+      window.__selQuestId = jumpNextBtn.dataset.jumpQ;
+      renderQuests(true);
+    };
     document.getElementById('qToggleSaveBtn').onclick = () => { showSavePanel = !showSavePanel; renderQuests(); };
 
     box.querySelectorAll('[data-bq-ch]').forEach(b => b.onclick = () => {
@@ -6510,26 +6805,94 @@ function parseQtyInput(rawText, isFluid) {
       };
 
       document.getElementById('impSaveBtn').onclick = () => {
-        openSheet('导入存档码', 'save');
+        openSheet('导入存档码（含完整性校验预览）', 'save');
         document.getElementById('sheetBody').innerHTML = `
-          <div class="sub">粘贴存档码（将覆盖当前进度）:</div>
+          <div class="sub">粘贴 Base64 存档码。点击「校验预览」确认版本与迁移影响后再导入，无效文件绝不会覆盖当前存档。</div>
           <textarea id="impBox" class="textarea-box mono" placeholder="粘贴 Base64 存档码"></textarea>
-          <button id="doImpBtn" class="btn primary">确认导入</button>
+          <div id="impPreviewBox" class="adv-preview-box hidden"></div>
+          <div style="display:flex;gap:6px;">
+            <button id="prevImpBtn" class="btn" style="flex:1;">校验预览</button>
+            <button id="doImpBtn" class="btn primary" style="flex:1;" disabled>确认导入</button>
+          </div>
         `;
-        document.getElementById('doImpBtn').onclick = () => {
+        let verifiedTxt = '';
+        document.getElementById('impBox').oninput = () => {
+          verifiedTxt = '';
+          document.getElementById('doImpBtn').disabled = true;
+          document.getElementById('impPreviewBox').classList.add('hidden');
+        };
+        document.getElementById('prevImpBtn').onclick = () => {
           const txt = document.getElementById('impBox').value.replace(/[\s\u200b\ufeff]/g,'');
+          const pv = document.getElementById('impPreviewBox');
           if (!txt) return toast('请先粘贴存档码','err');
-          try {
-            const data=JSON.parse(atob(txt));
-            if(!Array.isArray(data?.nd)||!data.st)return toast('存档缺少设备或库存数据','err');
-          } catch {
-            return toast('存档码不完整或含无效字符，请从原文件重新复制全文','err');
+          let res = null;
+          if (document.documentElement.classList.contains('is-desktop') && window.GTBridge?.previewImportBase64) {
+            try { res = JSON.parse(window.GTBridge.previewImportBase64(txt)); } catch {}
           }
-          const ok = bridgeCall('importBase64', txt);
+          if (!res) {
+            try {
+              const data = JSON.parse(atob(txt));
+              if (!Array.isArray(data?.nd) || !data.st) res = { ok: false, msg: '存档缺少设备或库存数据' };
+              else res = { ok: true, version: data.v || 1, nodes: data.nd.length, tierCode: catalog.tiers[data.tp?.tier || 0]?.code || 'Steam', playSec: data.tp?.play || 0, migrate: (data.v || 1) < 6 ? '旧版本将自动迁移（保留进度）' : '版本匹配' };
+            } catch {
+              res = { ok: false, msg: '存档码不完整或含无效字符' };
+            }
+          }
+          pv.classList.remove('hidden');
+          if (!res.ok) {
+            pv.innerHTML = `<b style="color:var(--err);">校验未通过：${esc(res.msg || '未知错误')}</b><div class="sub">当前存档未被修改。</div>`;
+            document.getElementById('doImpBtn').disabled = true;
+            return;
+          }
+          verifiedTxt = txt;
+          pv.innerHTML = `<b style="color:var(--ok);">校验通过 ✓</b><div class="mono tnum">版本 v${res.version} · 阶段 ${esc(res.tierCode)} · 机器 ${res.nodes} 台 · 时长 ${fmtDur(res.playSec || 0)}</div><div class="sub">${esc(res.migrate || '')}（导入前将自动单独备份当前档）</div>`;
+          document.getElementById('doImpBtn').disabled = false;
+        };
+        document.getElementById('doImpBtn').onclick = () => {
+          if (!verifiedTxt) return toast('请先校验预览','err');
+          const ok = bridgeCall('importBase64', verifiedTxt);
           toast(ok ? '存档已导入' : '存档码格式无效', ok ? 'ok' : 'err');
-          if (ok) { tutActive=false;clearBrush();closeSheet();pollSnapshot();renderTutorial();startTutorial(false); }
+          if (ok) { resetClientTelemetry(); tutActive=false;clearBrush();closeSheet();pollSnapshot();renderTutorial();startTutorial(false); }
         };
       };
+
+      const saveNowBtn = document.getElementById('saveNowBtn');
+      if (saveNowBtn) saveNowBtn.onclick = () => {
+        const res = hasNative && window.GTBridge?.saveNow ? window.GTBridge.saveNow() : 'ok';
+        if (res === 'ok') { toast('已保存至本地存档', 'ok'); renderQuests(true); }
+        else toast(`保存失败：${window.__gtSaveState?.err || '请检查权限或磁盘空间'}`, 'err');
+      };
+      const saveSlotBtn = document.getElementById('saveSlotBtn');
+      if (saveSlotBtn) saveSlotBtn.onclick = () => {
+        const lbl = document.getElementById('slotNameInput')?.value.trim() || `槽位_${new Date().toLocaleTimeString().replace(/:/g,'')}`;
+        const id = 's_' + Date.now();
+        try {
+          const r = JSON.parse(window.GTBridge.saveSlot(id, lbl));
+          toast(r.msg || '已保存', r.ok ? 'ok' : 'err');
+          if (r.ok) renderQuests(true);
+        } catch { toast('保存槽位失败', 'err'); }
+      };
+      const openDirBtn = document.getElementById('openSavesDirBtn');
+      if (openDirBtn) openDirBtn.onclick = () => {
+        try {
+          const r = JSON.parse(window.GTBridge.openSavesDir());
+          toast(r.msg || '', r.ok ? 'ok' : 'warn');
+        } catch { toast('无法打开存档目录', 'err'); }
+      };
+      box.querySelectorAll('[data-load-slot]').forEach(b => b.onclick = () => {
+        try {
+          const r = JSON.parse(window.GTBridge.loadSlot(b.dataset.loadSlot));
+          toast(r.msg || '', r.ok ? 'ok' : 'err');
+          if (r.ok) { resetClientTelemetry(); tutActive=false; clearBrush(); pollSnapshot(); renderQuests(true); }
+        } catch { toast('切换槽位失败', 'err'); }
+      });
+      box.querySelectorAll('[data-del-slot]').forEach(b => b.onclick = () => {
+        try {
+          const r = JSON.parse(window.GTBridge.deleteSlot(b.dataset.delSlot));
+          toast(r.msg || '', r.ok ? 'ok' : 'err');
+          if (r.ok) renderQuests(true);
+        } catch { toast('删除槽位失败', 'err'); }
+      });
 
       document.getElementById('resetSaveBtn').onclick = () => {
         openSheet('确认重置存档', 'save');
@@ -6541,6 +6904,7 @@ function parseQtyInput(rawText, isFluid) {
           bridgeCall('hardReset');
           localStorage.removeItem('gtnh_tut_done');
           stargateAlertShown = false;
+          resetClientTelemetry();
           closeSheet();
           toast('存档已重置', 'accent');
           pollSnapshot();
@@ -6548,6 +6912,94 @@ function parseQtyInput(rawText, isFluid) {
         };
       };
     }
+  }
+
+  function resetClientTelemetry() {
+    __itemRateSmooth.clear();
+    __itemPrevStock.clear();
+    __recentGained.clear();
+    __nodeIdleSince.clear();
+    __diagMuted.clear();
+    __diagExpanded.clear();
+    __diagActive = [];
+    __diagCounts = { p1: 0, p2: 0, total: 0 };
+    __pwHistory['1m'].length = 0;
+    __pwHistory['10m'].length = 0;
+    __pwHistory['1h'].length = 0;
+    __pwLastSample['1m'] = __pwLastSample['10m'] = __pwLastSample['1h'] = 0;
+    aeDoneCards = [];
+    aeTreeStates.clear();
+    lastSeenAeDoneSeq = null;
+    lastSeenPbDoneSeq = null;
+    __lastAeHudHtml = '';
+    __lastQuestKey = '';
+  }
+
+  /* ---------- F05 Offline Report & N09 Optional Practices ---------- */
+  function openOfflineReportSheet(sec, totalGain, detail) {
+    openSheet(`离线结算报告 · ${fmtDur(sec)}`, 'offline', true);
+    const body = document.getElementById('sheetBody');
+    const gains = Array.isArray(detail?.gains) ? detail.gains : [];
+    const losses = Array.isArray(detail?.losses) ? detail.losses : [];
+    body.innerHTML = `
+      <div class="power-kpi-grid">
+        <div class="power-kpi info"><small class="mono">离线时长</small><b class="mono tnum">${fmtDur(sec)}</b><small>已按离散步结算</small></div>
+        <div class="power-kpi ok"><small class="mono">总产出累计</small><b class="mono tnum">${fmt(totalGain)}</b><small>完工订单 ${detail?.jobsDone || 0} 单</small></div>
+        <div class="power-kpi ${detail?.powerOutSec > 0 ? 'err' : 'ok'}"><small class="mono">断电 / 缺汽</small><b class="mono tnum">${fmtDur(detail?.powerOutSec || 0)}</b><small>缺料 ${fmtDur(detail?.shortSec || 0)}</small></div>
+        <div class="power-kpi ${detail?.fullSec > 0 ? '' : 'ok'}"><small class="mono">满仓堵塞</small><b class="mono tnum">${fmtDur(detail?.fullSec || 0)}</b><small>可在诊断中心排查</small></div>
+      </div>
+      <div class="card">
+        <div class="micro-code mono">OFFLINE GAINS // 主要收益</div>
+        <div class="io-pills">${gains.map(([i, q]) => { const it = catalog.items[i]; return `<span class="io-pill ok mono tnum">${esc(it?.name || i)} +${it ? fmtAeQty(it, q) : fmt(q)}</span>`; }).join('') || '<span class="sub">无显著产出</span>'}</div>
+      </div>
+      <div class="card">
+        <div class="micro-code mono">OFFLINE CONSUMED // 主要净耗料</div>
+        <div class="io-pills">${losses.map(([i, q]) => { const it = catalog.items[i]; return `<span class="io-pill mono tnum">${esc(it?.name || i)} -${it ? fmtAeQty(it, q) : fmt(q)}</span>`; }).join('') || '<span class="sub">无净消耗</span>'}</div>
+      </div>
+      <div class="grid-2">
+        <button type="button" class="btn" id="offOpenPerfBtn">打开性能诊断</button>
+        <button type="button" class="btn primary" id="offCloseBtn">确认返回</button>
+      </div>
+    `;
+    body.querySelector('#offOpenPerfBtn').onclick = () => openPerfSheet(false);
+    body.querySelector('#offCloseBtn').onclick = closeSheet;
+    revealSheet();
+  }
+
+  function openPracticeSheet() {
+    openSheet('新手引导与可选实践', 'practice', true);
+    const body = document.getElementById('sheetBody');
+    body.innerHTML = `
+      <div class="card">
+        <div class="micro-code mono">N09 // OPTIONAL PRACTICES（可跳过 · 可重看）</div>
+        <div class="sub">点击下方实践卡片直接前往对应界面演练关键机制，不影响现有存档。</div>
+        <div class="grid-2">
+          <button type="button" class="btn primary" id="pracBaseTut">重看基础新手引导</button>
+          <button type="button" class="btn" id="pracSkip">跳过关闭</button>
+        </div>
+      </div>
+      <div class="card">
+        <b>实践 1 · 蒸汽不足排查</b>
+        <div class="sub">观察顶栏蒸汽 I/O，或点击 TPS 性能诊断按钮查看缺汽设备；补充高压/青铜锅炉或改用 8 并行蒸汽多方块即可缓解。</div>
+        <button type="button" class="btn sm" id="pracGoPerf">打开性能与诊断中心</button>
+      </div>
+      <div class="card">
+        <b>实践 2 · AE 保护缓存与普通仓储区别</b>
+        <div class="sub">普通库存供流水线自由拉取；AE 保护缓存专门存放手动合成成品与待建缺料，防止被其他机器误消耗。两者互斥不重复相加。</div>
+        <button type="button" class="btn sm" id="pracGoCache">打开 AE 合成缓存</button>
+      </div>
+      <div class="card">
+        <b>实践 3 · 首次配置库存请求</b>
+        <div class="sub">在 ME 仓储点击「库存请求」，选择目标物品、目标库存与并行机器上限（单请求最多占 1 个空闲 CPU，不改变保护缓存语义）。</div>
+        <button type="button" class="btn sm" id="pracGoReq">打开库存请求</button>
+      </div>
+    `;
+    body.querySelector('#pracBaseTut').onclick = () => { closeSheet(); startTutorial(true); };
+    body.querySelector('#pracSkip').onclick = closeSheet;
+    body.querySelector('#pracGoPerf').onclick = () => openPerfSheet(false);
+    body.querySelector('#pracGoCache').onclick = () => openAeCacheSheet();
+    body.querySelector('#pracGoReq').onclick = () => openRequests();
+    revealSheet();
   }
 
   /* ---------- Player Field Manual (Comprehensive Mechanics Guide) ---------- */
@@ -6904,6 +7356,7 @@ function parseQtyInput(rawText, isFluid) {
       fmtB: fmtBucketVal,
       fmtAeQty,
       getStock: idx => stockOf(idx),
+      getTier: () => snap?.tier ?? 0,
       getNet: idx => { const row = itemStateByIdx.get(idx); return row ? row[2] : 0; },
       getNodes: () => [...nodesById.values()],
       getMachStock: (mId, tier) => machStockOf(mId, tier),
@@ -7382,6 +7835,8 @@ function parseQtyInput(rawText, isFluid) {
     document.getElementById('centerBtn').onclick = () => GTGrid.centerView(snap ? snap.zSz[currentZone] : 24);
     document.getElementById('helpBtn').onclick = () => openManualSheet('basic');
     document.getElementById('pauseBtn').onclick = () => { bridgeCall('togglePause'); pollSnapshot(); };
+    const hudPerfBtn = document.getElementById('hudPerf');
+    if (hudPerfBtn) hudPerfBtn.onclick = () => openPerfSheet(false);
     const hudPowerBtn = document.getElementById('hudPowerBtn');
     if (hudPowerBtn) {
       hudPowerBtn.onclick = () => openPowerSheet();

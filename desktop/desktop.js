@@ -6,15 +6,30 @@
     if(request.status!==200)throw Error('本地游戏引擎请求失败 '+method);
     const warning=document.getElementById('saveWarning');
     if(request.getResponseHeader('X-Save-Failed')==='1'){
+      let errMsg='';
+      const rawErr=request.getResponseHeader('X-Save-Err');
+      if(rawErr){try{errMsg=decodeURIComponent(escape(atob(rawErr)));}catch{}}
+      window.__gtSaveState={ok:false,err:errMsg||'写入失败',at:Date.now()};
       if(!warning && document.body){
         const bar=document.createElement('div');
         bar.id='saveWarning';
         bar.setAttribute('role','alert');
-        bar.style.cssText='position:fixed;top:0;left:10%;width:80%;z-index:2147483647;background:#911;color:white;text-align:center;padding:5px;pointer-events:none';
-        bar.textContent='存档写入失败，当前进度仅在内存中。请勿退出或重复下单，检查 saves 权限和磁盘空间，10 秒后自动重试。';
+        bar.style.cssText='position:fixed;top:0;left:10%;width:80%;z-index:2147483647;background:#911;color:white;text-align:center;padding:5px 8px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:12px;';
+        const sp=document.createElement('span');
+        sp.textContent='存档写入失败（'+(errMsg||'请检查权限/磁盘空间')+'），进度仅在内存中。';
+        const btn=document.createElement('button');
+        btn.type='button';btn.id='saveRetryBtn';btn.textContent='重试保存';
+        btn.style.cssText='background:#fff;color:#911;border:0;padding:2px 8px;font-weight:700;cursor:pointer;';
+        btn.onclick=()=>{const ok=call('saveNow')==='ok';if(ok){bar.remove();window.__gtSaveState={ok:true,err:'',at:Date.now()};}};
+        bar.append(sp,btn);
         document.body.append(bar);
       }
-    }else warning?.remove();
+    }else{
+      warning?.remove();
+      if(method==='saveNow'||!['getSnapshot','saveMeta','previewImportBase64','copyText','exportBase64','openSavesDir'].includes(method)){
+        window.__gtSaveState={ok:true,err:'',at:Date.now()};
+      }
+    }
     return method==='importBase64'?request.responseText==='true':request.responseText;
   };
   window.GTBridge=new Proxy({vibrate(){},setBarTheme(){},setOrientation(){}},{

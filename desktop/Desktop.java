@@ -24,11 +24,36 @@ public final class Desktop {
     static volatile boolean ready;
     static final CountDownLatch exit=new CountDownLatch(1);
 
+    static final int MAX_BACKUPS = 8; // F02: 5~10 范围内默认保留 8 份轮换备份
+    static final Path backupDir = dir.resolve("backups");
+    static final Path slotsDir = dir.resolve("slots");
+    static volatile long lastSaveOkMs = 0;
+    static volatile long lastSaveSeq = 0;
+    static volatile String lastSaveErr = "";
+
+    static void atomicWrite(Path target, String content) throws IOException {
+        Files.createDirectories(target.getParent());
+        Path temp = target.resolveSibling(target.getFileName().toString() + ".tmp");
+        Files.writeString(temp, content, UTF_8);
+        try {
+            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException ex) {
+            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
     static void save() throws IOException {
-        synchronized(engine.lock){
-            Path temp=dir.resolve("save.tmp");
-            Files.writeString(temp,engine.exportSaveJson());
-            Files.move(temp,file,StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);
+        String snapJson;
+        long seq;
+        synchronized (engine.lock) {
+            snapJson = engine.exportSaveJson();
+            seq = ++lastSaveSeq;
+        }
+        synchronized (Desktop.class) {
+            if (seq < lastSaveSeq) return; // F04: 防止旧一致快照覆盖新进度
+            atomicWrite(file, snapJson);
+            lastSaveOkMs = System.currentTimeMillis();
+            lastSaveErr = "";
         }
     }
     static boolean unsaved;
@@ -38,11 +63,85 @@ public final class Desktop {
         catch(IOException ex){
             if(!unsaved)ex.printStackTrace();
             unsaved=true;
+            lastSaveErr = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
         }
         return !unsaved;
     }
     static void backup() throws IOException {
-        if(Files.exists(file)) Files.copy(file,dir.resolve("previous.json"),StandardCopyOption.REPLACE_EXISTING);
+        if (!Files.exists(file)) return;
+        Files.copy(file, dir.resolve("previous.json"), StandardCopyOption.REPLACE_EXISTING);
+        Files.createDirectories(backupDir);
+        String name = "backup_" + System.currentTimeMillis() + ".json";
+        Files.copy(file, backupDir.resolve(name), StandardCopyOption.REPLACE_EXISTING);
+        try (var stream = Files.list(backupDir)) {
+            List<Path> bks = stream.filter(p -> p.getFileName().toString().startsWith("backup_") && p.getFileName().toString().endsWith(".json"))
+                .sorted(Comparator.comparing(p -> p.getFileName().toString())).toList();
+            for (int i = 0; i < bks.size() - MAX_BACKUPS; i++) Files.deleteIfExists(bks.get(i));
+        }
+    }
+    static void backupPreImport(String tag) throws IOException {
+        if (!Files.exists(file)) return;
+        Files.createDirectories(backupDir);
+        Files.copy(file, backupDir.resolve(tag + "_" + System.currentTimeMillis() + ".json"), StandardCopyOption.REPLACE_EXISTING);
+        try (var stream = Files.list(backupDir)) {
+            List<Path> bks = stream.filter(p -> p.getFileName().toString().startsWith(tag + "_"))
+                .sorted(Comparator.comparing(p -> p.getFileName().toString())).toList();
+            for (int i = 0; i < bks.size() - 5; i++) Files.deleteIfExists(bks.get(i));
+        }
+    }
+    static String safeSlotId(String raw) {
+        String s = (raw == null ? "" : raw.trim()).replaceAll("[^a-zA-Z0-9_-]", "");
+        return s.length() > 32 ? s.substring(0, 32) : s;
+    }
+    static long dirSize(Path p) {
+        if (!Files.exists(p)) return 0L;
+        try (var st = Files.walk(p)) {
+            return st.filter(Files::isRegularFile).mapToLong(f -> { try { return Files.size(f); } catch (IOException e) { return 0L; } }).sum();
+        } catch (IOException e) { return 0L; }
+    }
+    static String listSaveMeta() {
+        StringJoiner slots = new StringJoiner(",", "[", "]");
+        try {
+            if (Files.isDirectory(slotsDir)) {
+                try (var st = Files.list(slotsDir)) {
+                    for (Path p : st.filter(x -> x.getFileName().toString().endsWith(".json")).sorted().toList()) {
+                        String id = p.getFileName().toString().replaceFirst("\\.json$", "");
+                        try {
+                            long sz = Files.size(p);
+                            if (sz > 64L * 1024L * 1024L) continue;
+                            String raw = Files.readString(p, UTF_8);
+                            var meta = MiniJson.asMap(MiniJson.parse(engine.previewSaveInfo(raw)));
+                            var root = MiniJson.asMap(MiniJson.parse(raw));
+                            String label = MiniJson.asStr(root.get("slotLabel"), id);
+                            long mt = Files.getLastModifiedTime(p).toMillis();
+                            slots.add("{\"id\":\"" + MiniJson.escape(id) + "\",\"label\":\"" + MiniJson.escape(label) +
+                                "\",\"size\":" + sz + ",\"mtime\":" + mt +
+                                ",\"ok\":" + MiniJson.asBool(meta.get("ok"), false) +
+                                ",\"tierCode\":\"" + MiniJson.escape(MiniJson.asStr(meta.get("tierCode"), "")) +
+                                "\",\"playSec\":" + MiniJson.asInt(meta.get("playSec"), 0) +
+                                ",\"nodes\":" + MiniJson.asInt(meta.get("nodes"), 0) +
+                                ",\"version\":" + MiniJson.asInt(meta.get("version"), 0) + "}");
+                        } catch (Exception ignored) {}
+                    }
+                }
+            }
+        } catch (IOException ignored) {}
+        int bkCount = 0;
+        try {
+            if (Files.isDirectory(backupDir)) {
+                try (var st = Files.list(backupDir)) {
+                    bkCount = (int) st.filter(x -> x.getFileName().toString().endsWith(".json")).count();
+                }
+            }
+        } catch (IOException ignored) {}
+        return "{\"ok\":true,\"dir\":\"" + MiniJson.escape(dir.toString()) +
+            "\",\"diskBytes\":" + dirSize(dir) +
+            ",\"backups\":" + bkCount +
+            ",\"maxBackups\":" + MAX_BACKUPS +
+            ",\"lastSaveOkMs\":" + lastSaveOkMs +
+            ",\"lastSaveErr\":\"" + MiniJson.escape(lastSaveErr) +
+            "\",\"unsaved\":" + unsaved +
+            ",\"slots\":" + slots + "}";
     }
     record Args(List<?> data){
         String s(int i){return data.get(i).toString();}
@@ -78,13 +177,60 @@ public final class Desktop {
             case "setTutorialDone" -> {e.tutorialDone=(Boolean)a.data.get(0);yield "";}
             case "togglePause" -> {e.paused=!e.paused;yield "";}
             case "exportBase64" -> Base64.getEncoder().encodeToString(e.exportSaveJson().getBytes(UTF_8));
+            case "previewImportBase64" -> {
+                try {
+                    String json = new String(Base64.getDecoder().decode(a.s(0).trim().replaceAll("\\s+", "")), UTF_8);
+                    yield e.previewSaveInfo(json);
+                } catch (IllegalArgumentException bad) {
+                    yield "{\"ok\":false,\"msg\":\"Base64 存档码格式无效\"}";
+                }
+            }
             case "importBase64" -> {
                 try{
-                    String json=new String(Base64.getDecoder().decode(a.s(0).trim()),UTF_8);
+                    String json=new String(Base64.getDecoder().decode(a.s(0).trim().replaceAll("\\s+", "")),UTF_8);
                     var candidate=new SimulationEngine(catalog);
                     if(!candidate.importSaveJson(json,false))yield "false";
+                    backupPreImport("pre_import");
                     backup();engine=candidate;yield "true";
                 }catch(IllegalArgumentException bad){yield "false";}
+            }
+            case "saveMeta" -> listSaveMeta();
+            case "saveSlot" -> {
+                String id = safeSlotId(a.s(0));
+                String label = a.s(1).trim();
+                if (id.isEmpty()) yield "{\"ok\":false,\"msg\":\"槽位名称无效\"}";
+                if (label.isEmpty()) label = id;
+                String raw = e.exportSaveJson();
+                if (raw.startsWith("{")) raw = "{\"slotLabel\":\"" + MiniJson.escape(label) + "\"," + raw.substring(1);
+                atomicWrite(slotsDir.resolve(id + ".json"), raw);
+                yield "{\"ok\":true,\"msg\":\"已保存至槽位：" + MiniJson.escape(label) + "\"}";
+            }
+            case "loadSlot" -> {
+                String id = safeSlotId(a.s(0));
+                Path p = slotsDir.resolve(id + ".json");
+                if (id.isEmpty() || !Files.isRegularFile(p)) yield "{\"ok\":false,\"msg\":\"存档槽不存在\"}";
+                String raw = Files.readString(p, UTF_8);
+                var candidate = new SimulationEngine(catalog);
+                if (!candidate.importSaveJson(raw, false)) yield "{\"ok\":false,\"msg\":\"槽位文件损坏，未覆盖当前进度\"}";
+                backupPreImport("pre_switch");
+                engine = candidate;
+                trySave();
+                yield "{\"ok\":true,\"msg\":\"已切换至槽位\"}";
+            }
+            case "deleteSlot" -> {
+                String id = safeSlotId(a.s(0));
+                Path p = slotsDir.resolve(id + ".json");
+                if (!id.isEmpty() && Files.isRegularFile(p)) Files.deleteIfExists(p);
+                yield "{\"ok\":true,\"msg\":\"已删除槽位\"}";
+            }
+            case "openSavesDir" -> {
+                try {
+                    Files.createDirectories(dir);
+                    java.awt.Desktop.getDesktop().open(dir.toFile());
+                    yield "{\"ok\":true,\"msg\":\"已打开存档目录\"}";
+                } catch (Exception ex) {
+                    yield "{\"ok\":false,\"msg\":\"无法自动打开目录，请手动前往：" + MiniJson.escape(dir.toString()) + "\"}";
+                }
             }
             case "hardReset" -> {backup();e.resetNewGame();yield "";}
             case "copyText" -> {Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(a.s(0)),null);yield "";}
@@ -118,9 +264,10 @@ public final class Desktop {
                     String result;
                     synchronized(Desktop.class){
                         result=dispatch(cmd,args);
-                        if(!Set.of("getSnapshot","exportBase64","copyText","saveNow").contains(cmd)
-                            && !(cmd.equals("craft")&&(args.s(0).startsWith("plan")||args.s(0).startsWith("maxCraft")||args.s(0).startsWith("jobTree")||args.s(0).equals("nodeAdv"))))trySave();
+                        if(!Set.of("getSnapshot","exportBase64","copyText","saveNow","saveMeta","previewImportBase64","openSavesDir").contains(cmd)
+                            && !(cmd.equals("craft")&&(args.s(0).startsWith("plan")||args.s(0).startsWith("maxCraft")||args.s(0).startsWith("jobTree")||args.s(0).equals("nodeAdv")||args.s(0).equals("itemLocks"))))trySave();
                         if(unsaved)x.getResponseHeaders().set("X-Save-Failed","1");
+                        if(!lastSaveErr.isEmpty())x.getResponseHeaders().set("X-Save-Err",Base64.getEncoder().encodeToString(lastSaveErr.getBytes(UTF_8)));
                     }
                     send(x,200,"text/plain;charset=utf-8",result.getBytes(UTF_8));
                 }else if(x.getRequestMethod().equals("GET")&&name.matches("(registry/)?[\\w.-]+\\.(html|css|js|png|json)")){

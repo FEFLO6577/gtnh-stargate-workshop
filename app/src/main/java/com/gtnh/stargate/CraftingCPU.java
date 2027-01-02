@@ -78,6 +78,16 @@ final class CraftingCPU {
         return sum;
     }
 
+    double held(int item) {
+        double sum = 0.0;
+        for (int c = 0; c < MAX_CPUS; c++) {
+            for (Job j : queues[c]) {
+                if (item >= 0 && item < j.buffer.length) sum += j.buffer[item];
+            }
+        }
+        return sum;
+    }
+
     private double[] delivery(Job j) {
         double[] out = j.buffer.clone();
         for (Step t : j.steps) {
@@ -1039,6 +1049,10 @@ final class CraftingCPU {
             for (Job j : queues[c]) jobs.add(json(j, full));
         }
         return jobs.toString();
+    }
+
+    int doneSeqValue() {
+        return nextDoneSeq;
     }
 
     String doneEventsJson() {
