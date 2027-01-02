@@ -28,6 +28,7 @@ final class CraftingCPU {
     // Per-tick scheduling state for cooperative multi-machine execution
     private final IdentityHashMap<PlacedNode, Assignment> tickAssignments = new IdentityHashMap<>();
     private final IdentityHashMap<Job, Integer> tickWorkers = new IdentityHashMap<>();
+    private final IdentityHashMap<Job, Integer> tickJobCaps = new IdentityHashMap<>();
     private final IdentityHashMap<Step, Integer> tickStepWorkers = new IdentityHashMap<>();
     private final IdentityHashMap<Job, Integer> lastWorkers = new IdentityHashMap<>();
     // Per-tick work & shared-input reservation so collaborating nodes never double-bill EU
@@ -573,6 +574,7 @@ final class CraftingCPU {
         lastWorkers.clear();
         lastWorkers.putAll(tickWorkers);
         tickWorkers.clear();
+        tickJobCaps.clear();
         tickStepWorkers.clear();
         reserveStepLeft.clear();
         reserveJobBuf.clear();
@@ -611,11 +613,15 @@ final class CraftingCPU {
         return a==null?-1:s.recipeMap.getOrDefault(a.step.r.id,-1);
     }
 
-    private static int effectiveJobCap(Job j) {
+    private int effectiveJobCap(Job j) {
         if (j.workerLimit > 0) return j.workerLimit;
+        Integer cached = tickJobCaps.get(j);
+        if (cached != null) return cached;
         double totalLeft = 0.0;
         for (Step st : j.steps) totalLeft += st.left;
-        return Math.max(2, Math.min(32, j.steps.size() * 4 + (int) Math.min(16, Math.ceil(totalLeft / 64.0))));
+        int cap = Math.max(2, Math.min(32, j.steps.size() * 4 + (int) Math.min(16, Math.ceil(totalLeft / 64.0))));
+        tickJobCaps.put(j, cap);
+        return cap;
     }
 
     private static int effectiveStepCap(Step st) {
@@ -815,6 +821,7 @@ final class CraftingCPU {
         }
         tickAssignments.clear();
         tickWorkers.clear();
+        tickJobCaps.clear();
         tickStepWorkers.clear();
         lastWorkers.clear();
         reserveStepLeft.clear();

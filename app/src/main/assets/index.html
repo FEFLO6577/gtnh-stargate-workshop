@@ -84,6 +84,26 @@
             <span id="zoneInfoBadge" class="grid-badge mono tnum">24x24 / 6 UNIT</span>
             <button id="flowToggleBtn" class="grid-badge toggle-btn">物流示意: 开</button>
             <button id="lowPerfBtn" class="grid-badge toggle-btn">低性能: 关</button>
+            <button id="boxSelectBtn" class="grid-badge toggle-btn">框选</button>
+            <button id="minimapToggleBtn" class="grid-badge toggle-btn">缩略图</button>
+          </div>
+          <div id="minimapPanel" class="minimap-panel hidden" aria-label="车间缩略图与区域导航">
+            <canvas id="minimapCanvas" width="144" height="144"></canvas>
+            <div id="regionChipList" class="region-chip-list"></div>
+          </div>
+          <div id="selToolbar" class="sel-toolbar hidden" aria-label="框选批量操作">
+            <span id="selCountBadge" class="mono tnum">已选 0</span>
+            <button type="button" class="btn sm active" data-sel-mode="add">追加</button>
+            <button type="button" class="btn sm" data-sel-mode="sub">排除</button>
+            <button type="button" class="btn sm" id="selMoveBtn">移动</button>
+            <button type="button" class="btn sm" id="selOnBtn">启</button>
+            <button type="button" class="btn sm" id="selOffBtn">停</button>
+            <button type="button" class="btn sm" id="selAeBtn">AE</button>
+            <button type="button" class="btn sm primary" id="selUpBtn">升压</button>
+            <button type="button" class="btn sm" id="selBpBtn">蓝图</button>
+            <button type="button" class="btn sm" id="selRegBtn">命名区</button>
+            <button type="button" class="btn sm danger" id="selDelBtn">拆除</button>
+            <button type="button" class="btn sm" id="selClrBtn">清空</button>
           </div>
           <div id="pinHud" class="pin-hud hidden" aria-label="收藏物品实时监控"></div>
           <div id="gridTooltip" class="grid-tooltip" aria-hidden="true"></div>
@@ -96,6 +116,7 @@
                 <div id="brushSub" class="sub">点击空地放置</div>
               </div>
               <button id="confirmTile" class="btn primary hidden">确认</button>
+              <button id="contBuildBtn" class="btn sm hidden">连续建造: 关</button>
               <button id="cancelBrushBtn" class="btn danger">退出</button>
             </div>
             <div id="gridQuickBuild" class="fab-group">
@@ -126,7 +147,12 @@
           <input type="search" id="lineSearch" class="search-input" placeholder="检索产线（#编号、机器、配方、分区，空格组合）" />
           <div id="lineFilters" class="filter-strip"></div>
           <div id="lineBatchBar" class="line-batch-bar">
-            <button type="button" id="lineFoldBtn" class="chip">按机型折叠</button>
+            <select id="lineGroupBy" class="search-input line-zone-sel" aria-label="产线分组方式">
+              <option value="">平铺明细</option>
+              <option value="zm">按车间+机型</option>
+              <option value="tier">按电压</option>
+              <option value="recipe">按配方</option>
+            </select>
             <select id="lineZoneSel" class="search-input line-zone-sel" aria-label="批量操作车间">
               <option value="-1">全部车间</option>
               <option value="0">主工业区</option>

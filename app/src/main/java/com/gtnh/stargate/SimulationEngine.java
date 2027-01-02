@@ -5,9 +5,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.StringJoiner;
 
 /* loaded from: classes.dex */
@@ -76,6 +79,7 @@ public final class SimulationEngine {
     /** 独立受保护的 AE2 合成缓存池（与 stock[] 物理互斥，常驻普通机器绝不可消耗） */
     public double[] aeCache;
     private String pendingBuilds = "[]";
+    private String zoneRegions = "[]";
     private double[] pendingNeedCache;
     private String pendingNeedKey = "";
     private boolean finalizingPending = false;
@@ -557,6 +561,7 @@ public final class SimulationEngine {
             if (this.pendingNeedCache != null) Arrays.fill(this.pendingNeedCache, 0.0d);
             this.pendingNeedKey = "";
             pendingBuilds="[]";
+            zoneRegions="[]";
             this.pendingEvents.clear();
             this.nextPendingEventSeq = 1;
             this.machineStock.clear();
@@ -1533,6 +1538,12 @@ public final class SimulationEngine {
             }
             switch (baseAction) {
                 case "ore": return configureOre(findNode(value),item);
+                case "setRegions": return setRegions(item);
+                case "batchMove": return batchMove(item);
+                case "batchRemove": return batchRemove(item);
+                case "batchAe": return batchAe(item, value != 0);
+                case "batchUpgrade": return batchUpgrade(item, value);
+                case "blueprint": return applyBlueprint(item, value != 0);
                 case "batchEnable": {
                     String[] parts = (item == null ? "-1|" : item).split("\\|", -1);
                     int zFilter = -1;
@@ -2629,6 +2640,314 @@ public final class SimulationEngine {
         }
     }
 
+    private String sanitizeRegionsJson(String raw) {
+        if (raw == null || raw.isEmpty() || raw.length() > 32768) return "[]";
+        try {
+            List<Object> arr = MiniJson.asList(MiniJson.parse(raw));
+            StringJoiner out = new StringJoiner(",", "[", "]");
+            int cnt = 0;
+            for (Object o : arr) {
+                if (cnt >= 64) break;
+                Map<String, Object> m = MiniJson.asMap(o);
+                int z = MiniJson.asInt(m.get("z"), -1);
+                int x = MiniJson.asInt(m.get("x"), -1);
+                int y = MiniJson.asInt(m.get("y"), -1);
+                int w = MiniJson.asInt(m.get("w"), 0);
+                int h = MiniJson.asInt(m.get("h"), 0);
+                String name = MiniJson.asStr(m.get("name"), "").trim();
+                if (name.length() > 24) name = name.substring(0, 24);
+                if (z < 0 || z >= 4 || w <= 0 || h <= 0 || x < 0 || y < 0 || x >= MAX_GRID || y >= MAX_GRID || name.isEmpty()) continue;
+                w = Math.min(w, MAX_GRID - x);
+                h = Math.min(h, MAX_GRID - y);
+                String color = MiniJson.asStr(m.get("color"), "#ffea00");
+                if (!color.matches("^#[0-9a-fA-F]{6}$")) color = "#ffea00";
+                out.add("{\"z\":" + z + ",\"x\":" + x + ",\"y\":" + y + ",\"w\":" + w + ",\"h\":" + h
+                    + ",\"name\":\"" + MiniJson.escape(name) + "\",\"color\":\"" + color + "\"}");
+                cnt++;
+            }
+            return out.toString();
+        } catch (Exception ignored) {
+            return "[]";
+        }
+    }
+
+    private String setRegions(String raw) {
+        if (raw == null || raw.length() > 32768) return err("区域列表过大");
+        zoneRegions = sanitizeRegionsJson(raw);
+        return ok("已保存命名区域", 0);
+    }
+
+    private List<PlacedNode> parseNodeIdList(String csv) {
+        List<PlacedNode> list = new ArrayList<>();
+        Set<Integer> seen = new HashSet<>();
+        if (csv == null || csv.trim().isEmpty()) return list;
+        for (String tok : csv.split(",")) {
+            tok = tok.trim();
+            if (tok.isEmpty()) continue;
+            try {
+                int nid = Integer.parseInt(tok);
+                if (!seen.add(nid)) continue;
+                PlacedNode n = findNode(nid);
+                if (n != null) list.add(n);
+            } catch (NumberFormatException ignored) {}
+        }
+        return list;
+    }
+
+    private String batchMove(String payload) {
+        // payload: "dx,dy|id1,id2,..."
+        String[] parts = (payload == null ? "" : payload).split("\\|", 2);
+        if (parts.length != 2) return err("移动参数无效");
+        String[] dxy = parts[0].split(",");
+        if (dxy.length != 2) return err("偏移无效");
+        int dx, dy;
+        try {
+            dx = Integer.parseInt(dxy[0].trim());
+            dy = Integer.parseInt(dxy[1].trim());
+        } catch (NumberFormatException e) { return err("偏移无效"); }
+        List<PlacedNode> sel = parseNodeIdList(parts[1]);
+        if (sel.isEmpty()) return err("未选中机器");
+        Set<Integer> selIds = new HashSet<>();
+        for (PlacedNode n : sel) selIds.add(n.id);
+        int z0 = sel.get(0).zone;
+        for (PlacedNode n : sel) {
+            if (n.zone != z0) return err("仅支持同车间内整批移动");
+            MachineDef m = machines[n.machineIdx];
+            int nx = n.x + dx, ny = n.y + dy;
+            if (nx < 0 || ny < 0 || nx + m.w > zoneSize[n.zone] || ny + m.h > zoneSize[n.zone]) {
+                return err("整批移动取消：#" + n.id + " 将越界");
+            }
+            for (PlacedNode other : nodes) {
+                if (other.zone != n.zone || selIds.contains(other.id)) continue;
+                MachineDef om = machines[other.machineIdx];
+                if (nx < other.x + om.w && nx + m.w > other.x && ny < other.y + om.h && ny + m.h > other.y) {
+                    return err("整批移动取消：#" + n.id + " 与 #" + other.id + " 碰撞");
+                }
+            }
+        }
+        for (PlacedNode n : sel) { n.x += dx; n.y += dy; }
+        recomputeWallsharing();
+        return ok("已整批移动 " + sel.size() + " 台机器", sel.size());
+    }
+
+    private String batchRemove(String csv) {
+        List<PlacedNode> sel = parseNodeIdList(csv);
+        if (sel.isEmpty()) return err("未选中机器");
+        Map<String, Integer> pendingStock = new HashMap<>(machineStock);
+        for (PlacedNode n : sel) {
+            if (processor.busy(n)) return err("整批拆除取消：#" + n.id + " 有进行中的 ME 订单");
+            MachineDef m = machines[n.machineIdx];
+            int normal = Math.max(0, n.stackCount - n.legacyCount);
+            if (normal > 0) {
+                if (n.voltageTier > m.minTier) {
+                    int paid = Math.max(0, Math.min(normal, n.paidVariants));
+                    int unpaid = normal - paid;
+                    if (paid > 0) {
+                        String k = machKey(m.id, n.voltageTier);
+                        int next = pendingStock.getOrDefault(k, 0) + paid;
+                        if (next > MACHINE_CAP) return err("整批拆除取消：机器库存已满");
+                        pendingStock.put(k, next);
+                    }
+                    if (unpaid > 0) {
+                        String k = machKey(m.id, m.minTier);
+                        int next = pendingStock.getOrDefault(k, 0) + unpaid;
+                        if (next > MACHINE_CAP) return err("整批拆除取消：机器库存已满");
+                        pendingStock.put(k, next);
+                    }
+                } else {
+                    String k = machKey(m.id, n.voltageTier);
+                    int next = pendingStock.getOrDefault(k, 0) + normal;
+                    if (next > MACHINE_CAP) return err("整批拆除取消：机器库存已满");
+                    pendingStock.put(k, next);
+                }
+            }
+        }
+        for (PlacedNode n : sel) removeNode(n.id);
+        return ok("已整批拆除 " + sel.size() + " 组机器（已全额返还）", sel.size());
+    }
+
+    private String batchAe(String csv, boolean link) {
+        List<PlacedNode> sel = parseNodeIdList(csv);
+        if (sel.isEmpty()) return err("未选中机器");
+        int changed = 0, skipped = 0;
+        for (PlacedNode n : sel) {
+            MachineDef m = machines[n.machineIdx];
+            if (m.generator || isStorageMachine(m)) { skipped++; continue; }
+            if (n.cpu != link) { n.cpu = link; changed++; }
+        }
+        return ok((link ? "已接入 AE " : "已断开 AE ") + changed + " 台" + (skipped > 0 ? "（跳过发电/储能 " + skipped + " 台）" : ""), changed);
+    }
+
+    private String mapToJson(Map<String, Double> map) {
+        StringJoiner j = new StringJoiner(",", "{", "}");
+        for (Map.Entry<String, Double> e : map.entrySet()) {
+            if (e.getValue() > 1e-9) j.add("\"" + MiniJson.escape(e.getKey()) + "\":" + (Math.round(e.getValue() * 100.0) / 100.0));
+        }
+        return j.toString();
+    }
+
+    private String batchUpgrade(String csv, int modeVal) {
+        // modeVal == -99: preview +1 tier each; modeVal == -1: apply +1 tier each; modeVal >= 0: apply to target tier
+        boolean preview = (modeVal == -99 || modeVal <= -2);
+        int fixedTarget = modeVal >= 0 ? modeVal : -1;
+        List<PlacedNode> sel = parseNodeIdList(csv);
+        if (sel.isEmpty()) return err("未选中机器");
+        Map<String, Double> totalCost = new LinkedHashMap<>();
+        Map<String, Double> totalRefund = new LinkedHashMap<>();
+        List<PlacedNode> targets = new ArrayList<>();
+        List<Integer> targetTiers = new ArrayList<>();
+        int skipped = 0;
+        for (PlacedNode n : sel) {
+            MachineDef m = machines[n.machineIdx];
+            if (m.steamOnly || isStorageMachine(m)) { skipped++; continue; }
+            int to = fixedTarget >= 0 ? fixedTarget : n.voltageTier + 1;
+            if (to <= n.voltageTier || to > m.maxTier) { skipped++; continue; }
+            if (n.voltageTier < m.minTier) { skipped++; continue; }
+            for (int t = n.voltageTier + 1; t <= to; t++) {
+                Map<String, Double> stepCost = upgradeCostMap(m, t);
+                for (Map.Entry<String, Double> e : stepCost.entrySet()) {
+                    totalCost.merge(e.getKey(), e.getValue() * n.stackCount, Double::sum);
+                }
+            }
+            if (n.dualHatch == 2) {
+                String oldPort = powerPort(m, energyHatchIdForTier(n.voltageTier));
+                totalRefund.merge(oldPort, (double) n.stackCount, Double::sum);
+            }
+            if (n.batLvl > 0) {
+                int bCnt = BAT_TOTAL_REFUND[Math.min(4, n.batLvl)];
+                if (bCnt > 0) totalRefund.merge(batteryItemForTier(n.voltageTier), (double) bCnt, Double::sum);
+            }
+            targets.add(n);
+            targetTiers.add(to);
+        }
+        Map<String, Double> miss = new LinkedHashMap<>();
+        for (Map.Entry<String, Double> e : totalCost.entrySet()) {
+            Integer idx = itemMap.get(e.getKey());
+            double have = idx == null ? 0.0 : totalAvail(idx);
+            if (have + 1e-6 < e.getValue()) miss.put(e.getKey(), e.getValue() - have);
+        }
+        if (preview) {
+            return "{\"ok\":true,\"preview\":true,\"count\":" + targets.size() + ",\"skipped\":" + skipped
+                + ",\"canAfford\":" + (miss.isEmpty() && !targets.isEmpty())
+                + ",\"cost\":" + mapToJson(totalCost)
+                + ",\"refund\":" + mapToJson(totalRefund)
+                + ",\"miss\":" + mapToJson(miss) + "}";
+        }
+        if (targets.isEmpty()) return err("没有可升压的选中机器");
+        if (!miss.isEmpty()) {
+            return "{\"ok\":false,\"msg\":\"材料不足，整批升压已取消（未扣料）\",\"miss\":" + mapToJson(miss) + "}";
+        }
+        for (Map.Entry<String, Double> e : totalCost.entrySet()) {
+            Integer idx = itemMap.get(e.getKey());
+            if (idx != null) spendWithCache(idx, e.getValue());
+        }
+        for (int i = 0; i < targets.size(); i++) {
+            PlacedNode n = targets.get(i);
+            MachineDef m = machines[n.machineIdx];
+            int to = targetTiers.get(i);
+            refundDualHatch(n, n.stackCount);
+            refundNodeBattery(n);
+            n.voltageTier = to;
+            n.dualHatch = (m.isMulti && !isStorageMachine(m) && to >= 2 && to < 11 && hasBuiltinDualHatch(m, to)) ? 1 : 0;
+            n.paidVariants = Math.max(n.paidVariants, 0);
+        }
+        recomputeWallsharing();
+        return ok("已整批升压 " + targets.size() + " 组机器" + (skipped > 0 ? "（跳过 " + skipped + " 组）" : ""), targets.size());
+    }
+
+    private String applyBlueprint(String json, boolean confirm) {
+        try {
+            Map<String, Object> bp = MiniJson.asMap(MiniJson.parse(json));
+            int z = MiniJson.asInt(bp.get("z"), -1);
+            int ox = MiniJson.asInt(bp.get("x"), -1);
+            int oy = MiniJson.asInt(bp.get("y"), -1);
+            List<Object> items = MiniJson.asList(bp.get("items"));
+            if (z < 0 || z >= 4 || ox < 0 || oy < 0 || items.isEmpty() || items.size() > 256) {
+                return err("蓝图参数无效");
+            }
+            Map<String, Double> totalCost = new LinkedHashMap<>();
+            Map<String, Integer> stockTemp = new HashMap<>(machineStock);
+            List<int[]> rects = new ArrayList<>();
+            List<String> mIds = new ArrayList<>();
+            List<String> rIds = new ArrayList<>();
+            List<Integer> vTiers = new ArrayList<>();
+            List<Integer> limits = new ArrayList<>();
+            List<Integer> modes = new ArrayList<>();
+            int collides = 0;
+            for (Object o : items) {
+                Map<String, Object> it = MiniJson.asMap(o);
+                String mId = MiniJson.asStr(it.get("m"), "");
+                Integer mIdx = machineMap.get(mId);
+                if (mIdx == null) return err("蓝图含未知机器: " + mId);
+                MachineDef m = machines[mIdx];
+                int vt = m.steamOnly ? m.minTier : MiniJson.asInt(it.get("vt"), m.minTier);
+                if (vt < m.minTier || vt > m.maxTier) return err("蓝图电压越界: " + m.name);
+                int nx = ox + MiniJson.asInt(it.get("dx"), 0);
+                int ny = oy + MiniJson.asInt(it.get("dy"), 0);
+                if (!isRectFree(z, nx, ny, m.w, m.h, -1)) collides++;
+                for (int[] er : rects) {
+                    if (nx < er[0] + er[2] && nx + m.w > er[0] && ny < er[1] + er[3] && ny + m.h > er[1]) { collides++; break; }
+                }
+                rects.add(new int[]{nx, ny, m.w, m.h});
+                String k = machKey(m.id, vt);
+                int held = stockTemp.getOrDefault(k, 0);
+                if (held > 0) {
+                    stockTemp.put(k, held - 1);
+                } else {
+                    for (int idx = 0; idx < m.costItems.length; idx++) {
+                        totalCost.merge(itemIds[m.costItems[idx]], m.costQtys[idx], Double::sum);
+                    }
+                    for (int t = m.minTier + 1; t <= vt; t++) {
+                        for (Map.Entry<String, Double> ce : upgradeCostMap(m, t).entrySet()) {
+                            totalCost.merge(ce.getKey(), ce.getValue(), Double::sum);
+                        }
+                    }
+                }
+                mIds.add(m.id);
+                rIds.add(MiniJson.asStr(it.get("r"), ""));
+                vTiers.add(vt);
+                limits.add(Math.max(0, MiniJson.asInt(it.get("limit"), 0)));
+                modes.add(Math.max(0, MiniJson.asInt(it.get("mode"), 0)));
+            }
+            Map<String, Double> miss = new LinkedHashMap<>();
+            for (Map.Entry<String, Double> e : totalCost.entrySet()) {
+                Integer idx = itemMap.get(e.getKey());
+                double have = idx == null ? 0.0 : totalAvail(idx);
+                if (have + 1e-6 < e.getValue()) miss.put(e.getKey(), e.getValue() - have);
+            }
+            if (!confirm) {
+                return "{\"ok\":true,\"preview\":true,\"count\":" + items.size() + ",\"collides\":" + collides
+                    + ",\"canPlace\":" + (collides == 0 && miss.isEmpty())
+                    + ",\"cost\":" + mapToJson(totalCost)
+                    + ",\"miss\":" + mapToJson(miss) + "}";
+            }
+            if (collides > 0) return err("蓝图放置取消：存在 " + collides + " 处碰撞或越界");
+            if (!miss.isEmpty()) return "{\"ok\":false,\"msg\":\"材料不足，蓝图整批放置已取消（未扣料）\",\"miss\":" + mapToJson(miss) + "}";
+            for (Map.Entry<String, Double> e : totalCost.entrySet()) {
+                Integer idx = itemMap.get(e.getKey());
+                if (idx != null) spendWithCache(idx, e.getValue());
+            }
+            for (int i = 0; i < mIds.size(); i++) {
+                String mId = mIds.get(i);
+                int vt = vTiers.get(i);
+                MachineDef m = machines[machineMap.get(mId)];
+                if (getMachineStock(mId, vt) > 0) addMachineStock(mId, vt, -1);
+                String rId = rIds.get(i);
+                Integer rIdx = recipeMap.get(rId);
+                if (rIdx == null || !compatible(m, rIdx) || !supports(m, vt, recipes[rIdx])) rId = "";
+                int[] rc = rects.get(i);
+                PlacedNode pn = placeNodeInternal(z, rc[0], rc[1], mId, rId, vt);
+                pn.parallelLimit = limits.get(i);
+                pn.mode = modes.get(i);
+                pn.paidVariants = vt > m.minTier ? 1 : 0;
+            }
+            recomputeWallsharing();
+            return ok("已整批部署蓝图（" + mIds.size() + " 台）", mIds.size());
+        } catch (Exception e) {
+            return err("蓝图解析失败: " + e.getMessage());
+        }
+    }
+
     public String toggleVoid(String str) {
         synchronized (this.lock) {
             Integer num = this.itemMap.get(str);
@@ -3012,6 +3331,7 @@ public final class SimulationEngine {
             sb.append(",\"euAmpsDem\":");
             sb.append(round2(this.euAmpsDemand));
             sb.append(",\"numCpus\":").append(getUnlockedCpus());
+            sb.append(",\"regions\":").append(zoneRegions);
             sb.append(",\"aeCpuLvl\":").append(this.aeCpuLvl);
             sb.append(",\"aeParLvl\":").append(this.aeParLvl);
             sb.append(",\"aeParMult\":").append(getAeParallelMult());
@@ -3399,7 +3719,7 @@ public final class SimulationEngine {
                 }
                 sb.append('}');
             }
-            sb.append("],\"pendingBuilds\":\"").append(MiniJson.escape(pendingBuilds)).append("\",\"requests\":").append(processor.rulesJson()).append(",\"jobs\":").append(processor.json(true)).append('}');
+            sb.append("],\"pendingBuilds\":\"").append(MiniJson.escape(pendingBuilds)).append("\",\"regions\":\"").append(MiniJson.escape(zoneRegions)).append("\",\"requests\":").append(processor.rulesJson()).append(",\"jobs\":").append(processor.json(true)).append('}');
             string = sb.toString();
         }
         return string;
@@ -3473,6 +3793,7 @@ public final class SimulationEngine {
                         }
                     }
                     pendingBuilds=MiniJson.asStr(mapAsMap.get("pendingBuilds"),"[]");
+                    zoneRegions=sanitizeRegionsJson(MiniJson.asStr(mapAsMap.get("regions"),"[]"));
                     pendingNeedKey = "";
                     rebuildPendingNeed();
                     this.machineStock.clear();

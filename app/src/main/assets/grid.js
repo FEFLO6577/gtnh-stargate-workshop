@@ -14,6 +14,13 @@ window.GTGrid = (() => {
   let camX = 18, camY = 48;
   let showFlows = true;
   let lowPerf = false;
+  let boxSelectMode = null; // null | 'add' | 'sub'
+  let boxDragRect = null; // {x1,y1,x2,y2} in screen coords
+  const selectedIds = new Set();
+  let lastSelectRect = null; // {z,x,y,w,h} in tile coords
+  let regions = [];
+  let flashRegion = null; // {z,x,y,w,h,until}
+  let onSelectionChange = null;
 
   // Callbacks & data references provided by app.js
   let getState = null;
@@ -93,6 +100,7 @@ window.GTGrid = (() => {
     onCellTap = opts.onCellTap;
     onNodeTap = opts.onNodeTap;
     onHover = opts.onHover || null;
+    onSelectionChange = opts.onSelectionChange || null;
     resize();
     bindEvents();
   }
@@ -199,6 +207,35 @@ window.GTGrid = (() => {
     resize();
   }
   function getLowPerf() { return lowPerf; }
+  function setBoxSelectMode(mode) { boxSelectMode = mode || null; boxDragRect = null; }
+  function getBoxSelectMode() { return boxSelectMode; }
+  function getSelectedIds() { return [...selectedIds]; }
+  function setSelectedIds(ids) {
+    selectedIds.clear();
+    for (const id of ids || []) selectedIds.add(Number(id));
+    if (onSelectionChange) onSelectionChange([...selectedIds], lastSelectRect);
+  }
+  function clearSelection() {
+    selectedIds.clear();
+    lastSelectRect = null;
+    boxDragRect = null;
+    if (onSelectionChange) onSelectionChange([], null);
+  }
+  function getLastSelectRect() { return lastSelectRect; }
+  function setRegions(list) { regions = Array.isArray(list) ? list : []; }
+  function getViewport() { return { camX, camY, width, height, tileSize }; }
+  function jumpToTile(tx, ty) {
+    camX = Math.round(width * 0.5 - (tx + 0.5) * tileSize);
+    camY = Math.round(height * 0.5 - (ty + 0.5) * tileSize);
+  }
+  function focusRect(r) {
+    if (!r) return;
+    const targetTile = Math.max(20, Math.min(64, Math.floor(Math.min((width - 80) / Math.max(2, r.w), (height - 100) / Math.max(2, r.h)))));
+    tileSize = targetTile;
+    camX = Math.round(width * 0.5 - (r.x + r.w * 0.5) * tileSize);
+    camY = Math.round(height * 0.5 - (r.y + r.h * 0.5) * tileSize);
+    flashRegion = { z: r.z, x: r.x, y: r.y, w: r.w, h: r.h, until: performance.now() + 1800 };
+  }
 
   function screenToTile(sx, sy) {
     return {
@@ -253,7 +290,11 @@ window.GTGrid = (() => {
       } else if (dragStart) {
         const dx = px - dragStart.x, dy = py - dragStart.y;
         movedDist = Math.max(movedDist, Math.hypot(dx, dy));
-        if (movedDist > 6 || dragStart.btn === 1) {
+        if (boxSelectMode && dragStart.btn === 0) {
+          boxDragRect = { x1: dragStart.x, y1: dragStart.y, x2: px, y2: py };
+          hoverTile = null;
+          clearHover();
+        } else if (movedDist > 6 || dragStart.btn === 1) {
           camX = Math.round(dragStart.camX + dx);
           camY = Math.round(dragStart.camY + dy);
           hoverTile = null;
@@ -268,14 +309,34 @@ window.GTGrid = (() => {
       const rect = canvas.getBoundingClientRect();
       const px = e.clientX - rect.left, py = e.clientY - rect.top;
       if (!activePointers.has(e.pointerId)) return;
-      const wasTap = e.type === 'pointerup' && activePointers.size === 1 && dragStart && dragStart.btn === 0 &&
+      const wasBox = e.type === 'pointerup' && activePointers.size === 1 && boxSelectMode && boxDragRect && movedDist > 6;
+      const wasTap = !wasBox && e.type === 'pointerup' && activePointers.size === 1 && dragStart && dragStart.btn === 0 &&
         movedDist <= 6 && Math.hypot(px - dragStart.x, py - dragStart.y) <= 6;
       const start = dragStart;
+      const doneRect = boxDragRect;
+      boxDragRect = null;
       if (e.pointerType !== 'mouse') hoverTile = null;
       activePointers.delete(e.pointerId);
       if (activePointers.size < 2) pinchStartDist = 0;
       if (activePointers.size === 0) dragStart = null;
-      if (wasTap) handleTap(start.x, start.y);
+      if (wasBox && doneRect) {
+        const st = getState();
+        const t1 = screenToTile(Math.min(doneRect.x1, doneRect.x2), Math.min(doneRect.y1, doneRect.y2));
+        const t2 = screenToTile(Math.max(doneRect.x1, doneRect.x2), Math.max(doneRect.y1, doneRect.y2));
+        const dim = st.zoneSize || 24;
+        const rx = Math.max(0, t1.tx), ry = Math.max(0, t1.ty);
+        const rw = Math.max(1, Math.min(dim, t2.tx + 1) - rx);
+        const rh = Math.max(1, Math.min(dim, t2.ty + 1) - ry);
+        lastSelectRect = { z: st.zone, x: rx, y: ry, w: rw, h: rh };
+        for (const n of st.zoneNodes) {
+          const m = st.catalog.machines[n.mIdx];
+          if (n.x < rx + rw && n.x + m.w > rx && n.y < ry + rh && n.y + m.h > ry) {
+            if (boxSelectMode === 'sub') selectedIds.delete(n.id);
+            else selectedIds.add(n.id);
+          }
+        }
+        if (onSelectionChange) onSelectionChange([...selectedIds], lastSelectRect);
+      } else if (wasTap) handleTap(start.x, start.y);
       else if (e.pointerType === 'mouse' && activePointers.size === 0) scheduleHover(px, py);
     };
     canvas.addEventListener('pointerup', endPtr);
@@ -586,6 +647,60 @@ window.GTGrid = (() => {
       ctx.fillStyle=color; ctx.fill(); ctx.restore();
     }
 
+    // Named regions (shapez-style) overlay + jump flash highlight
+    for (const r of regions) {
+      if (r.z !== st.zone) continue;
+      const rx = camX + r.x * tileSize, ry = camY + r.y * tileSize;
+      const rw = r.w * tileSize, rh = r.h * tileSize;
+      const isFlash = flashRegion && flashRegion.until > nowMs && flashRegion.z === r.z && flashRegion.x === r.x && flashRegion.y === r.y;
+      ctx.save();
+      ctx.strokeStyle = isFlash ? '#ffea00' : (r.color || '#ffea00');
+      ctx.globalAlpha = isFlash ? 0.95 : 0.45;
+      ctx.lineWidth = isFlash ? 2.8 : 1.4;
+      ctx.setLineDash([6, 4]);
+      ctx.strokeRect(rx + 0.5, ry + 0.5, rw - 1, rh - 1);
+      if (isFlash) { ctx.fillStyle = 'rgba(255, 234, 0, 0.14)'; ctx.fillRect(rx, ry, rw, rh); }
+      ctx.setLineDash([]);
+      ctx.globalAlpha = isFlash ? 1 : 0.85;
+      ctx.font = '800 10px "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif';
+      const lw = ctx.measureText(r.name).width + 8;
+      ctx.fillStyle = 'rgba(20, 21, 23, 0.85)';
+      ctx.fillRect(rx + 2, ry + 2, lw, 14);
+      ctx.fillStyle = '#ffea00';
+      ctx.textAlign = 'left';
+      ctx.fillText(r.name, rx + 6, ry + 12.5);
+      ctx.restore();
+    }
+
+    // Box selection highlights on selected machines
+    if (selectedIds.size > 0) {
+      for (const n of zoneNodes) {
+        if (!selectedIds.has(n.id)) continue;
+        const m = st.catalog.machines[n.mIdx];
+        const sx = camX + n.x * tileSize, sy = camY + n.y * tileSize;
+        const sw = m.w * tileSize, sh = m.h * tileSize;
+        ctx.fillStyle = 'rgba(255, 234, 0, 0.16)';
+        ctx.fillRect(sx, sy, sw, sh);
+        drawCornerBrackets(ctx, sx + 1, sy + 1, sw - 2, sh - 2, 9, '#ffea00', 2.4);
+      }
+    }
+
+    // Live drag box-select marquee
+    if (boxDragRect) {
+      const bx = Math.min(boxDragRect.x1, boxDragRect.x2);
+      const by = Math.min(boxDragRect.y1, boxDragRect.y2);
+      const bw = Math.abs(boxDragRect.x2 - boxDragRect.x1);
+      const bh = Math.abs(boxDragRect.y2 - boxDragRect.y1);
+      ctx.save();
+      ctx.fillStyle = boxSelectMode === 'sub' ? 'rgba(239, 83, 80, 0.16)' : 'rgba(255, 234, 0, 0.16)';
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.strokeStyle = boxSelectMode === 'sub' ? '#ef5350' : '#ffea00';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([5, 3]);
+      ctx.strokeRect(bx + 0.5, by + 0.5, bw, bh);
+      ctx.restore();
+    }
+
     // Placement preview: lock tightly to st.preview once user clicks; only follow mouse before selection
     if (st.brushMachineId || st.movingNodeId) {
       const gm = getActiveGhostMachine(st);
@@ -732,5 +847,5 @@ window.GTGrid = (() => {
     }
   }
 
-  return { init, resize, centerView, focusNode, zoomBy, setShowFlows, getShowFlows, setLowPerf, getLowPerf, draw };
+  return { init, resize, centerView, focusNode, focusRect, jumpToTile, getViewport, zoomBy, setShowFlows, getShowFlows, setLowPerf, getLowPerf, setBoxSelectMode, getBoxSelectMode, getSelectedIds, setSelectedIds, clearSelection, getLastSelectRect, setRegions, draw };
 })();

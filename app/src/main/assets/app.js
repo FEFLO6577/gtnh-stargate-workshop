@@ -28,7 +28,27 @@
     plat: '铂系', rare: '稀土', chem: '化工', water: '超纯水', naq: '硅岩聚变',
     circuit: '电路', comp: '部件星门', magic: '魔法', bee: '养蜂', crop: '杂交',
   };
-  const build = {tier:'', cat:'', mod:'', kind:'', ready:false, stockOnly:false};
+  const build = (() => {
+    const def = { tier: '', cat: '', mod: '', kind: '', ready: false, stockOnly: false };
+    try { return { ...def, ...(JSON.parse(localStorage.getItem('gtnh_build_filter') || '{}')) }; } catch { return def; }
+  })();
+  let __contBuild = false;
+  let __minimapOpen = false;
+  let __lineGroupBy = '';
+  let openBlueprintSheet = () => {};
+  let openRegionSheet = () => {};
+  let openBatchUpgradeSheet = () => {};
+  let __buildFavs = (() => { try { return new Set(JSON.parse(localStorage.getItem('gtnh_build_favs') || '[]')); } catch { return new Set(); } })();
+  let __buildRecent = (() => { try { return JSON.parse(localStorage.getItem('gtnh_build_recent') || '[]'); } catch { return []; } })();
+  let __blueprints = (() => { try { return JSON.parse(localStorage.getItem('gtnh_blueprints') || '[]'); } catch { return []; } })();
+  function saveBuildPrefs() {
+    try {
+      localStorage.setItem('gtnh_build_filter', JSON.stringify(build));
+      localStorage.setItem('gtnh_build_favs', JSON.stringify([...__buildFavs]));
+      localStorage.setItem('gtnh_build_recent', JSON.stringify(__buildRecent.slice(0, 8)));
+      localStorage.setItem('gtnh_blueprints', JSON.stringify(__blueprints));
+    } catch {}
+  }
   let __lastBuildListKey = '';
   let brushTier = 0;
   let preview = null;
@@ -1059,6 +1079,7 @@
     __lastPollCostMs = performance.now() - _t0;
     if (!raw || !raw.items) return;
     snap = raw;
+    if (window.GTGrid && GTGrid.setRegions) GTGrid.setRegions(Array.isArray(snap.regions) ? snap.regions : []);
     if(typeof snap.pendingBuilds==='string' && snap.pendingBuilds!==pendingRaw){
       pendingRaw=snap.pendingBuilds;
       try{
@@ -1753,6 +1774,12 @@
 
   function syncBrushBanner() {
     document.getElementById('confirmTile').classList.toggle('hidden', !preview);
+    const contBtn = document.getElementById('contBuildBtn');
+    if (contBtn) {
+      contBtn.classList.toggle('hidden', !brushMachineId);
+      contBtn.textContent = __contBuild ? '连续建造: 开' : '连续建造: 关';
+      contBtn.classList.toggle('active', __contBuild);
+    }
     const banner = document.getElementById('brushBanner');
     const quick = document.getElementById('gridQuickBuild');
     const modeTag = document.getElementById('brushModeTag');
@@ -2228,20 +2255,24 @@
       <div class="card-row">
         <span class="sub mono tnum" id="buildStockSum"></span>
         <span class="sub" id="buildCount"></span>
+        <button class="btn sm" id="openBpBtn">蓝图库</button>
         <button class="btn sm" id="clearBuild">重置</button>
       </div>
-      <div class="sub">有库存机器自动置顶且不计入 ME 库存。点「批量」可一次下单多台入库或补料。</div>
+      <div id="buildRecentStrip" class="filter-strip"></div>
+      <div class="sub">有库存与收藏机器置顶（机器不计入 ME 库存）。点「批量」可一次下单多台。</div>
     </div><div id="buildList" class="build-grid"></div>`;
     while (tmp.firstChild) wrap.appendChild(tmp.firstChild);
     body.replaceChildren(wrap);
     body.querySelector('#buildSearchInput').oninput = e => { buildQuery = e.target.value; renderBuildSheet(); };
     body.querySelectorAll('[data-filter]').forEach(el => el.onchange = () => {
       build[el.dataset.filter] = el.value;
+      saveBuildPrefs();
       renderBuildSheet();
     });
-    body.querySelector('#buildReady').onchange = e => { build.ready = e.target.checked; renderBuildSheet(); };
-    body.querySelector('#buildStockOnly').onchange = e => { build.stockOnly = e.target.checked; renderBuildSheet(); };
-    body.querySelector('#clearBuild').onclick = () => { resetBuild(); openBuildSheet(); };
+    body.querySelector('#buildReady').onchange = e => { build.ready = e.target.checked; saveBuildPrefs(); renderBuildSheet(); };
+    body.querySelector('#buildStockOnly').onchange = e => { build.stockOnly = e.target.checked; saveBuildPrefs(); renderBuildSheet(); };
+    body.querySelector('#clearBuild').onclick = () => { resetBuild(); saveBuildPrefs(); openBuildSheet(); };
+    body.querySelector('#openBpBtn').onclick = () => openBlueprintSheet();
     renderBuildSheet();
     revealSheet();
   }
@@ -2293,9 +2324,27 @@
         if (seen.has(key)) return false;
         if (build.ready && !canAffordMap(modelCost(m, tier))) return false;
         return true;
-      }).sort((a, b) => a.minTier - b.minTier);
+      }).sort((a, b) => (Number(__buildFavs.has(b.id)) - Number(__buildFavs.has(a.id))) || (a.minTier - b.minTier));
       for (const m of normal) {
         entries.push({ m, tier: tierOf(m), held: 0 });
+      }
+    }
+
+    const recentBox = document.getElementById('buildRecentStrip');
+    if (recentBox) {
+      const rHtml = __buildRecent.filter(k => catalog.machineById[k.split('|')[0]]).slice(0, 8).map(k => {
+        const [id, tStr] = k.split('|');
+        const m = catalog.machineById[id];
+        return `<button type="button" class="chip" data-recent-m="${esc(id)}|${Number(tStr)}">最近:${esc(m.name)}</button>`;
+      }).join('');
+      if (recentBox.dataset.html !== rHtml) {
+        recentBox.dataset.html = rHtml;
+        recentBox.innerHTML = rHtml;
+        recentBox.querySelectorAll('[data-recent-m]').forEach(btn => btn.onclick = () => {
+          const [mId, tStr] = btn.dataset.recentM.split('|');
+          brushMachineId = mId; brushTier = Number(tStr); brushRecipeId = movingNodeId = preview = null;
+          syncBrushBanner(); closeSheet();
+        });
       }
     }
 
@@ -2304,7 +2353,8 @@
 
     const listKey = entries.map(e => {
       const ok = canAffordMap(modelCost(e.m, e.tier)) ? 1 : 0;
-      return `${e.m.id}|${e.tier}|${e.held}|${ok}`;
+      const fav = __buildFavs.has(e.m.id) ? 1 : 0;
+      return `${e.m.id}|${e.tier}|${e.held}|${ok}|${fav}`;
     }).join(',');
     if (fromPoll && listKey === __lastBuildListKey) return;
     __lastBuildListKey = listKey;
@@ -2313,6 +2363,7 @@
       const tObj = catalog.tiers[tier];
       const cost = modelCost(m, tier);
       const ok = canAffordMap(cost);
+      const fav = __buildFavs.has(m.id);
       const thumb = GTSprites.getMachineThumbUrl(m, tObj.color);
       const modTag = m.mod !== 'GTNH' ? `<span class="tag mod-${m.mod}">${m.mod}</span>` : '';
       const repTag = m.replaces ? `<span class="tag">替换 ${esc(catalog.machineById[m.replaces].name)}</span>` : '';
@@ -2322,6 +2373,7 @@
           <img class="machine-thumb" src="${thumb}" alt="" />
           <div style="flex:1;min-width:0;">
             <div style="display:flex;align-items:center;flex-wrap:wrap;gap:4px;">
+              <button type="button" class="btn sm build-fav-btn${fav ? ' active' : ''}" data-fav-m="${esc(m.id)}" title="收藏常用机器">${fav ? '★' : '☆'}</button>
               <span class="card-title" style="font-size:13px;">${esc(displayMachineName(m, tier))}</span>
               <span class="tier-chip" style="color:${tObj.color};">${tObj.code}</span>
               ${stockTag}
@@ -2363,10 +2415,18 @@
       const cost = modelCost(m, t);
       openMissingCraftSheet(cost, `${catalog.tiers[t].code} · ${m.name}`, { kind: 'place', mId: m.id, tier: t, rId: '', cost, count: 1 });
     });
+    body.querySelectorAll('[data-fav-m]').forEach(b => b.onclick = () => {
+      const id = b.dataset.favM;
+      if (__buildFavs.has(id)) __buildFavs.delete(id); else __buildFavs.add(id);
+      saveBuildPrefs();
+      renderBuildSheet();
+    });
     body.querySelectorAll('[data-pick-m]').forEach(b => b.onclick = () => {
       const [mId, tStr] = b.dataset.pickM.split('|');
       brushMachineId = mId;
       brushTier = Number(tStr);
+      __buildRecent = [`${mId}|${brushTier}`, ...__buildRecent.filter(k => k !== `${mId}|${brushTier}`)].slice(0, 8);
+      saveBuildPrefs();
       brushRecipeId = movingNodeId = preview = null;
       syncBrushBanner();
       closeSheet();
@@ -3981,7 +4041,7 @@
               <div style="display:flex;align-items:center;gap:8px;min-width:0;">
                 <img class="machine-thumb sm" src="${GTSprites.getMachineThumbUrl(m, tObj.color)}" alt="" />
                 <div style="min-width:0;">
-                  <div class="card-title line-ellipsis" style="font-size:12.5px;">${item.exp ? '▾ ' : '▸ '}${esc(m.name)}（${item.count} 组 · ×${item.stacks}）</div>
+                  <div class="card-title line-ellipsis" style="font-size:12.5px;">${item.exp ? '▾ ' : '▸ '}${esc(item.label || m.name)}（${item.count} 组 · ×${item.stacks}）</div>
                   <div class="sub line-ellipsis">${ZONE_NAMES[item.zone]} · 运行 ${item.run} · 停用 ${item.off}${item.warn ? ` · 异常 ${item.warn}` : ''}</div>
                 </div>
               </div>
@@ -4089,10 +4149,11 @@
       if (n.status === 1) runCnt++;
       if (n.en && n.status >= 2 && n.status <= 6) warnCnt++;
     }
-    const foldBtn = document.getElementById('lineFoldBtn');
-    if (foldBtn && !foldBtn.dataset.bound) {
-      foldBtn.dataset.bound = '1';
-      foldBtn.onclick = () => { __lineFoldMode = !__lineFoldMode; foldBtn.classList.toggle('active', __lineFoldMode); renderLines(); };
+    const grpSel = document.getElementById('lineGroupBy');
+    if (grpSel && !grpSel.dataset.bound) {
+      grpSel.dataset.bound = '1';
+      grpSel.value = __lineGroupBy;
+      grpSel.onchange = () => { __lineGroupBy = grpSel.value; __lineFoldMode = !!__lineGroupBy; renderLines(); };
       const zSel = document.getElementById('lineZoneSel');
       const runBatch = on => {
         const z = zSel ? Number(zSel.value) : -1;
@@ -4105,14 +4166,24 @@
       if (onB) onB.onclick = () => runBatch(true);
       if (offB) offB.onclick = () => runBatch(false);
     }
-    if (foldBtn) foldBtn.classList.toggle('active', __lineFoldMode);
 
-    if (__lineFoldMode) {
+    if (__lineGroupBy) {
       const grpMap = new Map();
       for (const n of all) {
-        const gk = `${n.zone}|${n.mIdx}`;
+        let gk, label;
+        if (__lineGroupBy === 'tier') {
+          gk = `T|${n.vTier}|${n.zone}`;
+          label = `${catalog.tiers[n.vTier]?.code || ('T' + n.vTier)} · ${ZONE_NAMES[n.zone]}`;
+        } else if (__lineGroupBy === 'recipe') {
+          const r = n.activeIdx >= 0 ? catalog.recipes[n.activeIdx] : null;
+          gk = `R|${n.rIdx}|${n.zone}`;
+          label = `${r ? r.name : '未选配方'}`;
+        } else {
+          gk = `${n.zone}|${n.mIdx}`;
+          label = '';
+        }
         let g = grpMap.get(gk);
-        if (!g) { g = { __grp: true, key: gk, zone: n.zone, mIdx: n.mIdx, maxTier: n.vTier, count: 0, stacks: 0, run: 0, off: 0, warn: 0, nodes: [], exp: __lineExpandedGroups.has(gk) }; grpMap.set(gk, g); }
+        if (!g) { g = { __grp: true, key: gk, label, zone: n.zone, mIdx: n.mIdx, maxTier: n.vTier, count: 0, stacks: 0, run: 0, off: 0, warn: 0, nodes: [], exp: __lineExpandedGroups.has(gk) }; grpMap.set(gk, g); }
         g.count++; g.stacks += (n.stack || 1); g.maxTier = Math.max(g.maxTier, n.vTier);
         if (!n.en) g.off++; else if (n.status === 1) g.run++; else if (n.status >= 2 && n.status <= 6) g.warn++;
         if (g.exp) g.nodes.push(n);
@@ -5972,9 +6043,10 @@
 
     GTGrid.init(document.getElementById('factoryCanvas'), {
       getState: () => ({
-        catalog, snap, zone: currentZone, selectedNodeId, movingNodeId, brushMachineId, preview, isLight: themeLight,
+        catalog, snap, zone: currentZone, zoneSize: snap ? snap.zSz[currentZone] : 24, selectedNodeId, movingNodeId, brushMachineId, preview, isLight: themeLight,
         zoneNodes: [...nodesById.values()].filter(n => n.zone === currentZone),
       }),
+      onSelectionChange: (ids) => syncSelToolbar(ids),
       onCellTap: (tx, ty) => {
         if (brushMachineId || movingNodeId) {
           preview = {tx, ty};
@@ -6032,6 +6104,289 @@
     syncLowPerfUi();
     document.getElementById('openBuildBtn').onclick = () => openBuildSheet();
     document.getElementById('cancelBrushBtn').onclick = clearBrush;
+    const contBuildBtn = document.getElementById('contBuildBtn');
+    if (contBuildBtn) contBuildBtn.onclick = () => { __contBuild = !__contBuild; syncBrushBanner(); };
+
+    // B01/B02/B06/B08/B10: Box select, minimap, named regions & blueprints
+    const boxSelectBtn = document.getElementById('boxSelectBtn');
+    const minimapToggleBtn = document.getElementById('minimapToggleBtn');
+    const minimapPanel = document.getElementById('minimapPanel');
+    const minimapCanvas = document.getElementById('minimapCanvas');
+    const selToolbar = document.getElementById('selToolbar');
+
+    function syncSelToolbar(ids) {
+      const mode = GTGrid.getBoxSelectMode();
+      if (boxSelectBtn) boxSelectBtn.classList.toggle('active', !!mode);
+      const show = !!mode || (ids && ids.length > 0);
+      if (selToolbar) selToolbar.classList.toggle('hidden', !show);
+      const badge = document.getElementById('selCountBadge');
+      if (badge) badge.textContent = `已选 ${ids ? ids.length : 0}`;
+      selToolbar?.querySelectorAll('[data-sel-mode]').forEach(b => b.classList.toggle('active', b.dataset.selMode === mode));
+    }
+
+    function renderMinimap() {
+      if (!__minimapOpen || !minimapCanvas || !snap) return;
+      const mctx = minimapCanvas.getContext('2d');
+      const sz = 144, dim = snap.zSz[currentZone] || 24, cell = sz / dim;
+      mctx.fillStyle = '#111315';
+      mctx.fillRect(0, 0, sz, sz);
+      // Grid tint
+      mctx.strokeStyle = 'rgba(255,255,255,0.06)';
+      mctx.lineWidth = 0.5;
+      for (let i = 0; i <= dim; i += 4) {
+        mctx.beginPath(); mctx.moveTo(i * cell, 0); mctx.lineTo(i * cell, sz); mctx.stroke();
+        mctx.beginPath(); mctx.moveTo(0, i * cell); mctx.lineTo(sz, i * cell); mctx.stroke();
+      }
+      // Machines
+      for (const n of nodesById.values()) {
+        if (n.zone !== currentZone) continue;
+        const m = catalog.machines[n.mIdx];
+        mctx.fillStyle = !n.en ? '#4b5563' : (n.status >= 2 && n.status <= 6 ? '#ef4444' : (catalog.recipes[n.rIdx]?.eu < 0 ? '#22d3ee' : '#22c55e'));
+        mctx.fillRect(n.x * cell, n.y * cell, Math.max(2, m.w * cell), Math.max(2, m.h * cell));
+      }
+      // Named regions
+      const regs = (snap.regions || []).filter(r => r.z === currentZone);
+      for (const r of regs) {
+        mctx.strokeStyle = r.color || '#ffea00';
+        mctx.lineWidth = 1.2;
+        mctx.strokeRect(r.x * cell, r.y * cell, r.w * cell, r.h * cell);
+      }
+      // Viewport rectangle
+      const vp = GTGrid.getViewport();
+      const vx = (-vp.camX / vp.tileSize) * cell;
+      const vy = (-vp.camY / vp.tileSize) * cell;
+      const vw = (vp.width / vp.tileSize) * cell;
+      const vh = (vp.height / vp.tileSize) * cell;
+      mctx.strokeStyle = '#ffea00';
+      mctx.lineWidth = 1.5;
+      mctx.strokeRect(vx, vy, vw, vh);
+      // Region quick-jump chips
+      const chipBox = document.getElementById('regionChipList');
+      if (chipBox) {
+        const sig = `${currentZone}:` + regs.map(r => `${r.name}@${r.x},${r.y}`).join('|');
+        if (chipBox.dataset.sig !== sig) {
+          chipBox.dataset.sig = sig;
+          chipBox.innerHTML = regs.map((r, i) => `<button type="button" class="region-chip" data-reg-jump="${i}">${esc(r.name)}</button>`).join('')
+            + `<button type="button" class="region-chip" data-reg-add="1">+ 区域</button>`;
+          chipBox.querySelectorAll('[data-reg-jump]').forEach(b => b.onclick = () => {
+            const rr = regs[Number(b.dataset.regJump)];
+            if (rr) GTGrid.focusRect(rr);
+          });
+          chipBox.querySelector('[data-reg-add]')?.addEventListener('click', () => openRegionSheet());
+        }
+      }
+    }
+
+    openBatchUpgradeSheet = function(ids) {
+      const csv = ids.join(',');
+      const pv = bridgeCall('craft', 'batchUpgrade', csv, -99);
+      openSheet(`批量升压预览（${ids.length} 组）`, 'batchUpgrade', true);
+      const body = document.getElementById('sheetBody');
+      if (!pv || !pv.preview) { body.innerHTML = `<div class="card"><div class="sub">${esc(pv?.msg || '预览失败')}</div></div>`; revealSheet(); return; }
+      const missEntries = Object.entries(pv.miss || {});
+      body.innerHTML = `<div class="card" style="gap:8px;">
+        <div><b>拟升压 ${pv.count} 组</b>（跳过 ${pv.skipped} 组不可升压/已满级）</div>
+        <div class="sub">消耗汇总（含堆叠倍率；不足 1 件将整批取消，不扣料）：</div>
+        <div class="io-pills">${Object.keys(pv.cost || {}).length ? renderCostPills(pv.cost) : '<span class="sub">无额外材料</span>'}</div>
+        ${Object.keys(pv.refund || {}).length ? `<div class="sub">拆解返还旧仓口/电池：</div><div class="io-pills">${renderCostPills(pv.refund)}</div>` : ''}
+        ${missEntries.length ? `<div class="sub" style="color:var(--err);">缺口：${missEntries.map(([k, q]) => `${esc(catalog.itemById[k]?.name || k)} ×${fmt(q)}`).join('、')}</div>` : ''}
+        <div class="grid-2">
+          <button type="button" class="btn primary" id="confirmBatchUp" ${pv.canAfford ? '' : 'disabled'}>确认整批升压</button>
+          <button type="button" class="btn" id="cancelBatchUp">取消</button>
+        </div>
+      </div>`;
+      body.querySelector('#confirmBatchUp').onclick = () => {
+        const res = bridgeCall('craft', 'batchUpgrade', csv, -1);
+        toast(res.msg, res.ok ? 'ok' : 'err');
+        if (res.ok) { pollSnapshot(); closeSheet(); }
+      };
+      body.querySelector('#cancelBatchUp').onclick = closeSheet;
+      revealSheet();
+    }
+
+    openRegionSheet = function() {
+      const lr = GTGrid.getLastSelectRect() || { z: currentZone, x: 0, y: 0, w: 6, h: 6 };
+      const allRegs = Array.isArray(snap?.regions) ? [...snap.regions] : [];
+      openSheet('命名区域管理（shapez 风格）', 'regions', true);
+      const body = document.getElementById('sheetBody');
+      body.innerHTML = `<div class="card" style="gap:6px;">
+        <div class="micro-code mono">NEW REGION // 允许区域重叠</div>
+        <div class="grid-2">
+          <input id="regNameIn" class="search-input" placeholder="区域名（如 铂系产线）" maxlength="24">
+          <input id="regCoordsIn" class="search-input mono" value="${lr.x},${lr.y},${lr.w},${lr.h}" placeholder="x,y,w,h">
+        </div>
+        <button type="button" class="btn primary" id="addRegBtn">在当前车间保存区域</button>
+      </div>
+      <div class="stack-list">${allRegs.map((r, i) => `<div class="card"><div class="card-row">
+        <div><b>${esc(r.name)}</b><div class="sub mono">${ZONE_NAMES[r.z]} (${r.x},${r.y}) ${r.w}×${r.h}</div></div>
+        <div style="display:flex;gap:4px;">
+          <button type="button" class="btn sm" data-rj="${i}">跳转</button>
+          <button type="button" class="btn sm danger" data-rd="${i}">删</button>
+        </div>
+      </div></div>`).join('') || '<div class="sub">暂无命名区域，可框选后点「命名区」快速创建。</div>'}</div>`;
+      body.querySelector('#addRegBtn').onclick = () => {
+        const name = (body.querySelector('#regNameIn').value || '').trim();
+        const [x, y, w, h] = (body.querySelector('#regCoordsIn').value || '').split(',').map(v => parseInt(v, 10));
+        if (!name || ![x, y, w, h].every(Number.isFinite)) { toast('请填写有效名称与 x,y,w,h', 'err'); return; }
+        allRegs.push({ z: currentZone, x, y, w, h, name, color: '#ffea00' });
+        const res = bridgeCall('craft', 'setRegions', JSON.stringify(allRegs), 0);
+        toast(res.msg, res.ok ? 'ok' : 'err');
+        if (res.ok) { pollSnapshot(); openRegionSheet(); }
+      };
+      body.querySelectorAll('[data-rj]').forEach(b => b.onclick = () => {
+        const r = allRegs[Number(b.dataset.rj)];
+        if (!r) return;
+        currentZone = r.z; syncZoneTabs(); closeSheet(); switchTab('grid'); GTGrid.focusRect(r);
+      });
+      body.querySelectorAll('[data-rd]').forEach(b => b.onclick = () => {
+        allRegs.splice(Number(b.dataset.rd), 1);
+        const res = bridgeCall('craft', 'setRegions', JSON.stringify(allRegs), 0);
+        if (res.ok) { pollSnapshot(); openRegionSheet(); }
+      });
+      revealSheet();
+    }
+
+    openBlueprintSheet = function(fromIds) {
+      openSheet('工厂蓝图库', 'blueprints', true);
+      const body = document.getElementById('sheetBody');
+      const saveCard = (fromIds && fromIds.length) ? `<div class="card" style="gap:6px;">
+        <div class="sub">从当前框选保存 <b>${fromIds.length}</b> 台（仅存相对坐标/机型/电压/配方/并行/模式，不存库存与进度）</div>
+        <div class="grid-2"><input id="bpNameIn" class="search-input" placeholder="蓝图名称"><button type="button" class="btn primary" id="bpSaveBtn">保存蓝图</button></div>
+      </div>` : '';
+      body.innerHTML = `${saveCard}
+        <div class="card" style="gap:6px;"><div class="grid-2"><input id="bpOriginIn" class="search-input mono" value="0,0" placeholder="落点 x,y"><input id="bpImpIn" class="search-input" placeholder="粘贴蓝图 JSON 导入"></div><button type="button" class="btn sm" id="bpImpBtn">导入蓝图</button></div>
+        <div class="stack-list">${__blueprints.map((bp, i) => `<div class="card"><div class="card-row">
+          <div><b>${esc(bp.name)}</b><div class="sub mono">${bp.items.length} 台</div></div>
+          <div style="display:flex;gap:4px;">
+            <button type="button" class="btn sm primary" data-bp-pv="${i}">预览/放置</button>
+            <button type="button" class="btn sm" data-bp-exp="${i}">导出</button>
+            <button type="button" class="btn sm danger" data-bp-del="${i}">删</button>
+          </div>
+        </div></div>`).join('') || '<div class="sub">暂无保存蓝图。框选机器后点击「蓝图」即可保存。</div>'}</div>
+        <div id="bpPreviewBox"></div>`;
+      if (fromIds && fromIds.length) {
+        body.querySelector('#bpSaveBtn').onclick = () => {
+          const name = (body.querySelector('#bpNameIn').value || '').trim() || `蓝图 ${__blueprints.length + 1}`;
+          const nodes = fromIds.map(id => nodesById.get(id)).filter(Boolean);
+          if (!nodes.length) return;
+          const minX = Math.min(...nodes.map(n => n.x)), minY = Math.min(...nodes.map(n => n.y));
+          const items = nodes.map(n => ({ dx: n.x - minX, dy: n.y - minY, m: catalog.machines[n.mIdx].id, vt: n.vTier, r: n.rIdx >= 0 ? catalog.recipes[n.rIdx].id : '', limit: n.limit || 0, mode: n.mode || 0 }));
+          __blueprints.unshift({ name, items });
+          saveBuildPrefs();
+          toast(`已保存蓝图「${name}」`, 'ok');
+          openBlueprintSheet();
+        };
+      }
+      body.querySelector('#bpImpBtn').onclick = () => {
+        try {
+          const obj = JSON.parse(body.querySelector('#bpImpIn').value || '');
+          if (!obj || !Array.isArray(obj.items) || !obj.items.length) throw new Error('格式无效');
+          __blueprints.unshift({ name: String(obj.name || '导入蓝图').slice(0, 24), items: obj.items });
+          saveBuildPrefs();
+          toast('蓝图已导入', 'ok');
+          openBlueprintSheet();
+        } catch { toast('蓝图 JSON 无效', 'err'); }
+      };
+      body.querySelectorAll('[data-bp-exp]').forEach(b => b.onclick = () => {
+        const bp = __blueprints[Number(b.dataset.bpExp)];
+        const box = body.querySelector('#bpPreviewBox');
+        if (bp && box) box.innerHTML = `<div class="card"><textarea class="search-input mono" rows="4" readonly>${esc(JSON.stringify(bp))}</textarea></div>`;
+      });
+      body.querySelectorAll('[data-bp-del]').forEach(b => b.onclick = () => {
+        __blueprints.splice(Number(b.dataset.bpDel), 1); saveBuildPrefs(); openBlueprintSheet();
+      });
+      body.querySelectorAll('[data-bp-pv]').forEach(b => b.onclick = () => {
+        const bp = __blueprints[Number(b.dataset.bpPv)];
+        const [ox, oy] = (body.querySelector('#bpOriginIn').value || '0,0').split(',').map(v => parseInt(v, 10) || 0);
+        const payload = JSON.stringify({ z: currentZone, x: ox, y: oy, items: bp.items });
+        const pv = bridgeCall('craft', 'blueprint', payload, 0);
+        const box = body.querySelector('#bpPreviewBox');
+        if (!box) return;
+        const miss = Object.entries(pv.miss || {});
+        box.innerHTML = `<div class="card" style="gap:6px;">
+          <div><b>预览：${esc(bp.name)} @ (${ox},${oy})</b> · 碰撞 ${pv.collides || 0} 处</div>
+          <div class="io-pills">${Object.keys(pv.cost || {}).length ? renderCostPills(pv.cost) : '<span class="sub">库存充足或免费</span>'}</div>
+          ${miss.length ? `<div class="sub" style="color:var(--err);">缺料：${miss.map(([k, q]) => `${esc(catalog.itemById[k]?.name || k)} ×${fmt(q)}`).join('、')}</div>` : ''}
+          <button type="button" class="btn primary" id="bpPlaceConfirmBtn" ${pv.canPlace ? '' : 'disabled'}>确认整批部署</button>
+        </div>`;
+        box.querySelector('#bpPlaceConfirmBtn').onclick = () => {
+          const res = bridgeCall('craft', 'blueprint', payload, 1);
+          toast(res.msg, res.ok ? 'ok' : 'err');
+          if (res.ok) { pollSnapshot(); closeSheet(); }
+        };
+      });
+      revealSheet();
+    }
+
+    if (boxSelectBtn) boxSelectBtn.onclick = () => {
+      const next = GTGrid.getBoxSelectMode() ? null : 'add';
+      GTGrid.setBoxSelectMode(next);
+      syncSelToolbar(GTGrid.getSelectedIds());
+    };
+    if (minimapToggleBtn) minimapToggleBtn.onclick = () => {
+      __minimapOpen = !__minimapOpen;
+      minimapPanel?.classList.toggle('hidden', !__minimapOpen);
+      minimapToggleBtn.classList.toggle('active', __minimapOpen);
+      renderMinimap();
+    };
+    if (minimapCanvas) minimapCanvas.onclick = e => {
+      if (!snap) return;
+      const r = minimapCanvas.getBoundingClientRect();
+      const dim = snap.zSz[currentZone] || 24;
+      const tx = ((e.clientX - r.left) / r.width) * dim;
+      const ty = ((e.clientY - r.top) / r.height) * dim;
+      GTGrid.jumpToTile(tx, ty);
+      renderMinimap();
+    };
+    if (selToolbar) {
+      selToolbar.querySelectorAll('[data-sel-mode]').forEach(b => b.onclick = () => {
+        GTGrid.setBoxSelectMode(b.dataset.selMode);
+        syncSelToolbar(GTGrid.getSelectedIds());
+      });
+      selToolbar.querySelector('#selClrBtn').onclick = () => { GTGrid.clearSelection(); GTGrid.setBoxSelectMode(null); syncSelToolbar([]); };
+      selToolbar.querySelector('#selOnBtn').onclick = () => {
+        const ids = GTGrid.getSelectedIds();
+        if (!ids.length) return;
+        let okCnt = 0;
+        for (const id of ids) { const n = nodesById.get(id); if (n && !n.en) { bridgeCall('toggleNode', id); okCnt++; } }
+        toast(`已启用 ${okCnt} 台`, 'ok'); pollSnapshot();
+      };
+      selToolbar.querySelector('#selOffBtn').onclick = () => {
+        const ids = GTGrid.getSelectedIds();
+        if (!ids.length) return;
+        let okCnt = 0;
+        for (const id of ids) { const n = nodesById.get(id); if (n && n.en) { bridgeCall('toggleNode', id); okCnt++; } }
+        toast(`已暂停 ${okCnt} 台`, 'ok'); pollSnapshot();
+      };
+      selToolbar.querySelector('#selAeBtn').onclick = () => {
+        const ids = GTGrid.getSelectedIds();
+        if (!ids.length) return;
+        const anyOff = ids.some(id => { const n = nodesById.get(id); return n && !n.cpu && !((catalog.recipes[n.rIdx]?.eu || 0) < 0); });
+        const res = bridgeCall('craft', 'batchAe', ids.join(','), anyOff ? 1 : 0);
+        toast(res.msg, res.ok ? 'ok' : 'err'); if (res.ok) pollSnapshot();
+      };
+      selToolbar.querySelector('#selMoveBtn').onclick = () => {
+        const ids = GTGrid.getSelectedIds();
+        if (!ids.length) return;
+        const raw = window.prompt('输入整批平移格数（格式 dx,dy，如 2,0）：', '1,0');
+        if (!raw) return;
+        const res = bridgeCall('craft', 'batchMove', `${raw.trim()}|${ids.join(',')}`, 0);
+        toast(res.msg, res.ok ? 'ok' : 'err'); if (res.ok) pollSnapshot();
+      };
+      selToolbar.querySelector('#selUpBtn').onclick = () => {
+        const ids = GTGrid.getSelectedIds();
+        if (ids.length) openBatchUpgradeSheet(ids);
+      };
+      selToolbar.querySelector('#selBpBtn').onclick = () => openBlueprintSheet(GTGrid.getSelectedIds());
+      selToolbar.querySelector('#selRegBtn').onclick = () => openRegionSheet();
+      selToolbar.querySelector('#selDelBtn').onclick = () => {
+        const ids = GTGrid.getSelectedIds();
+        if (!ids.length) return;
+        const res = bridgeCall('craft', 'batchRemove', ids.join(','), 0);
+        toast(res.msg, res.ok ? 'ok' : 'err');
+        if (res.ok) { GTGrid.clearSelection(); pollSnapshot(); }
+      };
+    }
     document.getElementById('confirmTile').onclick = () => {
       if (!preview || sheetKind || currentTab !== 'grid') return;
       const {tx,ty} = preview;
@@ -6045,7 +6400,7 @@
         const guided=placing && tutActive && TUT_STEPS[tutStep]?.recipe===prevR && TUT_STEPS[tutStep]?.build===prevM;
         if (placing) notifyTutorialAction('place_machine');
         pollSnapshot();
-        if (placing && !guided && machStockOf(prevM, prevT) > 0) {
+        if (placing && !guided && (__contBuild || machStockOf(prevM, prevT) > 0)) {
           brushMachineId = prevM;
           brushTier = prevT;
           brushRecipeId = prevR;
@@ -6297,6 +6652,7 @@
         if (now - lastDraw >= minGap) {
           lastDraw = now;
           GTGrid.draw(now);
+          if (__minimapOpen) renderMinimap();
         }
       } else if (currentTab !== 'grid' || sheetKind) {
         hideGridTooltip();
