@@ -16,10 +16,10 @@ const assert=require('node:assert/strict'), path=require('node:path');
  const grid=(x,y)=>page.touchscreen.tap(box.x+x,box.y+y);
  const cdp=await page.context().newCDPSession(page);
  const touch=(type,x,y)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:x?[{x,y:box.y+y}]:[]});
- await touch('touchStart',88,142);
+ await touch('touchStart',88,116);
  await touch('touchCancel');
  assert(!await el('#sheetScrim').isVisible());
- await grid(88,142);
+ await grid(88,116);
  await el('#orderBtn').waitFor();
  const control=await el('#orderBtn').elementHandle();
  await page.waitForTimeout(900);
@@ -34,7 +34,7 @@ const assert=require('node:assert/strict'), path=require('node:path');
  await tap('#actMoveBtn'); await grid(270,252);
  await el('#confirmTile').waitFor();
  await tap('#cancelBrushBtn');
- await grid(88,142);await el('#orderBtn').waitFor();await tap('#sheetCloseBtn');
+ await grid(88,116);await el('#orderBtn').waitFor();await tap('#sheetCloseBtn');
  await tap('#openBuildBtn');
  // v1.9.0: verify custom Endfield select picker opens on real tap/pointerdown
  await el('[data-filter=tier]').tap();
@@ -115,6 +115,18 @@ const assert=require('node:assert/strict'), path=require('node:path');
  // v1.9.0: Endfield orthogonal quest dependency tree
  await tap('[data-tab=quests]');
  await page.waitForTimeout(260);await page.screenshot({path:'build/quest-tree.png'});
+ // All chapter layouts must keep cards separated and reachable.
+ const chapterIds=await el('[data-bq-ch]').evaluateAll(bs=>bs.map(b=>b.dataset.bqCh));
+ const ids=new Set();
+ for(const chapter of chapterIds){
+   await el('[data-bq-ch="'+chapter+'"]').click();
+   const boxes=await el('[data-sel-q]').evaluateAll(bs=>bs.map(b=>({id:b.dataset.selQ,x:b.offsetLeft,y:b.offsetTop,w:b.offsetWidth,h:b.offsetHeight})));
+   for(const [i,a] of boxes.entries()){
+     ids.add(a.id);
+     for(const b of boxes.slice(i+1))assert(a.x+a.w<=b.x||b.x+b.w<=a.x||a.y+a.h<=b.y||b.y+b.h<=a.y,a.id+' overlaps '+b.id);
+   }
+ }
+ assert.equal(ids.size,require('../app/src/main/assets/catalog.json').quests.length);
  // v1.9.0: rotation button cycles auto -> landscape -> portrait
  const r0 = await el('#rotateBtn').getAttribute('data-mode');
  await tap('#rotateBtn');
@@ -135,7 +147,7 @@ const assert=require('node:assert/strict'), path=require('node:path');
    .replace("'ore_drill', 'r_pump_water', 0","'steam_macerator', 'r_mill_iron', 0")});
  await page.route('https://gtnh.local/app.js',oreRoute);
  await page.reload();await el('#hudTierPill').getByText('Steam').waitFor();
- await grid(88,142);await page.waitForTimeout(380);await tap('#oreMode');
+ await grid(88,116);await page.waitForTimeout(380);await tap('#oreMode');
  await tap('[data-stage=raw]');await tap('[data-feed=raw_iron_ore]');
  assert.equal(await el('[data-feed=raw_iron_ore]').getAttribute('aria-pressed'),'true');
  await page.screenshot({path:'build/ore17.png'});
@@ -151,7 +163,7 @@ const assert=require('node:assert/strict'), path=require('node:path');
    await route.fulfill({contentType:'text/javascript',body:js});
  });
  await page.reload(); await el('#hudTierPill').getByText('Steam').waitFor();
- await grid(88,142);await page.waitForTimeout(380);await tap('#programBtn');
+ await grid(88,116);await page.waitForTimeout(380);await tap('#programBtn');
  await el('#circuit').selectOption('2');
  assert.equal(await el('[data-apply]').count(),1);
  assert.match(await el('#patternResult').innerText(),/含硫轻燃油/);

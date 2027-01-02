@@ -45,6 +45,56 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
   await page.locator('#impBox').fill(code.match(/.{1,80}/g).join('\n'));await tap('#doImpBtn');
   await page.locator('#sheetScrim').waitFor({state:'hidden'});
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir,'save.json'))).qdIds,save.qdIds);
+  // Import a legacy reactor with full batteries. Old turbo mode must not burn fuel.
+  const reactor={...save,tier:5,euGrid:1e12,paused:false,
+    st:{fuel_rod_uranium:500},nd:[{...save.nd[0],id:1,x:0,y:0,m:'fission_reactor',r:'r_fis_uranium',vt:5,sc:1,mode:1,en:true,dh:1}]};
+  await tap('#impSaveBtn');
+  await page.locator('#impBox').fill(Buffer.from(JSON.stringify(reactor)).toString('base64'));
+  await tap('#doImpBtn');
+  await page.locator('#sheetScrim').waitFor({state:'hidden'});
+  await tap('[data-tab=grid]');
+  await wait(1200);await tap('#hudPowerBtn');
+  const row=page.locator('[data-pw-node="1"]');
+  assert.match(await row.innerText(),/跟随负载/);
+  await row.tap();await wait(400);
+  assert.equal(await page.locator('[data-set-mode]').count(),2);
+  assert.match(await page.locator('#liveDualCard').innerText(),/动力仓/);
+  await page.screenshot({path:'build/generator.png'});
+  await tap('[data-set-mode="1"]');
+  await page.locator('#liveModeLabel').filter({hasText:'持续产棒'}).waitFor();
+  await wait(600);
+  const current=()=>JSON.parse(fs.readFileSync(path.join(dir,'save.json'),'utf8'));
+  assert(current().nd[0].continuousRods);
+  const snapshot=async()=>JSON.parse(await page.evaluate(()=>atob(GTBridge.exportBase64())));
+  const running=await snapshot();
+  assert(running.st.depleted_uranium>0);
+  await tap('[data-set-mode="0"]');
+  await wait(500);
+  assert(!current().nd[0].continuousRods);
+  const idle=await snapshot();await wait(500);
+  assert.equal((await snapshot()).st.fuel_rod_uranium,idle.st.fuel_rod_uranium);
+
+  await tap('#sheetCloseBtn');
+  const cat=require('../app/src/main/assets/catalog.json');
+  const fleet=cat.machines.filter(m=>m.generator||m.boiler);
+  assert.equal(fleet.length,16);
+  const nd=fleet.map((m,i)=>{
+    const r=cat.recipes.find(r=>r.machines.includes(m.id)&&r.tier<=m.maxTier);
+    return {...reactor.nd[0],id:i+1,x:i%4*3,y:Math.floor(i/4)*3,m:m.id,r:r.id,vt:Math.max(r.tier,m.minTier),dh:0};
+  });
+  const fleetCode=Buffer.from(JSON.stringify({...reactor,nd,tier:15,nextId:17,paused:true})).toString('base64');
+  await page.evaluate(c=>GTBridge.importBase64(c),fleetCode);
+  await wait(1200);
+  await tap('[data-tab=lines]');
+  for(const [i,m] of fleet.entries()){
+    if(i)await tap('[data-tab=lines]');
+    await tap('[data-line-node="'+(i+1)+'"]');
+    await page.locator('#genPanel').waitFor();
+    assert.match(await page.locator('#genPanel').innerText(),m.boiler?/mB\/s/:/EU\/t/,m.id);
+    assert.equal(await page.locator('#linkCpu').isVisible(),false);
+    assert(await page.locator('#genPanel').evaluate(el=>el.scrollWidth<=el.clientWidth),m.id);
+    await wait(390);await tap('#sheetCloseBtn');
+  }
   assert.deepEqual(errors,[]);
   console.log('Onboarding OK',save.play,save.qdIds);
  }catch(e){

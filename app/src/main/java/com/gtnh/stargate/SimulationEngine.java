@@ -12,8 +12,8 @@ import java.util.StringJoiner;
 
 /* loaded from: classes.dex */
 public final class SimulationEngine {
-    public static final int DEFAULT_GRID = 12;
-    public static final int MAX_GRID = 20;
+    public static final int DEFAULT_GRID = 24;
+    public static final int MAX_GRID = 40;
     public static final int NUM_ZONES = 4;
     public static final int ST_IDLE = 0;
     public static final int ST_LOW_COIL = 5;
@@ -46,7 +46,7 @@ public final class SimulationEngine {
     public Map<String, Integer> machineMap = new HashMap();
     public Map<String, Integer> recipeMap = new HashMap();
     public Map<String, Integer> questMap = new HashMap();
-    public int[] zoneSize = {12, 12, 12, 12};
+    public int[] zoneSize = {DEFAULT_GRID, DEFAULT_GRID, DEFAULT_GRID, DEFAULT_GRID};
     public final List<PlacedNode> nodes = new ArrayList();
     public boolean[] machinePlaced;
     public int nextNodeId = 1;
@@ -152,6 +152,7 @@ public final class SimulationEngine {
         public String id;
         public int idx;
         public boolean isMulti;
+        public boolean generator;
         public int maxTier;
         public boolean steamOnly;
         public final Map<Integer,Double> legacyCost = new HashMap<>();
@@ -181,6 +182,7 @@ public final class SimulationEngine {
         public boolean cpu;
         public int parallelLimit;
         public int mode;
+        public boolean continuousRods;
         public int priority = 1;
         public int maintenance = 1000;
         public int hatchTier = 0;
@@ -204,6 +206,7 @@ public final class SimulationEngine {
         public double euFlow = 0.0d;
         public double steamFlow = 0.0d;
         public double progress = 0.0d;
+        public double ratedOutput;
         public double localEu = 0.0d;
         public double localEuCap = 0.0d;
         public int batLvl = 0;
@@ -314,6 +317,7 @@ public final class SimulationEngine {
             machineDef.name = MiniJson.asStr(mapAsMap3.get("name"), machineDef.id);
             machineDef.mod = MiniJson.asStr(mapAsMap3.get("mod"), "GTNH");
             machineDef.cat = MiniJson.asStr(mapAsMap3.get("cat"), "basic");
+            machineDef.generator = MiniJson.asBool(mapAsMap3.get("generator"), false);
             machineDef.isMulti = "multi".equals(MiniJson.asStr(mapAsMap3.get("kind"), "single"));
             machineDef.w = MiniJson.asInt(mapAsMap3.get("w"), 1);
             machineDef.h = MiniJson.asInt(mapAsMap3.get("h"), 1);
@@ -531,7 +535,7 @@ public final class SimulationEngine {
             this.nodes.clear();
             if (this.machinePlaced != null) Arrays.fill(this.machinePlaced, false);
             this.nextNodeId = 1;
-            this.zoneSize = new int[]{12, 12, 12, 12};
+            this.zoneSize = new int[]{DEFAULT_GRID, DEFAULT_GRID, DEFAULT_GRID, DEFAULT_GRID};
             this.currentTier = 0;
             this.coilTier = 0;
             Arrays.fill(this.waterTuned, false);
@@ -904,11 +908,11 @@ public final class SimulationEngine {
                         int needBuy = cnt - fromStock;
                         boolean hatchOk = true;
                         if (target.dualHatch == 2) {
-                            Integer hIdx = itemMap.get(energyHatchIdForTier(t));
+                            Integer hIdx = itemMap.get(powerPort(m, energyHatchIdForTier(t)));
                             hatchOk = hIdx != null && totalAvail(hIdx) + 1e-6 >= cnt;
                         }
                         if (!hatchOk) {
-                            String msg = "双仓升压需额外 " + cnt + " 个同级能源仓";
+                            String msg = "双仓升压需额外 " + cnt + " 个同级" + (m.generator ? "动力仓" : "能源仓");
                             if (!msg.equals(MiniJson.asStr(b.get("autoMsg"), ""))) {
                                 b.put("autoMsg", msg);
                                 changed = true;
@@ -1237,9 +1241,16 @@ public final class SimulationEngine {
         }
     }
 
+    private static String powerPort(MachineDef m, String id) {
+        if (!m.generator) return id;
+        return id.replace("hatch_energy", "hatch_dynamo")
+                 .replace("hatch_laser", "hatch_source")
+                 .replace("hatch_wireless", "hatch_output");
+    }
+
     private boolean hasBuiltinDualHatch(MachineDef m, int tier) {
         if (tier < 2 || tier >= 11) return false;
-        Integer hIdx = itemMap.get(energyHatchIdForTier(tier));
+        Integer hIdx = itemMap.get(powerPort(m, energyHatchIdForTier(tier)));
         if (hIdx == null) return false;
         for (int k = 0; k < m.costItems.length; k++) {
             if (m.costItems[k] == hIdx && m.costQtys[k] >= 2.0d) return true;
@@ -1249,7 +1260,7 @@ public final class SimulationEngine {
 
     private void refundDualHatch(PlacedNode n, int count) {
         if (n.dualHatch != 2 || count <= 0 || n.voltageTier < 2 || n.voltageTier >= 11) return;
-        Integer hIdx = itemMap.get(energyHatchIdForTier(n.voltageTier));
+        Integer hIdx = itemMap.get(powerPort(machines[n.machineIdx], energyHatchIdForTier(n.voltageTier)));
         if (hIdx != null) stock[hIdx] += count;
     }
 
@@ -1265,21 +1276,21 @@ public final class SimulationEngine {
     private String installDualHatch(PlacedNode n) {
         if (n == null) return err("机器不存在");
         MachineDef m = machines[n.machineIdx];
-        if (!m.isMulti || isStorageMachine(m)) return err("仅用电加工多方块支持双仓升压");
+        if (!m.isMulti || isStorageMachine(m)) return err("仅多方块控制器支持双仓升压");
         if (n.voltageTier < 2) return err("蒸汽多方块使用蒸汽仓，无需能源仓");
-        if (n.voltageTier >= 11) return err("UEV+ 已接入无线能源仓，无需双仓升压");
+        if (n.voltageTier >= 11) return err("UEV+ 已接入无线仓，无需双仓升压");
         if (n.voltageTier >= m.maxTier) return err("已达该结构最高电压上限");
-        if (n.dualHatch > 0) return err("已配备双能源仓 (4A)");
-        String hId = energyHatchIdForTier(n.voltageTier);
+        if (n.dualHatch > 0) return err("已配备双仓 (4A)");
+        String hId = powerPort(machines[n.machineIdx], energyHatchIdForTier(n.voltageTier));
         Integer hIdx = itemMap.get(hId);
-        if (hIdx == null) return err("缺少能源仓定义：" + hId);
+        if (hIdx == null) return err("缺少仓口定义：" + hId);
         int need = Math.max(1, n.stackCount);
         if (totalAvail(hIdx) + 1e-6 < need) return err("需要 " + need + " 个 " + hId);
         spendWithCache(hIdx, need);
         n.dualHatch = 2;
         int eff = effectiveTier(n);
         String nextName = eff < tierCodes.length ? tierCodes[eff] : String.valueOf(eff);
-        return ok("已加装双能源仓 (4A)，等效升压至 " + nextName, n.id);
+        return ok("已加装" + (m.generator ? "双动力仓" : "双能源仓") + " (4A)，等效升压至 " + nextName, n.id);
     }
 
     private int defaultRecipe(MachineDef m, int tier) {
@@ -1585,6 +1596,11 @@ public final class SimulationEngine {
                     int mVal;
                     try { mVal = Integer.parseInt(item); } catch (NumberFormatException ex) { return err("工作模式无效"); }
                     if (mVal < 0 || mVal > 3) return err("工作模式无效");
+                    if ("fission_reactor".equals(machines[n.machineIdx].id)) {
+                        if (mVal > 1) return err("裂变堆仅支持跟随负载或持续产棒");
+                        n.continuousRods = mVal == 1;
+                        return ok(mVal == 1 ? "持续产棒：满电仍消耗燃料" : "已切换为跟随负载", value);
+                    }
                     n.mode = mVal;
                     String[] labels = {"标准模式", "高速模式", "节能模式", "富集副产"};
                     return ok("已切换为" + labels[mVal], value);
@@ -1726,6 +1742,10 @@ public final class SimulationEngine {
 
     public static final int ST_TARGET = 8;
 
+    private boolean followsLoad(PlacedNode n, RecipeDef r) {
+        return r.outItems.length == 0 || ("fission_reactor".equals(machines[n.machineIdx].id) && !n.continuousRods);
+    }
+
     public void tick(double dt) {
         if (!Double.isFinite(dt) || dt <= 0) return;
         long start = System.nanoTime();
@@ -1742,12 +1762,13 @@ public final class SimulationEngine {
             double[] generation = new double[size];
             int steamItem = itemMap.get("steam");
             double steamDemandSum = 0, steamSupplySum = 0, euSupplySum = 0, euDemandSum = 0;
-            // Deterministic allocation order: priority DESC (2->1->0), node.id ASC.
+            // Within a priority, reserve continuous fuel before dispatchable units can block it.
             Integer[] order = new Integer[size];
             for (int j = 0; j < size; j++) order[j] = j;
             Arrays.sort(order, (a, b) -> {
                 PlacedNode na = nodes.get(a), nb = nodes.get(b);
                 int c = Integer.compare(nb.priority, na.priority);
+                if (c == 0) c = Boolean.compare(nb.continuousRods, na.continuousRods);
                 return c != 0 ? c : Integer.compare(na.id, nb.id);
             });
             double ticksStep = 20.0 * dt;
@@ -1758,7 +1779,7 @@ public final class SimulationEngine {
             for (int j = 0; j < size; j++) {
                 PlacedNode n = nodes.get(j);
                 MachineDef m = machines[n.machineIdx];
-                n.cyclesPerSec = n.euFlow = n.steamFlow = 0.0;
+                n.ratedOutput = n.cyclesPerSec = n.euFlow = n.steamFlow = 0.0;
                 n.bottleneckItem = -1;
                 if (isStorageMachine(m)) {
                     n.localEuCap = 0.0d;
@@ -1812,6 +1833,7 @@ public final class SimulationEngine {
                 double cps = m.speedMult * mSpd * parallel * aeBoost * speedOC * n.wallshareSpeed * getSpecialMult(m,r) / seconds;
                 n.status = ST_RUNNING;
                 if (r.steam < 0) {
+                    for (int k=0;k<r.outItems.length;k++) if (r.outItems[k]==steamItem) n.ratedOutput=cps*r.outQtys[k];
                     // Boiler output enters the tank exactly once, through the recipe.
                     double actual = limitBatch(n, r, cps * dt, stock, stock, false) / dt;
                     produce(n, r, actual, dt);
@@ -1824,7 +1846,7 @@ public final class SimulationEngine {
                 }
                 rates[j] = cps;
                 if (r.eu < 0) {
-                    generation[j] = -r.eu * parallel * Math.pow(2, Math.min(oc,4));
+                    n.ratedOutput = generation[j] = -r.eu * parallel * Math.pow(2, Math.min(oc,4));
                 } else if (r.steam > 0 && n.voltageTier < 2) {
                     steamNeed[j] = r.steam * Math.sqrt(parallel) * m.energyDiscount * mEu;
                 } else if (r.eu > 0) {
@@ -1868,21 +1890,28 @@ public final class SimulationEngine {
             double freeHeadroomEu = Math.max(0.0, (euStorageCap - euStorage) + (preNodeCap - preNodeBuf));
             double chargeHeadroomRate = ticksStep > 0 ? freeHeadroomEu / ticksStep : 0.0;
 
-            // Rated installed capacity (always visible so players understand real power potential!)
-            double turbineCapacity = 0, otherCapacity = 0;
+            // Co-production runs first, then dispatchable generators, then steam turbines.
+            // Scale fuel, products and actual EU together before charging any battery.
+            double turbineCapacity = 0, fixedCapacity = 0, flexibleCapacity = 0;
             for (int j = 0; j < size; j++) {
+                if (generation[j] <= 0) continue;
                 if (materialSteam[j]) turbineCapacity += generation[j];
-                else otherCapacity += generation[j];
+                else if (followsLoad(nodes.get(j), work[j])) flexibleCapacity += generation[j];
+                else fixedCapacity += generation[j];
             }
-            euCapacity = turbineCapacity + otherCapacity;
-            double desiredOutput = euDemandSum + chargeHeadroomRate;
-            double turbineLoad = turbineCapacity > 0 ? Math.min(1, Math.max(0, desiredOutput - otherCapacity) / turbineCapacity) : 0;
-            for (int j = 0; j < size; j++) if (generation[j] > 0 && materialSteam[j]) {
-                steamDemandSum -= steamNeed[j] * (1 - turbineLoad);
-                steamNeed[j] *= turbineLoad;
-                rates[j] *= turbineLoad;
-                generation[j] *= turbineLoad;
-                if (turbineLoad <= 1e-6) nodes.get(j).status = ST_IDLE;
+            euCapacity = turbineCapacity + fixedCapacity + flexibleCapacity;
+            double needed = Math.max(0, euDemandSum + chargeHeadroomRate - fixedCapacity);
+            double flexLoad = flexibleCapacity > 0 ? Math.min(1, needed / flexibleCapacity) : 0;
+            double turbineLoad = turbineCapacity > 0 ? Math.min(1, Math.max(0, needed - flexibleCapacity) / turbineCapacity) : 0;
+            for (int j = 0; j < size; j++) {
+                if (generation[j] <= 0) continue;
+                PlacedNode n = nodes.get(j);
+                double load = materialSteam[j] ? turbineLoad : followsLoad(n, work[j]) ? flexLoad : 1;
+                steamDemandSum -= steamNeed[j] * (1 - load);
+                steamNeed[j] *= load;
+                rates[j] *= load;
+                generation[j] *= load;
+                if (load == 0) n.status = ST_IDLE;
             }
             steamDemand = Math.max(0,steamDemandSum);
             steamSupply = Math.min(stock[steamItem] / dt, Math.max(steamSupplySum, steamDemand));
@@ -1979,7 +2008,7 @@ public final class SimulationEngine {
                 euEtaSec = euBuffer > 0 ? euBuffer / (-euNet * 20.0) : 0.0;
             }
 
-            double load = euSupply <= 0 ? 0 : Math.min(1, desiredOutput / Math.max(1e-9, euSupply));
+
             for (int oj = 0; oj < size; oj++) {
                 int j = order[oj];
                 if (rates[j] <= 0) continue;
@@ -1987,11 +2016,6 @@ public final class SimulationEngine {
                 RecipeDef r = work[j];
                 double grid = steamNeed[j] > 0 ? steamScale : 1;
                 if (euNeed[j] > 0) grid = Math.min(grid, euScale);
-                // Co-production (e.g. Dyson photons) works even on an idle grid; pure generators scale with load+charge headroom.
-                if (generation[j] > 0 && (r.outItems.length == 0 || materialSteam[j])) {
-                    grid *= Math.max(0.0, Math.min(1.0, load));
-                    if (grid <= 1e-6) n.status = ST_IDLE;
-                }
                 double actual = grid * rates[j];
                 if (n.status == ST_TARGET && grid < 1) n.status = ST_LOW_POWER;
                 if (actual > 0 && n.cpu) processor.run(n, actual, dt);
@@ -2163,13 +2187,13 @@ public final class SimulationEngine {
             }
         } else if (m.isMulti && tier >= 2) {
             if (tier >= 11) {
-                String w = wirelessHatchIdForTier(tier);
+                String w = powerPort(m, wirelessHatchIdForTier(tier));
                 if (itemMap.containsKey(w)) map.put(w, 1.0);
             } else {
-                String eh = energyHatchIdForTier(tier);
+                String eh = powerPort(m, energyHatchIdForTier(tier));
                 if (itemMap.containsKey(eh)) map.put(eh, 1.0);
                 if (tier >= 7) {
-                    String lz = laserHatchIdForTier(tier);
+                    String lz = powerPort(m, laserHatchIdForTier(tier));
                     if (itemMap.containsKey(lz)) map.put(lz, 1.0);
                 } else if (tier >= 5 && itemMap.containsKey("p2p_eu")) {
                     map.put("p2p_eu", 1.0);
@@ -2491,16 +2515,21 @@ public final class SimulationEngine {
             int fromStock = Math.min(count, held);
             int needBuy = count - fromStock;
             if (placedNodeFindNode.dualHatch == 2) {
-                Integer hIdx = itemMap.get(energyHatchIdForTier(placedNodeFindNode.voltageTier));
-                if (hIdx == null || totalAvail(hIdx) + 1e-6 < count) {
-                    return err("该机器已开启双仓升压，扩容需额外 " + count + " 个同级能源仓");
+                Integer hIdx = itemMap.get(powerPort(machineDef, energyHatchIdForTier(placedNodeFindNode.voltageTier)));
+                // The base/upgrade cost can require the very same port as the retrofit.
+                String port = powerPort(machineDef, energyHatchIdForTier(placedNodeFindNode.voltageTier));
+                double perMachine = upgradeCostMap(machineDef, placedNodeFindNode.voltageTier).getOrDefault(port, 0.0);
+                for (int k=0; k<machineDef.costItems.length; k++)
+                    if (hIdx!=null && machineDef.costItems[k]==hIdx) perMachine+=machineDef.costQtys[k];
+                if (hIdx == null || totalAvail(hIdx) + 1e-6 < count + needBuy*perMachine) {
+                    return err("该机器已开启双仓升压，扩容需额外 " + count + " 个同级" + (machineDef.generator ? "动力仓" : "能源仓"));
                 }
             }
             if (needBuy > 0 && !buy(machineDef, placedNodeFindNode.voltageTier, needBuy)) {
                 return err("材料不足，无法补货堆叠 " + needBuy + " 台");
             }
             if (placedNodeFindNode.dualHatch == 2) {
-                Integer hIdx = itemMap.get(energyHatchIdForTier(placedNodeFindNode.voltageTier));
+                Integer hIdx = itemMap.get(powerPort(machineDef, energyHatchIdForTier(placedNodeFindNode.voltageTier)));
                 if (hIdx != null) spendWithCache(hIdx, count);
             }
             if (fromStock > 0) addMachineStock(machineDef.id, placedNodeFindNode.voltageTier, -fromStock);
@@ -2565,6 +2594,7 @@ public final class SimulationEngine {
             n.y = i2;
             n.voltageTier = machineDef2.minTier;
             n.oreAuto=false;n.oreStage="";n.oreActive=-1;n.oreKeep=0;n.pullBlock.clear();
+            n.continuousRods = false;
             n.parallelLimit = n.paidVariants = n.legacyCount = n.mode = n.hatchTier = 0;
             n.dualHatch = (machineDef2.isMulti && !isStorageMachine(machineDef2) && n.voltageTier >= 2 && n.voltageTier < 11 && hasBuiltinDualHatch(machineDef2, n.voltageTier)) ? 1 : 0;
             n.maintenance = 1000;
@@ -2596,17 +2626,17 @@ public final class SimulationEngine {
             if (i < 0 || i >= 4) {
                 return err("无效车间");
             }
-            if (this.zoneSize[i] >= 20) {
-                return err("该车间已扩至最大 20×20");
+            if (this.zoneSize[i] >= MAX_GRID) {
+                return err("该车间已扩至最大 40×40");
             }
             Integer num = this.itemMap.get("steel");
-            double d = (this.zoneSize[i] - 11) * 24.0d;
+            double d = (this.zoneSize[i] - DEFAULT_GRID + 1) * 24.0d;
             if (totalAvail(num.intValue()) + 1e-6 < d) {
                 return err("扩建车间需要 " + ((int) d) + " 钢锭");
             }
             spendWithCache(num.intValue(), d);
             int[] iArr = this.zoneSize;
-            int i2 = iArr[i] + 2;
+            int i2 = Math.min(MAX_GRID, iArr[i] + 2);
             iArr[i] = i2;
             return ok("车间已扩建至 " + i2 + "×" + i2, 0);
         }
@@ -3103,7 +3133,7 @@ public final class SimulationEngine {
                 sb.append(',').append(placedNode.batchOrder ? 1 : 0);
                 sb.append(',').append(placedNode.cpu ? 1 : 0);
                 sb.append(',').append(placedNode.parallelLimit);
-                sb.append(',').append(placedNode.mode);
+                sb.append(',').append(placedNode.continuousRods ? 1 : placedNode.mode);
                 sb.append(',').append(placedNode.priority);
                 sb.append(',').append(placedNode.maintenance);
                 sb.append(',').append(placedNode.hatchTier);
@@ -3115,7 +3145,7 @@ public final class SimulationEngine {
                 sb.append(',').append(round2(placedNode.localEu));
                 sb.append(',').append(round2(placedNode.localEuCap));
                 sb.append(',').append(placedNode.batLvl);
-                sb.append(',').append(placedNode.dualHatch);
+                sb.append(',').append(placedNode.dualHatch).append(',').append(round3(placedNode.ratedOutput));
                 sb.append(']');
             }
             sb.append("],\"machStock\":{");
@@ -3219,6 +3249,7 @@ public final class SimulationEngine {
             sb.append(this.tutorialDone);
             sb.append(",\"nextId\":");
             sb.append(this.nextNodeId);
+            sb.append(",\"gridBase\":").append(DEFAULT_GRID);
             sb.append(",\"zSz\":[");
             sb.append(this.zoneSize[0]);
             sb.append(',');
@@ -3326,6 +3357,8 @@ public final class SimulationEngine {
                 sb.append(",\"cpu\":").append(placedNode.cpu);
                 sb.append(",\"limit\":").append(placedNode.parallelLimit);
                 sb.append(",\"mode\":").append(placedNode.mode);
+                if ("fission_reactor".equals(machines[placedNode.machineIdx].id))
+                    sb.append(",\"continuousRods\":").append(placedNode.continuousRods);
                 sb.append(",\"pri\":").append(placedNode.priority);
                 sb.append(",\"mnt\":").append(placedNode.maintenance);
                 sb.append(",\"hatch\":").append(placedNode.hatchTier);
@@ -3446,9 +3479,13 @@ public final class SimulationEngine {
                     this.tutorialDone = MiniJson.asBool(mapAsMap.get("tut"), this.playSeconds > 60.0d);
                     this.nextNodeId = Math.max(1, MiniJson.asInt(mapAsMap.get("nextId"), 1));
                     if (this.nextNodeId >= Integer.MAX_VALUE-1) this.nextNodeId = 1;
+                    // Older saves started at 12. Keep the paid expansion steps on each workshop.
+                    int oldBase = MiniJson.asInt(mapAsMap.get("gridBase"), 12) == 12 ? 12 : DEFAULT_GRID;
                     List<Object> listAsList2 = MiniJson.asList(mapAsMap.get("zSz"));
                     for (int i = 0; i < Math.min(4, listAsList2.size()); i++) {
-                        this.zoneSize[i] = Math.max(12, Math.min(20, MiniJson.asInt(listAsList2.get(i), 12)));
+                        int dim = MiniJson.asInt(listAsList2.get(i), oldBase);
+                        int extra = Math.max(0, Math.min(oldBase == 12 ? 20 : MAX_GRID, dim) - oldBase);
+                        this.zoneSize[i] = Math.min(MAX_GRID, DEFAULT_GRID + extra);
                     }
                     List<Object> listAsList3 = MiniJson.asList(mapAsMap.get("wt"));
                     for (int i2 = 0; i2 < Math.min(8, listAsList3.size()); i2++) {
@@ -3545,7 +3582,10 @@ public final class SimulationEngine {
                             int cap=MiniJson.asInt(mapAsMap2.get("limit"),0);
                             placedNode.parallelLimit=m.isMulti && (cap==1||cap==4||cap==16)?cap:0;
                             int mVal=MiniJson.asInt(mapAsMap2.get("mode"),0);
-                            placedNode.mode=m.isMulti && mVal>=0 && mVal<=3?mVal:0;
+                            // Legacy processing modes (e.g. turbo=1) must not opt into fuel burn.
+                            boolean fission = "fission_reactor".equals(m.id);
+                            placedNode.continuousRods = fission && MiniJson.asBool(mapAsMap2.get("continuousRods"),false);
+                            placedNode.mode = !fission && m.isMulti && mVal>=0 && mVal<=3 ? mVal : 0;
                             int pr=MiniJson.asInt(mapAsMap2.get("pri"),1);
                             placedNode.priority=pr>=0 && pr<=2?pr:1;
                             int mnt=MiniJson.asInt(mapAsMap2.get("mnt"),1000);

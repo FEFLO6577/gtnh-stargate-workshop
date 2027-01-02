@@ -339,6 +339,83 @@ public final class FactoryTest {
         give("iron_ore",12);give("steam",5000);
         ok(s.craft("ore","{\"enabled\":true,\"stage\":\"ore\",\"keep\":11,\"blocked\":[]}",a.id));
         reload();s.tick(.5);s.tick(.5);eq(get("iron_ore"),11);eq(get("crushed_iron"),4);
+        clear();var deep=node("ore_drill","r_mine_basic");
+        deep.voltageTier=6;fail(s.program(deep.id,23,"{}"));
+        deep.voltageTier=7;ok(s.program(deep.id,23,"{}"));eq(deep.recipeIdx,s.recipeMap.get("r_mine_nether_scrap_luv"));
+        // Verify that cached materials pay once and that stacking and dismantling conserve base costs.
+        for(String machineId:List.of("isamill","flotation_cell","vacuum_drying_furnace","algae_farm","bacterial_vat","fission_reactor","plasma_condenser","rare_earth_centrifugal","mega_bath_tank","se_mining_module","giant_vacuum_drying_furnace","vortex_matter_centrifuge","large_biolab","se_assembler_module","adv_rare_earth_centrifugal","adv_neutron_activator","molecule_deconstructor","hyper_naq_reactor","dt_mixer","super_space_elevator","dt_chem_plant")){
+            clear();s.currentTier=15;
+            var def=s.machines[s.machineMap.get(machineId)];
+            int tier=def.minTier;
+            for(int k=0;k<def.costItems.length;k++){
+                s.stock[def.costItems[k]]=def.costQtys[k];
+                s.aeCache[def.costItems[k]]=def.costQtys[k];
+            }
+            ok(s.craftMachine(machineId,tier,2));eq(s.getMachineStock(machineId,tier),2);
+            for(int mat:def.costItems)eq(s.totalAvail(mat),0);
+            ok(s.placeMachine(0,0,0,machineId,"",tier));
+            int nid=s.nodes.get(0).id;
+            ok(s.addStackCopy(nid,1));eq(s.getMachineStock(machineId,tier),0);
+            reload();ok(s.removeNode(nid));eq(s.getMachineStock(machineId,tier),2);
+            ok(s.salvageMachine(machineId,tier,2));
+            for(int k=0;k<def.costItems.length;k++)eq(s.totalAvail(def.costItems[k]),2*def.costQtys[k]);
+        }
+        // Full storage, a partial recharge, a co-producing reactor and a second generator.
+        clear();s.currentTier=5;
+        var reactor=node("fission_reactor","r_fis_uranium");reactor.dualHatch=1;
+        give("fuel_rod_uranium",50);reactor.localEu=1e12;s.euStorage=1e12;
+        s.tick(.1);eq(s.euSupply,0);eq(s.euCapacity,262144);eq(get("fuel_rod_uranium"),50);
+        eq(reactor.status,SimulationEngine.ST_IDLE);
+        s.euStorage-=4096;s.tick(.1);eq(s.euSupply,2048);eq(reactor.euFlow,2048);
+        eq(s.euStorage,s.euStorageCap);eq(get("depleted_uranium"),.06/64);
+        s.tick(.1);eq(s.euSupply,0);
+        fail(s.craft("mode","2",reactor.id));
+        ok(s.craft("mode","1",reactor.id));
+        String savedReactor=s.exportSaveJson();
+        check(s.importSaveJson(savedReactor.replace("\"continuousRods\":true","\"old\":true").replace("\"mode\":0","\"mode\":1"),false),"legacy mode");
+        check(!s.nodes.get(0).continuousRods,"legacy turbo must not burn rods");
+        check(s.importSaveJson(savedReactor,false),"continuous save");
+        reactor=s.nodes.get(0);check(reactor.continuousRods,"continuous mode restored");
+        var follower=node("fission_reactor","r_fis_uranium");follower.dualHatch=1;follower.localEu=1e12;
+        s.euStorage=1e12;reactor.localEu=1e12;
+        double oldFuel=get("fuel_rod_uranium"),oldWaste=get("depleted_uranium");
+        s.tick(.1);eq(oldFuel-get("fuel_rod_uranium"),.12);eq(get("depleted_uranium")-oldWaste,.12);
+        eq(follower.euFlow,0);eq(s.euSupply,reactor.euFlow);eq(s.euCapacity,524288);
+        s.euStorage-=589824;s.tick(.1);eq(follower.euFlow,32768);eq(s.euSupply,294912);
+        eq(s.euSupply,reactor.euFlow+follower.euFlow);
+        give("depleted_uranium",s.getStorageCap(id("depleted_uranium")));
+        oldFuel=get("fuel_rod_uranium");s.tick(.5);eq(oldFuel,get("fuel_rod_uranium"));
+        give("depleted_uranium",0);ok(s.craft("mode","0",reactor.id));s.tick(.1);eq(s.euSupply,0);
+        ok(s.craft("mode","1",follower.id));give("fuel_rod_uranium",.02);s.tick(.1);
+        eq(get("fuel_rod_uranium"),0);eq(get("depleted_uranium"),.02);
+        clear();s.currentTier=5;Arrays.fill(s.stock,1000);
+        ok(s.placeMachine(0,0,0,"fission_reactor","r_fis_uranium",5));
+        s.tick(.1);eq(s.euCapacity,262144);
+        clear();s.currentTier=10;
+        var gen=node("large_combustion_engine","r_gen_lce_diesel");
+        give("hatch_energy_ev",3);fail(s.craft("dualhatch","",gen.id));
+        give("hatch_dynamo_ev",1);ok(s.craft("dualhatch","",gen.id));
+        eq(get("hatch_dynamo_ev"),0);eq(get("hatch_energy_ev"),3);
+        Arrays.fill(s.stock,1000);give("hatch_dynamo_ev",1);
+        fail(s.addStackCopy(gen.id,1));eq(get("hatch_dynamo_ev"),1);eq(gen.stackCount,1);
+        give("hatch_dynamo_ev",2);ok(s.addStackCopy(gen.id,1));eq(get("hatch_dynamo_ev"),0);
+        clear();s.currentTier=10;Arrays.fill(s.stock,10000);
+        ok(s.placeMachine(0,0,0,"hyper_naq_reactor","r_gen_hyper_naq3",10));
+        s.tick(.01);eq(s.euCapacity,1073741824);eq(get("naq_fuel_3"),9976);
+
+        clear();eq(s.zoneSize[0],24);
+        String small=s.exportSaveJson().replace("\"gridBase\":24,","").replace("[24,24,24,24]","[18,12,14,20]");
+        check(s.importSaveJson(small,false),"legacy workshop");
+        check(Arrays.equals(s.zoneSize,new int[]{30,24,26,32}),"retain expansions");
+        reload();eq(s.zoneSize[0],30);eq(s.zoneSize[1],24);
+        give("steel",10000);ok(s.expandZone(1));eq(get("steel"),9976);
+        for(int step=1;step<8;step++)ok(s.expandZone(1));
+        double steelLeft=get("steel");fail(s.expandZone(1));eq(get("steel"),steelLeft);
+        reload();eq(s.zoneSize[1],40);
+        s.currentTier=5;Arrays.fill(s.stock,100);
+        ok(s.placeMachine(1,39,39,"bender","r_plate_iron",3));
+        fail(s.placeMachine(1,40,39,"bender","r_plate_iron",3));
+        reload();eq(s.nodes.get(0).x,39);eq(s.nodes.get(0).y,39);
         int checked=0;
         for(var m:s.machines) for(int idx:m.allowedRecipes){
             var r=s.recipes[idx];

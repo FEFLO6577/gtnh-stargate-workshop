@@ -107,11 +107,14 @@ window.GTGrid = (() => {
   }
 
   function centerView(gridDim) {
-    const dim = gridDim || 12;
+    const dim = gridDim || 24;
     if (width >= 760 && height >= 480) {
       tileSize = Math.max(36, Math.min(64, Math.floor(Math.min((width - 140) / dim, (height - 64) / dim))));
       camX = Math.round((width - dim * tileSize) * 0.5);
       camY = Math.round((height - dim * tileSize) * 0.5);
+      // Keep starter machines in view when the workshop exceeds the viewport.
+      if (camX < 24) camX = 24;
+      if (camY < 52) camY = 52;
       return;
     }
     tileSize = Math.max(36, Math.min(58, Math.floor((Math.min(width, height) - 44) / Math.min(dim, 8))));
@@ -147,7 +150,7 @@ window.GTGrid = (() => {
   }
 
   function canPlaceAt(st, tx, ty, gm) {
-    const dim = st.snap.zSz[st.zone] || 12;
+    const dim = st.snap.zSz[st.zone] || 24;
     if (!gm || tx < 0 || ty < 0 || tx + gm.w > dim || ty + gm.h > dim) return false;
     for (let i = 0; i < st.zoneNodes.length; i++) {
       const n = st.zoneNodes[i];
@@ -164,7 +167,7 @@ window.GTGrid = (() => {
     const st = getState();
     if (!st || !st.catalog || !st.snap) { onHover(null); return; }
     const { tx, ty } = screenToTile(px, py);
-    const dim = st.snap.zSz[st.zone] || 12;
+    const dim = st.snap.zSz[st.zone] || 24;
     if (tx < 0 || ty < 0 || tx >= dim || ty >= dim) { onHover(null); return; }
     const gm = getActiveGhostMachine(st);
     if (gm) {
@@ -294,7 +297,7 @@ window.GTGrid = (() => {
     const st = getState();
     if (!st || !st.catalog || !st.snap) return;
     const { tx, ty } = screenToTile(px, py);
-    const dim = st.snap.zSz[st.zone] || 12;
+    const dim = st.snap.zSz[st.zone] || 24;
     if (tx < 0 || ty < 0 || tx >= dim || ty >= dim) return;
 
     if (st.brushMachineId || st.movingNodeId) {
@@ -351,7 +354,7 @@ window.GTGrid = (() => {
     ctx.fillStyle = gridBg;
     ctx.fillRect(0, 0, width, height);
 
-    const dim = st.snap.zSz[st.zone] || 12;
+    const dim = st.snap.zSz[st.zone] || 24;
     const boardW = dim * tileSize, boardH = dim * tileSize;
 
     // Survey marks outside the active construction area.

@@ -53,7 +53,16 @@ for (const q of c.quests) {
   for (const id of q.deps) assert(quests.has(id),id);
 }
 for (const coil of c.coils) checkMap(coil.cost,true);
-assert.deepEqual([...items.keys()].filter(id=>!uses.has(id)),['stargate']);
+const port=(m,id)=>m.generator?id.replace('hatch_energy','hatch_dynamo').replace('hatch_laser','hatch_source').replace('hatch_wireless','hatch_output'):id;
+for(const m of machines.values()){
+  const rs=c.recipes.filter(r=>r.machines.includes(m.id));
+  assert.equal(!!m.generator,rs.every(r=>r.eu<0),m.id);
+  assert.equal(!!m.boiler,rs.every(r=>r.steam<0),m.id);
+  if(m.generator&&m.kind==='multi'){
+    assert(Object.keys(m.cost).some(k=>/^hatch_(dynamo|output)/.test(k)),m.id);
+    assert(!Object.keys(m.cost).some(k=>/^hatch_(energy|laser|wireless)/.test(k)),m.id);
+  }
+}
 // Strict monotone reachability mirroring SimulationEngine upgradeCostMap + dualHatch + steamOnly + coil.
 const tierCompId = (prefix, tier, fb) => {
   const codes = ['lv','lv','lv','mv','hv','ev','iv','luv','zpm','uv','uhv','uev'];
@@ -103,16 +112,26 @@ const upgradeCostMap = (m, t) => {
       if (a) cost[a] = 2; if (cv) cost[cv] = 2;
     }
   } else if (m.kind === 'multi' && t >= 2) {
-    if (t >= 11) { const w = wirelessHatchId(t); if (items.has(w)) cost[w] = 1; }
+    if (t >= 11) { const w = port(m,wirelessHatchId(t)); if (items.has(w)) cost[w] = 1; }
     else {
-      const eh = energyHatchId(t); if (items.has(eh)) cost[eh] = 1;
-      if (t >= 7) { const lz = laserHatchId(t); if (items.has(lz)) cost[lz] = 1; }
+      const eh = port(m,energyHatchId(t)); if (items.has(eh)) cost[eh] = 1;
+      if (t >= 7) { const lz = port(m,laserHatchId(t)); if (items.has(lz)) cost[lz] = 1; }
       else if (t >= 5 && items.has('p2p_eu')) cost.p2p_eu = 1;
     }
   }
   return cost;
 };
-const hasBuiltinDual = (m, t) => m.kind === 'multi' && !isStor(m.id) && t >= 2 && t < 11 && (m.cost[energyHatchId(t)] || 0) >= 2;
+const hasBuiltinDual = (m, t) => m.kind === 'multi' && !isStor(m.id) && t >= 2 && t < 11 && (m.cost[port(m,energyHatchId(t))] || 0) >= 2;
+// Include ports used exclusively for voltage upgrades, including MAX wireless outputs.
+for(const m of machines.values())if(m.generator&&m.kind==='multi'){
+  for(let t=m.minTier+1;t<=m.maxTier;t++){
+    const cost=upgradeCostMap(m,t);
+    assert(cost[port(m,t>=11?wirelessHatchId(t):energyHatchId(t))],m.id+' @'+t);
+    checkMap(cost,true);
+  }
+}
+assert.deepEqual([...items.keys()].filter(id=>!uses.has(id)),['stargate']);
+function reachable(cap){
 const have = new Set('bronze iron copper tin coal wood water sticky_resin'.split(' '));
 const builtTiers = new Map(), made = new Set();
 const ok = map => Object.keys(map).every(i => have.has(i));
@@ -120,24 +139,25 @@ let coil = 0, power = false, changed = true;
 while (changed) {
   changed = false;
   for (const m of c.machines) {
+    if(m.minTier>cap)continue;
     let ts = builtTiers.get(m.id);
     if (!ts) { ts = new Set(); builtTiers.set(m.id, ts); }
     if (!ts.has(m.minTier) && ok(m.cost)) { ts.add(m.minTier); changed = true; }
     if (!m.steamOnly && ts.size > 0) {
-      for (let t = m.minTier + 1; t <= m.maxTier; t++) {
+      for (let t = m.minTier + 1; t <= Math.min(cap,m.maxTier); t++) {
         if (ts.has(t - 1) && !ts.has(t) && ok(upgradeCostMap(m, t))) { ts.add(t); changed = true; }
       }
     }
   }
   while (c.coils[coil + 1] && ok(c.coils[coil + 1].cost)) { coil++; changed = true; }
   for (const r of c.recipes) {
-    if (!ok(r.in) || (r.coilReq || 0) > coil) continue;
+    if (r.tier>cap || !ok(r.in) || (r.coilReq || 0) > coil) continue;
     for (const id of r.machines) {
       const m = machines.get(id), ts = builtTiers.get(id);
       if (!ts || !ts.size) continue;
       let can = false;
       for (const pt of ts) {
-        const eff = (m.kind === 'multi' && !isStor(m.id) && pt >= 2 && pt < 11 && ((pt === m.minTier && hasBuiltinDual(m, pt)) || have.has(energyHatchId(pt))))
+        const eff = (m.kind === 'multi' && !isStor(m.id) && pt >= 2 && pt < 11 && ((pt === m.minTier && hasBuiltinDual(m, pt)) || have.has(port(m,energyHatchId(pt)))))
           ? Math.min(m.maxTier, pt + 1) : pt;
         if (eff < 2 && r.steam !== 0 && (r.steam < 0 || r.eu >= 0)) {
           if (r.steam < 0 || have.has('steam')) { can = true; break; }
@@ -157,6 +177,27 @@ while (changed) {
   }
 }
 const built = new Set([...builtTiers.entries()].filter(([, ts]) => ts.size > 0).map(([id]) => id));
+return {built,have,made,coil,power};
+}
+const {built,have,made,coil,power}=reachable(c.tiers.length-1);
+// Check declared stages without relying on machines or recipes from later tiers.
+const stages=new Map();
+for(const id of ['q_mv_pcb_algae','q_ev_isamill','q_ev_fission','q_luv_lanthanide','q_luv_biovat','q_luv_plasma_cond','q_uv_space_modules','q_uev_dtpf_cats']){
+  const q=quests.get(id);
+  if(!stages.has(q.tier))stages.set(q.tier,reachable(q.tier));
+  const stage=stages.get(q.tier);
+  for(const m of q.reqMach)assert(stage.built.has(m),id+' machine '+m);
+  for(const i of Object.keys(q.req))assert(stage.have.has(i),id+' item '+i);
+  for(const dep of q.deps)assert(quests.get(dep).tier<=q.tier,id+' dependency '+dep);
+}
+assert(recipes.get('r_salt_water_make').in.brine>0);
+for(const [src,dst,material,output,plasma] of [
+ ['r_fus_iron_p','r_cond_fe_plasma','dust_iron','iron','iron_plasma'],
+ ['r_fus_am_p','r_cond_am_plasma','americium','americium','americium_plasma']
+]){
+  const a=recipes.get(src),b=recipes.get(dst);
+  assert(b.out[output]*a.out[plasma]<=a.in[material]*b.in[plasma],dst+' net material gain');
+}
 for (const [map, seen] of [[items, have], [machines, built], [recipes, made]]) {
   assert.deepEqual([...map.keys()].filter(id => !seen.has(id)), []);
 }

@@ -3046,3 +3046,26 @@ html.is-qt .hud-actions {
   #app.has-brush .tut-coach { bottom: 92px; }
   #app.has-tut .toast-layer { top: 84px; bottom: auto; }
 }
+
+.gen-panel {
+  --signal:#ffe100;
+  background:#161819;color:#f6f6ef;border-top:4px solid var(--signal);
+  padding:10px 12px;font:12px/1.55 monospace;font-variant-numeric:tabular-nums;
+}
+.gen-steam {--signal:#78defa}
+.gen-line {display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap}
+.gen-panel strong,.gen-panel #genStatus,.gen-panel #liveStatus,.gen-panel #genTime {color:var(--signal)}
+.gen-panel #genStatus {display:flex;align-items:center;gap:5px}
+.gen-meter {margin:7px 0;color:#cecfca}
+.gen-meter>div:first-child {display:flex;align-items:center;gap:6px}
+.gen-meter>div:last-child {text-align:right;margin-left:auto}
+.gen-meter img.machine-thumb {width:32px;height:32px}
+#genOutput {font:bold clamp(21px,5vw,32px)/1 monospace;color:white;letter-spacing:-1px}
+.gen-track {height:8px;margin-bottom:10px;background:repeating-linear-gradient(90deg,transparent 0 10px,#161819 10px 12px),linear-gradient(90deg,var(--signal) var(--load),#424544 var(--load))}
+.gen-feed {display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:3px;text-align:right;overflow-wrap:anywhere}
+.gen-feed>:first-child {text-align:left}
+.gen-line+.gen-feed,.gen-co {color:#bec3c0;border-top:1px solid #464a48;margin-top:6px;padding-top:5px}
+.gen-info {justify-content:flex-start;margin:6px 0}
+.gen-options {display:grid;grid-template-columns:repeat(auto-fit,minmax(126px,1fr));gap:4px;margin:6px 0}
+.gen-options .mode-btn {height:auto;white-space:normal;padding:6px 3px;line-height:1.35}
+.gen-options small {display:block;font:11px monospace;margin-top:3px}

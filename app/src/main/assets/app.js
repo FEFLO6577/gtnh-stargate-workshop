@@ -59,6 +59,9 @@
     const t = Math.max(11, Math.min(15, tier));
     return 'hatch_wireless_' + (catalog?.tiers?.[t]?.code || 'uev').toLowerCase();
   }
+  function powerPort(m,id){
+    return m.generator?id.replace('hatch_energy','hatch_dynamo').replace('hatch_laser','hatch_source').replace('hatch_wireless','hatch_output'):id;
+  }
   const LASER_AMPS = { 7: '1024A', 8: '4096A', 9: '16384A', 10: '65536A' };
   function effectiveTierOf(n, mObj) {
     const m = mObj || (catalog && catalog.machines[n.mIdx]);
@@ -137,13 +140,13 @@
       }
     } else if (m.kind === 'multi' && tier >= 2) {
       if (tier >= 11) {
-        const w = wirelessHatchIdForTier(tier);
+        const w = powerPort(m,wirelessHatchIdForTier(tier));
         if (catalog.itemById[w]) cost[w] = 1;
       } else {
-        const eh = energyHatchIdForTier(tier);
+        const eh = powerPort(m,energyHatchIdForTier(tier));
         if (catalog.itemById[eh]) cost[eh] = 1;
         if (tier >= 7) {
-          const lz = laserHatchIdForTier(tier);
+          const lz = powerPort(m,laserHatchIdForTier(tier));
           if (catalog.itemById[lz]) cost[lz] = 1;
         } else if (tier >= 5 && catalog.itemById.p2p_eu) {
           cost.p2p_eu = 1;
@@ -539,7 +542,7 @@
       euSup: 0, euCap: 0, euDem: 0, euNet: 0, euScale: 1, euBuf: 0, euBufCap: 0, euGridBuf: 0, euGridCap: 0, euNodeBuf: 0, euNodeCap: 0, euStorCount: 0, euEtaSec: -1, euAmpsSup: 0, euAmpsDem: 0, numCpus: 4,
       stSup: 240, stDem: 64, stScale: 1,
       playSec: 120, tickUs: 18.4, sg: false, tut: false, paused: false, offSec: 0, offGain: 0,
-      zSz: [12,12,12,12], wTuned: [0,0,0,0,0,0,0,0], qDone: new Array(catalog.quests.length).fill(0),
+      zSz: [24,24,24,24], wTuned: [0,0,0,0,0,0,0,0], qDone: new Array(catalog.quests.length).fill(0),
       machStock: {},
       mBuilt: [
         catalog.machineById['ore_drill'].idx,
@@ -717,8 +720,8 @@
       if (action === 'mode' && n) {
         const m = catalog.machines[n[4]];
         if (m.kind !== 'multi') return { ok: false, msg: '仅多方块支持工作模式切换' };
-        n[22] = Math.max(0, Math.min(3, Number(val) || 0));
-        return { ok: true, msg: `已切换为${MODE_META[n[22]].name}`, id: nid };
+        n[22] = Math.max(0, Math.min(modesFor(m).length-1, Number(val) || 0));
+        return { ok: true, msg: `已切换为${modesFor(m)[n[22]].name}`, id: nid };
       }
       if (action === 'priority' && n) {
         n[23] = Math.max(0, Math.min(2, Number(val) || 0));
@@ -750,19 +753,19 @@
       }
       if (action === 'dualhatch' && n) {
         const m = catalog.machines[n[4]];
-        if (!m || m.kind !== 'multi' || isStorageMach(m)) return { ok: false, msg: '仅用电加工多方块支持双仓升压' };
+        if (!m || m.kind !== 'multi' || isStorageMach(m)) return { ok: false, msg: '仅多方块控制器支持双仓升压' };
         if (n[6] < 2) return { ok: false, msg: '蒸汽多方块使用蒸汽仓，无需能源仓' };
-        if (n[6] >= 11) return { ok: false, msg: 'UEV+ 已接入无线能源仓，无需双仓升压' };
+        if (n[6] >= 11) return { ok: false, msg: 'UEV+ 已接入无线仓，无需双仓升压' };
         if (n[6] >= m.maxTier) return { ok: false, msg: '已达该结构最高电压上限' };
-        if ((n[35] || 0) > 0) return { ok: false, msg: '已配备双能源仓 (4A)' };
-        const hId = energyHatchIdForTier(n[6]);
+        if ((n[35] || 0) > 0) return { ok: false, msg: '已配备双仓 (4A)' };
+        const hId = powerPort(m,energyHatchIdForTier(n[6]));
         const hIt = catalog.itemById[hId];
         const row = hIt ? mockState.items.find(x => x[0] === hIt.idx) : null;
         const need = Math.max(1, n[8] || 1);
         if (!row || row[1] + 1e-6 < need) return { ok: false, msg: `需要 ${need} 个 ${hIt ? hIt.name : hId}` };
         row[1] = Math.max(0, row[1] - need);
         n[35] = 2;
-        return { ok: true, msg: `已加装双能源仓 (4A)，等效升压至 ${catalog.tiers[n[6] + 1]?.code || ''}`, id: nid };
+        return { ok: true, msg: `已加装双仓 (4A)，等效升压至 ${catalog.tiers[n[6] + 1]?.code || ''}`, id: nid };
       }
       if (action === 'battery' && n) {
         if (n[6] < 2) return { ok: false, msg: '蒸汽时代节点无需电池箱，升至 LV 后可加装' };
@@ -993,6 +996,21 @@
     }).join('');
   }
 
+  const FISSION_MODES = [
+    {name:'跟随负载', desc:'按用电和充电需求消耗燃料。满电无负载时停堆，有需求时自动恢复。'},
+    {name:'持续产棒', desc:'满电仍消耗燃料并生产枯竭棒，多余电力丢弃。可用并行上限控制消耗。'}
+  ];
+  function modesFor(m){return m.id==='fission_reactor'?FISSION_MODES:MODE_META;}
+  function machineStatus(n){
+    if(catalog.machines[n.mIdx]?.id==='fission_reactor' && n.en){
+      if(n.status===0 && !n.mode)return '待机 · 等待用电';
+      if(n.status===1)return n.mode?'持续产棒':'按需发电';
+    }
+    const m=catalog.machines[n.mIdx];
+    if(n.en && m.generator && n.status===1)return '并网发电中';
+    if(n.en && m.boiler && n.status===1)return '供汽中';
+    return STATUS_TEXT[n.status];
+  }
   const MODE_META = [
     { name: '标准', desc: '100% 速度 · 100% 能耗 · 100% 并行 · 100% 副产', chanceMult: 1.0 },
     { name: '高速', desc: '160% 速度 · 145% 能耗 · 75% 并行 · 90% 副产', chanceMult: 0.9 },
@@ -1023,7 +1041,7 @@
       vTier: arr[6], pCores: arr[7], stack: arr[8], en: arr[9] === 1,
       status: arr[10], bItem: arr[11], cps: arr[12], euFlow: arr[13], ws: arr[14] === 1, prog: arr[15], order: arr[16] ?? -1, target: arr[17] || 0, steam: arr[18] || 0, batch: arr[19] === 1, cpu: arr[20] === 1, limit:arr[21]||0, mode:arr[22]||0,
       pri: arr[23] ?? 1, mnt: arr[24] ?? 1000, hatch: arr[25] || 0, plock: arr[26] === 1,
-      localEu: arr[32] || 0, localEuCap: arr[33] || 0, batLvl: arr[34] || 0, dualHatch: arr[35] || 0,
+      localEu: arr[32] || 0, localEuCap: arr[33] || 0, batLvl: arr[34] || 0, dualHatch: arr[35] || 0, rated:arr[36]||0,
     };
   }
 
@@ -1644,13 +1662,21 @@
     stFill.style.width = `${snap.stDem > snap.stSup ? 100 : stPct}%`;
     stFill.style.background = snap.stScale < 0.98 ? 'var(--warn)' : 'var(--accent-ink)';
 
-    let zCount = 0, alerts = 0;
+    let zCount = 0, occupied = 0, alerts = 0;
     nodesById.forEach(n => {
-      if (n.zone === currentZone) zCount++;
+      if (n.zone === currentZone) {
+        const mach=catalog.machines[n.mIdx];
+        zCount++;
+        occupied+=mach.w*mach.h;
+      }
       if (n.en && (n.status === 2 || n.status === 3 || n.status === 4 || n.status === 5 || n.status === 6)) alerts++;
     });
-    const dim = snap.zSz[currentZone] || 12;
-    document.getElementById('zoneInfoBadge').textContent = `${dim}x${dim} / ${zCount} UNIT`;
+    const dim = snap.zSz[currentZone] || 24;
+    const expand=document.getElementById('expandZoneBtn');
+    expand.disabled=dim>=40;
+    expand.textContent=expand.disabled?'已满级':'+ 扩建';
+    expand.title=expand.disabled?'已达 40×40':'边长增加 2 格，需 '+((dim-23)*24)+' 钢锭';
+    document.getElementById('zoneInfoBadge').textContent = `${dim}x${dim} · ${zCount}组 · 空${dim*dim-occupied}格`;
     document.getElementById('dot-lines').classList.toggle('hidden', alerts === 0);
 
     let claimable = false;
@@ -1899,9 +1925,9 @@
 
     const allNodes = [...nodesById.values()];
     const storNodes = allNodes.filter(n => isStorageMach(catalog.machines[n.mIdx]));
-    const genNodes = allNodes.filter(n => !isStorageMach(catalog.machines[n.mIdx]) && n.euFlow > 0.1).sort((a, b) => b.euFlow - a.euFlow);
+    const genNodes = allNodes.filter(n => !isStorageMach(catalog.machines[n.mIdx]) && (n.euFlow > 0.1 || catalog.recipes[n.rIdx]?.eu<0)).sort((a, b) => b.euFlow - a.euFlow);
     const loadNodes = allNodes.filter(n => !isStorageMach(catalog.machines[n.mIdx]) && n.vTier >= 2 && (n.euFlow < -0.1 || n.status === 4)).sort((a, b) => a.euFlow - b.euFlow);
-    const listKey = [storNodes.map(n => `${n.id}:${n.stack}:${n.batLvl}`).join(','), genNodes.map(n => `${n.id}:${Math.round(n.euFlow)}:${Math.round(n.localEu)}`).join(','), loadNodes.map(n => `${n.id}:${Math.round(n.euFlow)}:${n.status}:${Math.round(n.localEu)}`).join(',')].join('|');
+    const listKey = [storNodes.map(n => `${n.id}:${n.stack}:${n.batLvl}`).join(','), genNodes.map(n => `${n.id}:${n.mode}:${n.status}:${Math.round(n.euFlow)}:${Math.round(n.localEu)}`).join(','), loadNodes.map(n => `${n.id}:${Math.round(n.euFlow)}:${n.status}:${Math.round(n.localEu)}`).join(',')].join('|');
     if (!force && listKey === __lastPowerListKey) return;
     __lastPowerListKey = listKey;
 
@@ -1927,6 +1953,7 @@
         return `<div class="power-row" data-pw-node="${n.id}">
           <div class="power-row-main">
             <div class="power-row-name"><span class="tier-chip" style="color:${tObj?.color};">${tObj?.code}</span><span>${esc(m.name)} #${n.id}</span>${n.stack > 1 ? `<span class="tag mono">×${n.stack}</span>` : ''}</div>
+            <div class="sub">${m.id==='fission_reactor'?FISSION_MODES[n.mode]?.name+' · ':''}${esc(machineStatus(n))}</div>
             <div class="sub">节点缓存 ${fmtEu(n.localEu)}/${fmtEu(n.localEuCap)} EU (${pct}%)</div>
           </div>
           <div class="power-row-val mono" style="color:var(--ok);">+${fmtEu(n.euFlow)} EU/t</div>
@@ -2284,6 +2311,22 @@
     const m = catalog.machines[n.mIdx];
     const tObj = catalog.tiers[n.vTier];
     const unitCost = modelCost(m, n.vTier);
+    function stackCost(cur,qty,held){
+      const cost=qty>held?scaleCostMap(unitCost,qty-held):{};
+      if(cur.dualHatch===2){
+        const id=powerPort(m,energyHatchIdForTier(cur.vTier));
+        cost[id]=(cost[id]||0)+qty;
+      }
+      return cost;
+    }
+    function maxStack(cur,avail,held){
+      let lo=0,hi=avail;
+      while(lo<hi){
+        const mid=Math.ceil((lo+hi)/2);
+        if(canAffordMap(stackCost(cur,mid,held)))lo=mid;else hi=mid-1;
+      }
+      return lo;
+    }
     const thumb = GTSprites.getMachineThumbUrl(m, tObj.color);
     let qty = 1;
 
@@ -2369,10 +2412,10 @@
       const held = machStockOf(m.id, cur.vTier);
       const fromStock = Math.min(addQty, held);
       const needBuy = Math.max(0, addQty - fromStock);
-      const buyCost = needBuy > 0 ? scaleCostMap(unitCost, needBuy) : {};
-      const ok = avail > 0 && (needBuy === 0 || canAffordMap(buyCost));
-      const maxBuy = avail > 0 ? maxAffordableCount(unitCost, Math.max(0, avail - held)) : 0;
-      const maxTotal = Math.min(avail, held + maxBuy);
+      const buyCost = stackCost(cur,addQty,held);
+      const hasCost = Object.keys(buyCost).length>0;
+      const ok = avail>0 && canAffordMap(buyCost);
+      const maxTotal = maxStack(cur,avail,held);
 
       const ct = body.querySelector('#sqCurTag');
       if (ct) ct.textContent = `当前 ×${cur.stack} / 64`;
@@ -2395,19 +2438,19 @@
           ? '已满级 ×64（无法继续堆叠）'
           : (needBuy > 0
             ? `COST // 库存 ×${fromStock} + 现造 ×${needBuy}`
-            : `COST // 全额消耗库存 ×${fromStock}（0 材料消耗）`);
+            : `COST // 库存 ×${fromStock} · ${hasCost?'需补双仓':'免材料'}`);
       }
 
       const at = body.querySelector('#sqAffordTag');
       if (at) {
-        at.textContent = avail <= 0 ? '满级' : (needBuy === 0 ? '免材料' : (ok ? '材料齐全' : `缺 ${missingEntriesOf(buyCost).length} 项`));
+        at.textContent = avail <= 0 ? '满级' : (!hasCost ? '免材料' : (ok ? '材料齐全' : `缺 ${missingEntriesOf(buyCost).length} 项`));
         at.style.color = avail <= 0 ? 'var(--muted)' : (ok ? 'var(--ok)' : 'var(--err)');
       }
 
       const cp = body.querySelector('#sqCostPills');
       if (cp) cp.innerHTML = avail <= 0
         ? '<span class="io-pill">请先拆出或放置新网格</span>'
-        : (needBuy > 0 ? renderCostPills(buyCost) : '<span class="io-pill out">无需消耗 ME 材料</span>');
+        : (hasCost ? renderCostPills(buyCost) : '<span class="io-pill out">无需消耗 ME 材料</span>');
 
       const usBtn = body.querySelector('#sqUseStockBtn');
       if (usBtn) { usBtn.disabled = held <= 0 || avail <= 0; usBtn.textContent = held > 0 && avail > 0 ? `用完库存 (${Math.min(held, avail)})` : '无库存'; }
@@ -2470,7 +2513,7 @@
       const cur = getLive();
       const avail = Math.max(0, 64 - cur.stack);
       const held = machStockOf(m.id, cur.vTier);
-      const mx = Math.min(avail, held + maxAffordableCount(unitCost, Math.max(0, avail - held)));
+      const mx = maxStack(cur,avail,held);
       if (mx >= 1) { qty = mx; patch(); }
     };
     body.querySelector('#sqFillBtn').onclick = () => {
@@ -2502,9 +2545,8 @@
       const cur = getLive();
       const addQty = Math.min(qty, Math.max(0, 64 - cur.stack));
       const held = machStockOf(m.id, cur.vTier);
-      const needBuy = Math.max(0, addQty - Math.min(addQty, held));
-      if (needBuy <= 0) { patch(); return; }
-      const buyCost = scaleCostMap(unitCost, needBuy);
+      const buyCost = stackCost(cur,addQty,held);
+      if (canAffordMap(buyCost)) { patch(); return; }
       openMissingCraftSheet(buyCost, `堆叠 +${addQty} · ${tObj.code} ${m.name}`, {
         kind: 'stack',
         nodeId,
@@ -2610,10 +2652,10 @@
     const batId = n.vTier >= 2 ? batteryItemForTier(n.vTier) : '';
     const batNeed = (n.vTier >= 2 && n.batLvl < 4) ? BAT_UPGRADE_STEP[n.batLvl + 1] : 0;
     const batCanUp = batNeed > 0 && stockOf(catalog.itemById[batId]?.idx) >= batNeed;
-    const hId = (m.kind === 'multi' && !isStorageMach(m) && n.vTier >= 2 && n.vTier < 11) ? energyHatchIdForTier(n.vTier) : '';
+    const hId = (m.kind === 'multi' && !isStorageMach(m) && n.vTier >= 2 && n.vTier < 11) ? powerPort(m,energyHatchIdForTier(n.vTier)) : '';
     const hNeed = Math.max(1, n.stack || 1);
     const hCanUp = hId && stockOf(catalog.itemById[hId]?.idx) >= hNeed;
-    return [n.id, n.mIdx, n.vTier, n.oreAuto, n.cpu ? 1 : 0, n.stack > 1 ? 1 : 0, n.batLvl || 0, batCanUp ? 1 : 0, n.dualHatch || 0, hCanUp ? 1 : 0, confirmRemoveNodeId === n.id ? 1 : 0, canUp ? 1 : 0, upCanCraft ? 1 : 0, upOk ? 1 : 0, repOkSig].join('/');
+    return [n.id, n.mIdx, n.vTier, (m.generator||m.boiler)?n.rIdx:0, n.oreAuto, n.cpu ? 1 : 0, n.stack > 1 ? 1 : 0, n.batLvl || 0, batCanUp ? 1 : 0, n.dualHatch || 0, hCanUp ? 1 : 0, confirmRemoveNodeId === n.id ? 1 : 0, canUp ? 1 : 0, upCanCraft ? 1 : 0, upOk ? 1 : 0, repOkSig].join('/');
   }
 
   function updateNodeSheetInPlace(n) {
@@ -2621,7 +2663,8 @@
     if (!body) return;
     const m = catalog.machines[n.mIdx];
     const r = n.rIdx >= 0 ? catalog.recipes[n.rIdx] : null;
-    const safeMode = Math.max(0, Math.min(MODE_META.length - 1, Number(n.mode) || 0));
+    const modes = modesFor(m);
+    const safeMode = Math.max(0, Math.min(modes.length - 1, Number(n.mode) || 0));
     const drillMult = m.id === 'ore_drill' ? oreDrillTierMult(effectiveTierOf(n, m)) : 1;
     const parallelTotal = Math.round(m.parallelBase * drillMult * (1 + n.pCores * 2) * n.stack);
     body.dataset.nodeKey = nodeKey(n);
@@ -2630,8 +2673,9 @@
 
     const setTxt = (id, txt) => { const el = document.getElementById(id); if (el && el.textContent !== txt) el.textContent = txt; };
     setTxt('liveRate', rateLabel(n));
+    if(m.generator||m.boiler)updateGeneration(n,m,r);
     setTxt('liveOrder', orderLabel(n));
-    setTxt('liveStatus', STATUS_TEXT[n.status]);
+    setTxt('liveStatus', machineStatus(n));
     const dot = document.getElementById('liveDot');
     if (dot) {
       const cls = 'dot dot-' + n.status;
@@ -2682,8 +2726,8 @@
       btn.classList.toggle('active', Number(btn.dataset.setPri) === n.pri);
     });
     if (m.kind === 'multi') {
-      setTxt('liveModeLabel', `WORK MODE // ${MODE_META[safeMode].name}`);
-      setTxt('liveModeDesc', MODE_META[safeMode].desc);
+      setTxt('liveModeLabel', `WORK MODE // ${modes[safeMode].name}`);
+      setTxt('liveModeDesc', modes[safeMode].desc);
       body.querySelectorAll('[data-set-mode]').forEach(btn => {
         btn.classList.toggle('active', Number(btn.dataset.setMode) === safeMode);
       });
@@ -2730,6 +2774,14 @@
   }
 
   function rateLabel(n) {
+    if(catalog.machines[n.mIdx].id==='fission_reactor'){
+      const recipe=catalog.recipes[n.rIdx];
+      const fuel=Object.keys(recipe?.in||{})[0];
+      const count=fuel?freeStockOf(catalog.itemById[fuel].idx):0;
+      const rate=n.cps*(recipe?.in[fuel]||1);
+      const left=rate>0?' · 按当前负载约 '+Math.ceil(count/rate)+' 秒':'';
+      return fmtEu(n.euFlow)+' EU/t · 可用 '+fmt(count)+' 棒 · '+Number(rate.toFixed(3))+' 棒/秒'+left;
+    }
     return `${fmt(n.cps)} 次/秒 · ${fmt(n.euFlow)} EU/t · ${fmt(n.steam)} mB/s`;
   }
 
@@ -2843,6 +2895,89 @@
     body.querySelectorAll('[data-jump-item]').forEach(b => b.onclick = () => openItemSheet(b.dataset.jumpItem));
   }
 
+  function updateGeneration(n,m,r) {
+    const panel=document.getElementById('genPanel');
+    if(!panel)return;
+    const show=(id,v)=>{
+      const el=panel.querySelector('#'+id);
+      if(el && el.textContent!==v)el.textContent=v;
+    };
+    const out=Math.max(0,m.boiler?n.steam:n.euFlow);
+    const format=m.boiler?fmt:fmtEu;
+    const load=n.rated>0?Math.min(100,out/n.rated*100):0;
+    show('genOutput',format(out));
+    show('genRated',n.rated?format(n.rated):'—');
+    show('genLoad',n.rated?Number(load.toFixed(1))+'%':'—');
+    panel.style.setProperty('--load',load+'%');
+    let remaining=Infinity;
+    for(const [id,q] of Object.entries(r?.in||{})){
+      const it=catalog.itemById[id], stock=freeStockOf(it.idx), rate=q*n.cps;
+      show('fuel'+it.idx,fmtAeQty(it,stock));
+      show('burn'+it.idx,rate>0?(it.fluid?fmtQtyMb(it,rate):Number(rate.toPrecision(3)))+'/秒':'—');
+      if(rate>0)remaining=Math.min(remaining,stock/rate);
+    }
+    show('genTime',Number.isFinite(remaining)?fmtDur(remaining):'—');
+  }
+
+  function mountGeneration(body,n,m,r,allowed){
+    const card=body.firstElementChild, head=card.firstElementChild;
+    const panel=document.createElement('section');
+    panel.id='genPanel';
+    panel.className='gen-panel'+(m.boiler?' gen-steam':'');
+    const inputs=Object.keys(r?.in||{}), outputs=Object.entries(r?.out||{}).filter(([id])=>id!=='steam');
+    panel.innerHTML=`
+      <div class="gen-line"><strong>${m.boiler?'STEAM / 蒸汽供应':'POWER / 并网发电'}</strong><span id="genStatus"></span></div>
+      <div class="gen-line gen-meter"><div><b id="genOutput"></b> ${m.boiler?'mB/s':'EU/t'}</div>
+        <div>额定 <b id="genRated"></b><br>负载 <b id="genLoad"></b></div></div>
+      <div class="gen-track"></div>
+      <div class="gen-line"><span>${esc(r?.name||'未选配方')}</span>${inputs.length?'<span>本机续航 <b id="genTime"></b></span>':''}</div>
+      ${inputs.length?'<div class="gen-feed"><span>原料</span><span>可用库存</span><span>实时消耗</span></div>':r?'光能输入 · 无需燃料':''}
+      ${inputs.map(id=>{
+        const it=catalog.itemById[id];
+        return `<div class="gen-feed"><b>${esc(it.name)}</b><span id="fuel${it.idx}"></span><span id="burn${it.idx}"></span></div>`;
+      }).join('')}
+      ${outputs.length?'<div class="gen-co">每轮联产 · '+outputs.map(([id,q])=>esc(catalog.itemById[id].name)+' ×'+fmt(q)).join(' / ')+'</div>':''}`;
+    panel.querySelector('#genStatus').append(head.querySelector('#liveDot'),head.querySelector('#liveStatus'));
+    panel.querySelector('.gen-meter>div').prepend(head.querySelector('img'));
+    head.classList.add('hidden');
+    card.prepend(panel);
+    const strip=document.createElement('div');
+    strip.className='gen-line gen-info';
+    strip.append(head.querySelector('.tier-chip'),head.querySelector('#liveParallel'));
+    panel.after(strip);
+    const cpu=card.querySelector('#linkCpu').parentElement;
+    cpu.classList.add('hidden');
+    cpu.nextElementSibling.classList.add('hidden');
+    body.querySelector('#programBtn').classList.add('hidden');
+    const mode=card.querySelector('#liveModeLabel')?.closest('.mode-wrap');
+    if(m.id==='fission_reactor')panel.after(mode);
+    else mode?.classList.add('hidden');
+    card.querySelectorAll('.mnt-row,#liveHatchDesc').forEach(el=>el.classList.add('hidden'));
+    const grid=document.createElement('button');
+    grid.className='btn primary';
+    grid.textContent='能源总览';
+    grid.onclick=()=>openPowerSheet();
+    const order=card.querySelector('#orderBtn');
+    order.before(grid);
+    order.classList.add('hidden');
+    if(outputs.length || m.boiler){
+      order.className='btn sm';
+      strip.after(order,head.querySelector('#liveOrder'));
+      order.textContent=m.boiler?'蒸汽库存订单':'联产库存订单';
+    }
+    strip.before(body.querySelector('#liveAlert'));
+    const options=body.querySelectorAll('[data-set-rec]');
+    if(options.length){
+      const label=options[0].previousElementSibling;
+      label.classList.add('hidden');
+      const fuels=document.createElement('div');
+      fuels.className='gen-options';
+      fuels.append(...options);
+      if(allowed.length>1)strip.before(fuels);
+    }
+    updateGeneration(n,m,r);
+  }
+
   function renderNodeSheet(nodeId, resetScroll = false) {
     const n = nodesById.get(nodeId);
     if (!n) { closeSheet(); return; }
@@ -2850,7 +2985,8 @@
     const r = n.rIdx >= 0 ? catalog.recipes[n.rIdx] : null;
     const tObj = catalog.tiers[Math.min(n.vTier, catalog.tiers.length - 1)];
     const thumb = GTSprites.getMachineThumbUrl(m, tObj.color);
-    const safeMode = Math.max(0, Math.min(MODE_META.length - 1, Number(n.mode) || 0));
+    const modes = modesFor(m);
+    const safeMode = Math.max(0, Math.min(modes.length - 1, Number(n.mode) || 0));
     const bodyElPrev = document.getElementById('sheetBody');
     const prevScrollTop = resetScroll ? 0 : (bodyElPrev ? bodyElPrev.scrollTop : 0);
 
@@ -2881,6 +3017,7 @@
     allowed.sort((a,b)=>Number(b.idx===n.rIdx)-Number(a.idx===n.rIdx));
     const recHtml = allowed.map(rec => {
       const cur = rec.idx === n.activeIdx;
+      if(m.generator||m.boiler)return `<button data-set-rec="${rec.id}" class="mode-btn ${cur?'active':''}">${esc(rec.name)}<small>${m.boiler?fmt(rec.out.steam/rec.dur)+' mB/s':fmtEu(-rec.eu)+' EU/t'} · 基础</small></button>`;
       const rt = catalog.tiers[Math.min(rec.tier, catalog.tiers.length - 1)];
       const baseSec = fmt(rec.eu<0 || rec.steam<0 ? rec.dur : Math.min(rec.dur,Math.sqrt(2*rec.dur)));
       const inIcons = Object.entries(rec.in).map(([id, q]) => {
@@ -2920,7 +3057,7 @@
           <div style="flex:1;min-width:0;">
             <div style="display:flex;align-items:center;flex-wrap:wrap;gap:5px;">
               <span id="liveDot" class="dot dot-${n.status}"></span>
-              <span id="liveStatus" class="card-title" style="font-size:13px;">${STATUS_TEXT[n.status]}</span>
+              <span id="liveStatus" class="card-title" style="font-size:13px;">${machineStatus(n)}</span>
               <span class="tier-chip" style="color:${tObj.color};">${effTier > n.vTier ? `${tObj.code}→${catalog.tiers[effTier]?.code} (4A)` : tObj.code}</span>
               ${n.ws ? '<span class="tag active mono">WS +15%</span>' : ''}
             </div>
@@ -2954,11 +3091,11 @@
         </div>
         ${m.kind==='multi'?`
           <div class="mode-wrap">
-            <div class="micro-code mono" id="liveModeLabel">WORK MODE // ${MODE_META[safeMode].name}</div>
-            <div class="mode-bar" role="group" aria-label="多方块工作模式">
-              ${MODE_META.map((mm, idx) => `<button data-set-mode="${idx}" class="mode-btn ${safeMode===idx?'active':''}">${mm.name}</button>`).join('')}
+            <div class="micro-code mono" id="liveModeLabel">WORK MODE // ${modes[safeMode].name}</div>
+            <div class="mode-bar" style="grid-template-columns:repeat(${modes.length},1fr)" role="group" aria-label="多方块工作模式">
+              ${modes.map((mm, idx) => `<button data-set-mode="${idx}" class="mode-btn ${safeMode===idx?'active':''}">${mm.name}</button>`).join('')}
             </div>
-            <div class="sub tnum" id="liveModeDesc">${MODE_META[safeMode].desc}</div>
+            <div class="sub tnum" id="liveModeDesc">${modes[safeMode].desc}</div>
           </div>
           <div class="card-row mnt-row">
             <div style="flex:1;min-width:0;">
@@ -2972,20 +3109,22 @@
           <select id="parallelCap" class="search-input" aria-label="并行上限">${[0,1,4,16].map(v=>`<option value="${v}" ${n.limit===v?'selected':''}>并行上限 · ${v||'全部'}${v?' 路':''}</option>`).join('')}</select>`:''}
         ${m.kind === 'multi' && n.vTier >= 2 && !isStorageMach(m) ? (() => {
           const tCode = catalog.tiers[n.vTier]?.code || '';
-          const hId = n.vTier >= 11 ? wirelessHatchIdForTier(n.vTier) : energyHatchIdForTier(n.vTier);
+          const hId = n.vTier >= 11 ? powerPort(m,wirelessHatchIdForTier(n.vTier)) : powerPort(m,energyHatchIdForTier(n.vTier));
           const hIt = catalog.itemById[hId];
           const needDual = Math.max(1, n.stack || 1);
           const haveH = hIt ? stockOf(hIt.idx) : 0;
           const canDual = haveH >= needDual;
           const nextTierObj = catalog.tiers[n.vTier + 1];
-          const gridModeDesc = n.vTier >= 11
+          const gridModeDesc = m.generator
+            ? (n.vTier>=11?'无线动力仓直连电网':tCode+' 动力仓输出'+(n.vTier>=7 && (n.vTier>m.minTier || Object.keys(m.cost).some(k=>k.startsWith('hatch_source')))?' · 激光源仓':''))
+            : n.vTier >= 11
             ? `无线能源仓直连（${tCode} 无限传电，无需双仓升压）`
             : (n.vTier >= 7 ? `激光靶仓 ${LASER_AMPS[n.vTier] || '1024A'} + ${tCode} 能源仓`
               : (n.vTier >= 5 ? `AE2 能源 P2P + ${tCode} 能源仓` : `${tCode} 常规能源仓`));
           const showDualBtn = n.vTier < 11 && n.vTier < m.maxTier && !n.dualHatch;
           return `<div class="bat-card${n.dualHatch ? ' full' : ''}" id="liveDualCard">
             <div class="card-row">
-              <span class="micro-code mono">POWER HATCH // ${n.vTier >= 11 ? '无线能源仓' : '双仓升压 (2×2A=4A)'}</span>
+              <span class="micro-code mono">${m.generator?'DYNAMO // 动力仓':'POWER HATCH // 能源仓'}</span>
               <span class="mono tnum" style="font-size:10.5px;font-weight:800;color:${n.dualHatch || n.vTier >= 11 ? 'var(--ok)' : 'var(--fg)'};">${n.vTier >= 11 ? 'WIRELESS' : (n.dualHatch ? `双仓 4A → ${nextTierObj?.code || ''}` : '单仓 2A')}</span>
             </div>
             <div class="sub">${gridModeDesc}${n.dualHatch ? ` · 已开启双仓升压（${n.dualHatch === 1 ? '造价内置' : '后装拆机/升压可退'}）` : ''}</div>
@@ -3060,6 +3199,7 @@
       ${recHtml}
     `;
 
+    if(m.generator||m.boiler)mountGeneration(body,n,m,r,allowed);
     refreshAlert(n);
     if (resetScroll) {
       body.scrollTop = 0;
@@ -3093,7 +3233,7 @@
     if (dualUpBtn) dualUpBtn.onclick = () => change('dualhatch');
     const dualAeBtn = body.querySelector('#dualAeBtn');
     if (dualAeBtn) dualAeBtn.onclick = () => {
-      const hId = energyHatchIdForTier(n.vTier);
+      const hId = powerPort(m,energyHatchIdForTier(n.vTier));
       openMissingCraftSheet({ [hId]: Math.max(1, n.stack || 1) }, `双仓升压 · ${m.name}`, null);
     };
     const batUpBtn = body.querySelector('#batUpBtn');
@@ -3556,7 +3696,7 @@
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
             <div style="text-align:right;flex-shrink:0;" class="tnum">
-              <div style="font-size:11px;font-weight:800;color:${stCol};">${STATUS_TEXT[n.status].slice(0,4)}</div>
+              <div style="font-size:11px;font-weight:800;color:${stCol};">${machineStatus(n).slice(0,4)}</div>
               <div class="sub mono" style="font-size:10.5px;">${bItem && [2,3].includes(n.status) ? (n.status===2?'缺 ':'满 ') + esc(bItem.name) : fmt(n.cps) + '/s'}</div>
             </div>
             <button type="button" class="btn sm line-locate-btn" data-locate-node="${n.id}" title="在工厂画布中定位">定位</button>
@@ -5018,7 +5158,7 @@
         <div class="manual-card">
           <h4>车间与贴墙加成 (WS)</h4>
           <ul>
-            <li>四个车间共用同一份 ME 仓储与管网，每区可扩建至 <strong>20×20</strong>。</li>
+            <li>四个车间共用同一份 ME 仓储与管网，每区初始 24×24，每次扩建边长增加 2 格，最大 <strong>40×40</strong>。</li>
             <li>同类机器或多方块紧邻摆放触发 <strong>WS</strong>：速度 +15%，能耗 -10%；鸿蒙之眼注入器紧邻鸿蒙之眼额外提速 45%。</li>
           </ul>
         </div>
@@ -5048,8 +5188,10 @@
           </ul>
         </div>
         <div class="manual-card">
-          <h4>能源仓、双仓升压与无线传电</h4>
+          <h4>动力仓、能源仓与无线传电</h4>
+          <p>发电机向电网输出。单方块内置输出，多方块使用动力仓，高阶机组可使用激光源仓和无线动力仓。用 24 号电路组装输出仓。裂变堆默认跟随负载，需要枯竭棒时可切换持续产棒。</p>
           <ul>
+            <li><strong>发电输出</strong>：发电多方块使用动力仓、激光源仓和无线动力仓。用 24 号电路装配输出仓。单方块发电机内置输出，锅炉接入蒸汽网。</li>
             <li><strong>双仓升压 (4A)</strong>：LV–UHV 用电多方块安装 2 个同级能源仓（2×2A = 4A），可等效跨 1 级电压运行高阶配方（如 EBF 内置双 LV 仓直接熔炼 MV 铝锭）。</li>
             <li><strong>供电演进</strong>：LV–UHV 常规能源仓 → EV–IV 接入 AE2 能源 P2P → LuV–UHV 换装激光靶仓（1024A → 65536A）→ <strong>UEV–MAX 无线能源仓</strong>无限直连，无需双仓。</li>
           </ul>
@@ -5100,6 +5242,7 @@
         <div class="manual-card">
           <h4>模式、维护与仓口</h4>
           <ul>
+            <li><strong>裂变堆</strong>：默认跟随负载，供电充足时节省燃料。为离心制钚可改用持续产棒，满电仍烧棒。电网总览中点击待机机组可切换。</li>
             <li><strong>工作模式</strong>：标准（均衡）、高速（160% 速 / 145% 耗 / 75% 并行）、节能（70% 速 / 65% 耗）、富集（85% 速 / 120% 耗 / 135% 副产概率）。</li>
             <li><strong>维护度</strong>：多方块运行会缓慢磨损；低于 60% 速度降至 85%、耗电升至 110%，点「检修」恢复 100%。</li>
             <li><strong>仓口等级</strong>：Lv.1 加 15% 并行与 5% 速度，Lv.2 加 35% 并行与 12% 速度（拆机返还）。</li>
@@ -5452,7 +5595,7 @@
       clearBrush();
       currentZone = parseInt(b.dataset.zone, 10);
       syncZoneTabs();
-      GTGrid.centerView(snap ? snap.zSz[currentZone] : 12);
+      GTGrid.centerView(snap ? snap.zSz[currentZone] : 24);
       renderHUD();
     });
     document.getElementById('expandZoneBtn').onclick = () => {
@@ -5494,7 +5637,7 @@
     };
     document.getElementById('zoomInBtn').onclick = () => GTGrid.zoomBy(1.18);
     document.getElementById('zoomOutBtn').onclick = () => GTGrid.zoomBy(0.84);
-    document.getElementById('centerBtn').onclick = () => GTGrid.centerView(snap ? snap.zSz[currentZone] : 12);
+    document.getElementById('centerBtn').onclick = () => GTGrid.centerView(snap ? snap.zSz[currentZone] : 24);
     document.getElementById('helpBtn').onclick = () => openManualSheet('basic');
     document.getElementById('pauseBtn').onclick = () => { bridgeCall('togglePause'); pollSnapshot(); };
     const hudPowerBtn = document.getElementById('hudPowerBtn');
@@ -5662,7 +5805,7 @@
           const tObj = catalog.tiers[Math.min(node.vTier, catalog.tiers.length - 1)];
           const stCls = node.status === 1 ? 'ok' : (node.status === 2 || node.status === 5 || node.status === 6 ? 'err' : (node.status === 3 || node.status === 4 ? 'warn' : ''));
           const bItem = node.bItem >= 0 ? catalog.items[node.bItem] : null;
-          html = `<div class="gt-head"><span class="mono">${esc(tObj.code)} · (${node.x},${node.y})</span><span class="gt-badge ${stCls}">${esc(STATUS_TEXT[node.status] || '')}</span></div>
+          html = `<div class="gt-head"><span class="mono">${esc(tObj.code)} · (${node.x},${node.y})</span><span class="gt-badge ${stCls}">${esc(machineStatus(node) || '')}</span></div>
             <div class="gt-title">${esc(m.name)}${node.stack > 1 ? ` ×${node.stack}` : ''}${node.cpu ? ' <span class="gt-me">ME</span>' : ''}</div>
             <div class="gt-sub">${r ? esc(r.name) : '未设置配方'} · <span class="mono tnum">${rateStr}/s</span></div>
             ${bItem && [2,3].includes(node.status) ? `<div class="gt-sub gt-alert">${node.status===2?'缺少':'满仓'}: ${esc(bItem.name)}</div>` : ''}`;
@@ -5702,7 +5845,7 @@
     });
 
     pollSnapshot();
-    GTGrid.centerView(snap ? snap.zSz[0] : 12);
+    GTGrid.centerView(snap ? snap.zSz[0] : 24);
 
     if (!tutAutoChecked) {
       tutAutoChecked = true;
