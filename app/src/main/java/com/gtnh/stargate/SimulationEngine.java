@@ -722,26 +722,26 @@ public final class SimulationEngine {
     }
 
     private String releaseAeCache(String itemId) {
-        if (this.aeCache == null) return ok("合成缓存为空", 0);
-        if (itemId == null || itemId.isEmpty() || "*".equals(itemId)) {
-            int count = 0;
-            for (int i = 0; i < numItems; i++) {
-                if (this.aeCache[i] > 1e-9d) {
-                    this.stock[i] += this.aeCache[i];
-                    this.aeCache[i] = 0.0d;
-                    count++;
-                }
+        if (aeCache == null) return ok("合成缓存为空", 0);
+        boolean all = itemId == null || itemId.isEmpty() || "*".equals(itemId);
+        Integer idx = all ? null : itemMap.get(itemId);
+        if (!all && idx == null) return err("未知物品");
+        int count = 0, remaining = 0;
+        for (int i = all ? 0 : idx; i < (all ? numItems : idx + 1); i++) {
+            if (aeCache[i] <= 1e-9) continue;
+            double room = Math.max(0, getStorageCap(i) - stock[i] - processor.reserved(i));
+            double transfer = Math.min(room, aeCache[i]);
+            if (transfer > 0) {
+                stock[i] += transfer;
+                aeCache[i] -= transfer;
+                count++;
             }
-            return ok(count > 0 ? "已释放全部 " + count + " 种缓存物品回 ME" : "合成缓存为空", count);
+            if (aeCache[i] > 1e-9) remaining++;
         }
-        Integer idx = itemMap.get(itemId);
-        if (idx == null) return err("未知物品");
-        double q = this.aeCache[idx];
-        if (q <= 1e-9d) return err("该物品不在合成缓存中");
-        this.stock[idx] += q;
-        this.aeCache[idx] = 0.0d;
-        String qTxt = this.itemFluid[idx] ? (Math.round(q) / 1000.0d) + " B" : "×" + (long) Math.floor(q);
-        return ok("已释放 " + itemIds[idx] + " " + qTxt + " 回 ME", idx);
+        if (count == 0 && remaining > 0) return err("ME 仓位不足，物品仍在缓存中");
+        if (count == 0) return all ? ok("合成缓存为空", 0) : err("该物品不在合成缓存中");
+        return ok("已释放 " + count + " 种物品回 ME" +
+            (remaining > 0 ? "，仓位不足，仍有 " + remaining + " 种留在缓存" : ""), all ? count : idx);
     }
 
     private String lockAeCache(String itemId, int qty) {
@@ -1560,10 +1560,9 @@ public final class SimulationEngine {
                 }
             }
             // Reserve inputs and output space in deterministic priority order.
-            // Hard AE2 protection: regular non-ME machines cannot consume CraftingCPU reserved items!
-            // (Items already in aeCache[] are physically separated from stock[] and completely untouchable.)
-            double[] available = new double[numItems];
-            for (int i = 0; i < numItems; i++) available[i] = Math.max(0.0, stock[i] - processor.reserved(i));
+            // Job inputs and locked cache are already outside stock. Incoming outputs
+            // reserve space in limitBatch, never subtract them from usable inputs.
+            double[] available = stock.clone();
             double[] occupied = stock.clone();
             available[steamItem] = Double.POSITIVE_INFINITY;
             boolean[] materialSteam = new boolean[size];

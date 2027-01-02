@@ -35,7 +35,7 @@ public final class FactoryTest {
         s.tick(1);eq(s.steamScale,.5);eq(get("steam"),0);eq(s.consRate[id("steam")],12);eq(furnace.euFlow,0);
         clear();var a=node("ore_drill","r_mine_basic");var b=node("ore_drill","r_mine_basic");
         var turbine=node("steam_turbine","r_gen_steam");
-        give("steam",10);s.tick(1);eq(a.steamFlow,-5);eq(b.steamFlow,-5);eq(turbine.euFlow,0);eq(get("steam"),0);
+        give("steam",10);s.tick(1);eq(a.steamFlow,b.steamFlow);check(a.steamFlow<0 && turbine.euFlow>0,"shared steam for machines and grid charging");eq(-a.steamFlow-b.steamFlow+2*turbine.euFlow,10);eq(get("steam"),0);
         clear();node("coal_boiler","r_boil_coal");give("coal",10);give("water",2000);
         for(int i=0;i<12;i++)node("ore_drill","r_mine_basic");
         s.tick(1);eq(s.steamSupply,240);eq(s.consRate[id("steam")],240);eq(get("steam"),0);
@@ -47,7 +47,7 @@ public final class FactoryTest {
             ok(s.program(dist.id,circuit,"{\"oil\":100}"));eq(s.recipes[dist.recipeIdx].circuit,circuit);
         }
         ok(s.program(dist.id,3,"{\"oil\":100}"));s.tick(1);
-        eq(get("sour_naphtha"),40.0/Math.sqrt(6));eq(get("sour_light_fuel"),0);eq(turbine.euFlow,24);eq(get("steam"),952);
+        eq(get("sour_naphtha"),40.0/Math.sqrt(6));eq(get("sour_light_fuel"),0);eq(turbine.euFlow,48);eq(get("steam"),904);
         var bend=node("bender","r_plate_copper");
         ok(s.program(bend.id,10,"{\"copper\":1}"));eq(bend.recipeIdx,s.recipeMap.get("r_bend_foil"));
         fail(s.program(bend.id,2,"{\"copper\":1}"));
@@ -73,9 +73,9 @@ public final class FactoryTest {
         give("hatch_energy",0);
         for(int k=0;k<ebf.costItems.length;k++)if(ebf.costItems[k]==id("hatch_energy"))give("hatch_energy",ebf.costQtys[k]);
         check(get("hatch_energy")>0,"EBF base hatch");
-        double[] beforeHatch=s.stock.clone();
+        give("hatch_energy_mv",0);double[] beforeHatch=s.stock.clone();
         fail(s.craftMachine("ebf",ebf.minTier+1,1));check(Arrays.equals(s.stock,beforeHatch),"overlap atomic");
-        give("hatch_energy",get("hatch_energy")+1);ok(s.craftMachine("ebf",ebf.minTier+1,1));eq(get("hatch_energy"),0);
+        give("hatch_energy_mv",1);ok(s.craftMachine("ebf",ebf.minTier+1,1));eq(get("hatch_energy"),0);eq(get("hatch_energy_mv"),0);
         clear();Arrays.fill(s.stock,1000);a=node("bender","r_plate_iron");a.stackCount=2;
         s.machineStock.put("bender|2",1);
         Arrays.fill(s.stock,0);
@@ -110,7 +110,7 @@ public final class FactoryTest {
         ok(s.craft("submit","iron_screw",10));ok(s.craft("submit","iron_plate",2));
         s.tick(.1);reload();
         for(int t=0;t<500;t++)s.tick(.1);
-        check(get("iron_screw")>=9.999,"recursive order");eq(get("iron_plate"),2);
+        check(s.totalAvail(id("iron_screw"))>=9.999,"recursive order");eq(s.totalAvail(id("iron_plate")),2);
         clear();a=node("bender","r_plate_iron");a.voltageTier=2;s.currentTier=3;
         fail(s.craft("upgrade","",a.id));
         give("circ_mv",2);fail(s.craft("upgrade","",a.id));
@@ -155,6 +155,17 @@ public final class FactoryTest {
         fail(s.craft("plan","dust_nickel",1));
         ok(s.craft("submit","washed_iron",1));
         fail(s.craft("mode","3",wash.id));
+        // Incoming iron plates occupy output space, not the free iron plates on hand.
+        clear();var maker=node("steam_compressor","r_plate_iron");
+        var sink=node("steam_compressor","r_casing_bronze_brick");
+        give("steam",10000);give("bronze_plate",20);give("iron_plate",2);give("iron",10);
+        ok(s.craft("link","",maker.id));ok(s.craft("submit:0","iron_plate",5));
+        s.tick(.1);check(sink.cyclesPerSec>0 && get("iron_plate")<2,"incoming must not block free inputs");
+        clear();int plate=id("iron_plate");double cap=s.getStorageCap(plate);
+        give("iron_plate",cap-2);s.aeCache[plate]=5;
+        ok(s.craft("cacheRelease","*",0));eq(get("iron_plate"),cap);eq(s.aeCache[plate],3);
+        fail(s.craft("cacheRelease","iron_plate",0));eq(s.aeCache[plate],3);
+        give("iron_plate",0);ok(s.craft("cacheRelease","iron_plate",0));eq(get("iron_plate"),3);
         // Stock requests use one free CPU per item, including after reload.
         clear();var ra=node("steam_compressor","r_plate_iron");var rb=node("steam_compressor","r_plate_iron");
         give("iron",30);give("steam",10000);
@@ -176,8 +187,8 @@ public final class FactoryTest {
         check(ra.cyclesPerSec>0 && rb.cyclesPerSec>0,"two workers");
         for(int h=0;h<500;h++)s.tick(.1);
         eq(get("iron_plate"),10);eq(get("iron"),20);
-        give("iron_plate",7);for(int h=0;h<200;h++)s.tick(.1);
-        eq(get("iron_plate"),10);eq(get("iron"),17);
+        s.aeCache[id("iron_plate")]=4;give("iron_plate",7);for(int h=0;h<200;h++)s.tick(.1);
+        eq(get("iron_plate"),10);eq(get("iron"),17);eq(s.aeCache[id("iron_plate")],4);
         ok(s.craft("restock:1","iron_plate",0));give("iron_plate",0);s.tick(1);eq(get("iron"),17);
         clear();ra=node("steam_compressor","r_plate_iron");rb=node("steam_compressor","r_plate_copper");
         ok(s.craft("link","",ra.id));ok(s.craft("link","",rb.id));
@@ -209,7 +220,7 @@ public final class FactoryTest {
         clear();s.currentTier=2;give("antimatter",100000);give("naq_fuel_5",100000);
         node("gtnl_artificial_star","r_gen_star");
         s.tick(1);check(s.euBuffer>0 && s.euBufferCap>0,"euBuffer charged");
-        s.nodes.clear();s.euBuffer=1000;
+        s.nodes.clear();s.euStorage=1000;
         var ebfNode=node("ebf","r_plate_iron");ebfNode.voltageTier=3;give("iron",100);
         s.tick(0.1);check(s.euBuffer<1000,"euBuffer discharged");
         // v1.8.0: deterministic priority allocation (high beats low on scarce input)
@@ -250,7 +261,7 @@ public final class FactoryTest {
         String v5save=s.exportSaveJson().replace("\"v\":6","\"v\":5").replace("\"cpu\":0,","");
         check(s.importSaveJson(v5save,false),"v5 import");
         for(int t=0;t<100;t++)s.tick(0.1);
-        check(get("iron_plate")>=1.999,"migrated job completed");
+        check(s.totalAvail(id("iron_plate"))>=1.999,"migrated job completed");
         // End-to-end progression smoke: Plat -> Rare -> Naq -> Stargate
         String[][] chain={
             {"r_plat_aqua","r_plat_dissolve","r_plat_nh4cl","r_plat_precip","r_plat_ingot"},
@@ -339,7 +350,8 @@ public final class FactoryTest {
             if(r.eu<0)node("oil_rig","r_pump_oil");
             else if(r.eu>0)node("gtnl_artificial_star","r_gen_star");
             s.tick(.1);
-            check(subject.cyclesPerSec>0,m.id+" "+r.id+" status "+subject.status);
+            if(r.id.startsWith("r_store_"))check(s.euStorCount==1 && s.euStorageCap>0,"passive grid storage");
+            else check(subject.cyclesPerSec>0,m.id+" "+r.id+" status "+subject.status);
             for(double v:s.stock)check(Double.isFinite(v)&&v>=0,"invalid inventory");
             for(int out:r.outItems)check(s.totalProduced[out]>0,r.id+" missing output");
             checked++;

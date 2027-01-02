@@ -515,8 +515,8 @@ final class CraftingCPU {
         StringJoiner out=new StringJoiner(",","[","]");
         rules.forEach((i,r)->{
             Job job=running(i);
-            String state=job!=null?"CPU #"+(job.cpu+1)+" 补货中":s.totalAvail(i)+EPS>=r.target?"已达标":
-                s.totalAvail(i)+reserved(i)+EPS>=r.target?"等待在途交付":r.status;
+            String state=job!=null?"CPU #"+(job.cpu+1)+" 补货中":s.stock[i]+EPS>=r.target?"已达标":
+                s.stock[i]+reserved(i)+EPS>=r.target?"等待在途交付":r.status;
             out.add("{\"item\":\""+MiniJson.escape(s.itemIds[i])+"\",\"target\":"+r.target+
                 ",\"limit\":"+r.limit+",\"incoming\":"+reserved(i)+",\"status\":\""+MiniJson.escape(state)+"\"}");
         });
@@ -543,7 +543,7 @@ final class CraftingCPU {
             int i=items.get(cursor++);
             Rule rule=rules.get(i);
             if(running(i)!=null)continue;
-            int qty=(int)Math.ceil(rule.target-s.totalAvail(i)-reserved(i)-EPS);
+            int qty=(int)Math.ceil(rule.target-s.stock[i]-reserved(i)-EPS);
             if(qty<=0){rule.status="等待检查";continue;}
             int cpu=pickBestCpu();
             if(!queues[cpu].isEmpty()){rule.status="等待空闲 CPU";cursor--;return;}
@@ -652,7 +652,8 @@ final class CraftingCPU {
             for (int i = 0; i < s.numItems; i++) {
                 double q = j.buffer[i];
                 if (q <= 0.0) continue;
-                double cached = s.depositAeCache(i, q);
+                // Keep stock requests accessible to ordinary machines. Manual orders remain protected.
+                double cached = j.workerLimit > 0 && i == j.item ? 0 : s.depositAeCache(i, q);
                 double leftover = q - cached;
                 if (leftover > 0.0) s.stock[i] += leftover;
             }

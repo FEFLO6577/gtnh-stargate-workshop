@@ -250,6 +250,9 @@
     const tps = Math.min(20, 1000 / Math.max(50, mspt));
     return { tps, mspt };
   }
+  function questAmount(it,got,need) {
+    return it.name+' '+fmtAeQty(it,Math.min(got,need))+' / '+fmtAeQty(it,need);
+  }
   function formatQuestPinProgress(q, ev) {
     const parts = [];
     for (const [id, qty] of Object.entries(q.req || {})) {
@@ -257,7 +260,7 @@
       if (!it) continue;
       const got = totalProdOf(it.idx);
       const ok = got + 1e-6 >= qty;
-      parts.push(`<span class="pq-chip ${ok ? 'ok' : ''}">${esc(it.name)} ${fmt(Math.min(got, qty))}/${fmt(qty)}</span>`);
+      parts.push(`<span class="pq-chip ${ok ? 'ok' : ''}">${esc(questAmount(it,got,qty))}</span>`);
     }
     for (const mid of (q.reqMach || [])) {
       const m = catalog.machineById[mid];
@@ -434,7 +437,7 @@
       e.stopPropagation();
       const res = bridgeCall('claimQuest', parseInt(b.dataset.pinQClaim, 10));
       toast(res.msg, res.ok ? 'ok' : 'err');
-      if (res.ok) { haptic(16); notifyTutorialAction('claim_quest'); pollSnapshot(); }
+      if (res.ok) { haptic(16); pollSnapshot(); notifyTutorialAction('claim_quest'); }
     });
     hud.querySelectorAll('[data-pin-q-open]').forEach(el => el.onclick = e => {
       if (e.target.closest('[data-pin-q-rm],[data-pin-q-claim]')) return;
@@ -837,6 +840,7 @@
     if (!Number.isFinite(b) || Math.abs(b) < 1e-6) return '0';
     const abs = Math.abs(b);
     const s = b < 0 ? '-' : '';
+    if (abs < 1000 && Number.isSafeInteger(Number(mb))) return String(b);
     if (abs >= 1000) return fmt(b);
     if (abs >= 100) return s + abs.toFixed(abs === Math.floor(abs) ? 0 : 1).replace(/\.0$/, '');
     if (abs >= 1) return s + abs.toFixed(2).replace(/\.?0+$/, '');
@@ -1023,9 +1027,10 @@
     }
     if (sheetKind === 'upgrade' && refreshUpgrade) refreshUpgrade();
     if (sheetKind === 'power') updatePowerSheetInPlace();
+    if(tutActive&&!sheetKind)refreshTutorialProgress();
     if(sheetKind==='stockRequest')refreshRequests();
     if(sheetKind==='ore')document.querySelectorAll('[data-ore-stock]').forEach(el=>{
-      const v=String(fmt(stockOf(+el.dataset.oreStock)));
+      const v=String(fmt(freeStockOf(+el.dataset.oreStock)));
       if(el.textContent!==v)el.textContent=v;
     });
     if (sheetKind === 'node' && selectedNodeId) {
@@ -1628,6 +1633,7 @@
     const modeTag = document.getElementById('brushModeTag');
     const activeBrush = !!(brushMachineId || movingNodeId);
     document.getElementById('app')?.classList.toggle('has-brush', activeBrush);
+    if(tutActive)renderTutorial();
     if (brushMachineId) {
       const m = catalog.machineById[brushMachineId];
       const held = machStockOf(brushMachineId, brushTier);
@@ -2649,7 +2655,7 @@
       <label><input type="checkbox" id="oreOn" ${n.oreAuto?'checked':''}> 自动轮换矿物配方</label>
       <div class="sub">在线每 10 tick（0.5 秒）轮换有料的矿物，缺水或产物满仓会跳过。相同原料优先使用手选配方。手动切换配方会退出自动模式。</div>
       <label>每种矿物保底量 <input type="number" id="oreKeep" min="0" max="100000000" step="1" style="width:8em" value="${n.oreKeep}"></label>
-      <div class="sub">保底仅限本机，不含水。黑名单仅对本机自动拉取生效。接入 ME 或绑定库存订单前需先关闭轮换。</div>
+      <div class="sub">显示可拉取库存，不含锁定缓存。保底仅限本机，不含水。黑名单仅对本机自动拉取生效。接入 ME 或绑定库存订单前需先关闭轮换。</div>
       </div>
       <div id="oreStages" class="filter-strip"></div>
       <div class="sub" id="oreHint"></div>
@@ -2668,7 +2674,7 @@
         const it=catalog.itemById[k],deny=blocked.has(k);
         return `<button class="btn ${deny?'danger':''}" style="height:auto;min-height:46px;white-space:normal" data-feed="${k}" aria-pressed="${deny}">
           <img class="item-icon sm" src="${GTSprites.getItemIconUrl(it,catalog.tiers[it.tier]?.color)}">
-          <span>${esc(it.name)} × <b data-ore-stock="${it.idx}">${fmt(stockOf(it.idx))}</b><br>${deny?'禁止拉取':'允许拉取'}</span></button>`;
+          <span>${esc(it.name)} × <b data-ore-stock="${it.idx}">${fmt(freeStockOf(it.idx))}</b><br>${deny?'禁止拉取':'允许拉取'}</span></button>`;
       }).join('');
       el('feedList').querySelectorAll('[data-feed]').forEach(b=>b.onclick=()=>{
         const k=b.dataset.feed;blocked.has(k)?blocked.delete(k):blocked.add(k);refresh();
@@ -3144,7 +3150,7 @@
       const it=catalog.itemById[r.item];
       if(!it)return '';
       return `<button class="btn" data-request-id="${esc(it.id)}" style="text-align:left;width:100%;height:auto;white-space:normal">
-        ${esc(it.name)} · ${fmtAeQty(it, stockOf(it.idx))} / ${fmtAeQty(it, r.target)} · 在途 ${fmtAeQty(it, r.incoming)}
+        ${esc(it.name)} · ${fmtAeQty(it, freeStockOf(it.idx))} / ${fmtAeQty(it, r.target)} · 在途 ${fmtAeQty(it, r.incoming)}
         <br>并行 ${r.limit} · ${esc(r.status)}</button>`;
     }).join('')||'<div class="sub">暂未设置库存请求</div>';
     if(box._rows!==rows){box.innerHTML=rows;box._rows=rows;}
@@ -3154,7 +3160,7 @@
     openSheet('ME · 库存请求','stockRequest');
     const body=document.getElementById('sheetBody');
     body.innerHTML=`<div class="card">
-      <div class="sub">低于目标自动补差额，计入所有 CPU 在途产物与 AE2 缓存。流体优先按 <b>B</b> 设置与显示（1 B = 1000 mB）。</div>
+      <div class="sub">按可用库存和在途量补差，成品直接供产线使用。锁定缓存不计入目标。流体优先按 <b>B</b> 设置与显示（1 B = 1000 mB）。</div>
       <input id="reqSearch" type="search" class="search-input" placeholder="搜索物品、ID 或化学式">
       <select id="reqItem" class="search-input" aria-label="请求物品"></select>
       <div class="grid-2">
@@ -3194,8 +3200,8 @@
       const target=stop?0:(isFluid?Math.round(raw*1000):raw);
       const limit=stop?1:el('reqLimit').valueAsNumber;
       const maxT=isFluid?2000000000:100000000;
-      if(!pick.value||!Number.isFinite(raw)||(!stop&&(!Number.isInteger(target)||target<1||target>maxT))||!Number.isInteger(limit)||limit<1||limit>64)
-        return toast(isFluid?'请输入 0.001–2,000,000 B 的有效目标和 1–64 并行数':'请输入有效目标和 1–64 的整数并行数','err');
+      if(!pick.value||(!stop&&(!Number.isFinite(raw)||(isFluid&&Math.abs(raw*1000-target)>1e-6)||!Number.isInteger(target)||target<1||target>maxT))||!Number.isInteger(limit)||limit<1||limit>64)
+        return toast(isFluid?'目标为 0.001–2,000,000 B，最多三位小数，并行数 1–64':'请输入有效目标和 1–64 的整数并行数','err');
       const result=bridgeCall('craft','restock:'+limit,pick.value,target);
       toast(result.msg,result.ok?'ok':'err');
       if(result.ok){pollSnapshot();sync();refreshRequests();}
@@ -4131,7 +4137,7 @@
       const raw=Number(el('count').value);
       const qty=isFluid?Math.round(raw*1000):raw;
       const maxQ=isFluid?2000000000:1e8;
-      if(!Number.isFinite(raw)||!Number.isInteger(qty)||qty<1||qty>maxQ)
+      if(!Number.isFinite(raw)||(isFluid&&Math.abs(raw*1000-qty)>1e-6)||!Number.isInteger(qty)||qty<1||qty>maxQ)
         return toast(isFluid?'流体请输入 0.001 至 2,000,000 B（精确到 0.001 B）':'请输入 1 至 1 亿的整数','err');
       const result=bridgeCall('craft',(submit?'submit':'plan')+':'+aeSelectedCpu,select.value,qty);
       if(submit&&result.ok){
@@ -4475,7 +4481,17 @@
       return ev;
     });
     const qKey = [questChapterId, showSavePanel ? 1 : 0, window.__selQuestId || '', pinnedQuestIds.join(','), evals.map(e => (e.done ? 2 : e.ready ? 1 : 0)).join(''), snap.tier].join('|');
-    if (!force && qKey === __lastQuestKey && box.querySelector('.bqt-canvas')) return;
+    if (!force && qKey === __lastQuestKey && box.querySelector('.bqt-canvas')) {
+      // Refresh counters without rebuilding the task tree or losing touch focus.
+      box.querySelectorAll('[data-quest-progress]').forEach(el=>{
+        const it=catalog.itemById[el.dataset.questProgress],need=Number(el.dataset.need);
+        const got=totalProdOf(it.idx);
+        const label=questAmount(it,got,need);
+        if(el.textContent!==label)el.textContent=label;
+        el.parentElement.classList.toggle('ok',got+1e-6>=need);
+      });
+      return;
+    }
     __lastQuestKey = qKey;
     window.__lastRenderedQuestCh = questChapterId;
 
@@ -4694,7 +4710,7 @@
         const it = catalog.itemById[id];
         const got = totalProdOf(it.idx);
         const ok = got + 1e-6 >= qty;
-        return `<span class="io-pill tnum ${ok ? 'ok' : ''}"><img class="item-icon sm" src="${GTSprites.getItemIconUrl(it, catalog.tiers[it.tier]?.color)}" alt="" /><span>${esc(it.name)} ${fmt(Math.min(got, qty))}/${fmt(qty)}</span></span>`;
+        return `<span class="io-pill tnum ${ok ? 'ok' : ''}"><img class="item-icon sm" src="${GTSprites.getItemIconUrl(it, catalog.tiers[it.tier]?.color)}" alt="" /><span data-quest-progress="${esc(id)}" data-need="${qty}">${esc(questAmount(it,got,qty))}</span></span>`;
       }).join('');
       const machPills = reqMach.map(mid => {
         const m = catalog.machineById[mid];
@@ -4785,7 +4801,7 @@
     box.querySelectorAll('[data-claim-q]').forEach(b => b.onclick = () => {
       const res = bridgeCall('claimQuest', parseInt(b.dataset.claimQ, 10));
       toast(res.msg, res.ok ? 'ok' : 'err');
-      if (res.ok) { haptic(16); notifyTutorialAction('claim_quest'); pollSnapshot(); }
+      if (res.ok) { haptic(16); pollSnapshot(); notifyTutorialAction('claim_quest'); }
     });
 
     box.querySelectorAll('[data-jump-build]').forEach(b => b.onclick = () => {
@@ -4823,11 +4839,17 @@
           <button id="doImpBtn" class="btn primary">确认导入</button>
         `;
         document.getElementById('doImpBtn').onclick = () => {
-          const txt = (document.getElementById('impBox').value || '').trim();
-          if (!txt) return;
+          const txt = document.getElementById('impBox').value.replace(/[\s\u200b\ufeff]/g,'');
+          if (!txt) return toast('请先粘贴存档码','err');
+          try {
+            const data=JSON.parse(atob(txt));
+            if(!Array.isArray(data?.nd)||!data.st)return toast('存档缺少设备或库存数据','err');
+          } catch {
+            return toast('存档码不完整或含无效字符，请从原文件重新复制全文','err');
+          }
           const ok = bridgeCall('importBase64', txt);
           toast(ok ? '存档已导入' : '存档码格式无效', ok ? 'ok' : 'err');
-          if (ok) { closeSheet(); pollSnapshot(); }
+          if (ok) { tutActive=false;clearBrush();closeSheet();pollSnapshot();renderTutorial();startTutorial(false); }
         };
       };
 
@@ -4963,7 +4985,7 @@
           <ul>
             <li>建造、升压、替换或升级缺料时点「AE 补料」，按共享库存一次批量核算；若缺前置可点击「串联补齐前置」。</li>
             <li>打开机器「样板锁」后，该机器仅向 ME 提供当前手选配方。</li>
-            <li>「ME 仓储 → 库存请求」按目标自动补差额（同时计入在途产物与 AE2 缓存）。</li>
+            <li>「ME 仓储 → 库存请求」按目标自动补差额（计入在途量，排除锁定缓存，补货成品可供普通机器使用）。</li>
           </ul>
         </div>
       `;
@@ -5040,46 +5062,74 @@
     };
   }
 
-  /* ---------- Gentle 6-Step Onboarding ---------- */
+  // Optional shortcuts only open a view; building still requires confirmation.
   const TUT_STEPS = [
-    {
-      title: '1/6 · 开局蒸汽与贴墙联动',
-      body: '主工业区已运行蒸汽产线（锅炉按原版 1:160 产汽）。点击任意机器可改配方、调优先级或搬迁，同类机器紧邻触发 <b>WS</b> 提速省电。',
-      cta: '下一条',
-    },
-    {
-      title: '2/6 · 独立机器库存与批量建造',
-      body: '点左下角「建造机器」支持批量制造入库、一键堆叠（上限 ×64）与无损拆出。机器单独保存、<b>不占 ME 库存</b>，有库存会自动置顶。',
-      cta: '下一条',
-    },
-    {
-      title: '3/6 · 电池箱储能与双仓升压',
-      body: '进入 LV 后点击顶栏电网条可看总览。每台节点自带电池箱并可配公共电池箱 / LSC；用电多方块装<b>双能源仓 (4A)</b>可等效升压 1 级。',
-      cta: '下一条',
-    },
-    {
-      title: '4/6 · AE2 防抢料缓存与流体 B 单位',
-      body: '接入 ME 后可在「ME仓储 → 自动合成」并发下单（最高 64 核 / 16384x / 16G 缓存），成品自动锁入缓存防抢料。流体统一为 <b>mB</b>（<b>1000 mB = 1 B</b>），AE 优先按 <b>B</b> 显示与下单。',
-      cta: '下一条',
-    },
-    {
-      title: '5/6 · 独立 NEI 配方浏览器',
-      body: '侧栏第 4 页「NEI」（快捷键 <b>4</b>）支持左键/<b>R</b> 查配方、右键/<b>U</b> 查用途、<b>A</b> 存书签、<b>@模组</b> 筛选，缺料可直接点「AE 补齐」。',
-      cta: '下一条',
-    },
-    {
-      title: '6/6 · 112 项任务书与速查手册',
-      body: '「任务书」已结合原版扩写至 112 项，可点 <b>☆ 追踪</b> 固定到工厂左上角并随时领奖；右上角 <b>?</b> 可随时查阅完整机制与 PC 快捷键。',
-      cta: '好，开始玩',
-    },
+    {title:'先看焦炉', machine:'coke_oven', action:'定位焦炉',
+      body:'开局已有 6 组机器。供水、烧汽、采矿和冶炼会自动运行。点焦炉看煤炭如何变成焦炭，关闭面板后继续。'},
+    {title:'领取第一份补给', quest:'q_st_coke', action:'打开任务',
+      body:'任务看累计产量，领取不会扣材料。焦炭达 16、铁达 24 后可以直接领取。暂停时请先恢复运行。'},
+    {title:'给第二项任务准备红石矿', build:'ore_drill', recipe:'r_mine_red_sul', action:'放置供应站',
+      body:'保留原有供水和采矿。另建一台<b>自动原料供应站</b>，教程已预选「红石/硫/金/镍矿脉」。点空地后还需确认放置。'},
+    {title:'把红石矿加工成红石', build:'steam_macerator', recipe:'r_smelt_extra', action:'放置研磨机',
+      body:'建造<b>蒸汽研磨机</b>，已预选「红石/金/镍精炼」。每轮消耗红石矿、金矿和镍矿各 2，产出 6 红石。'},
+    {title:'生产 8 份红石合金', build:'steam_furnace', recipe:'r_alloy_red', action:'放置合金熔炉',
+      body:'新建一台<b>蒸汽合金熔炉</b>，已预选「冶炼红石合金」。共需 4 铜和 16 红石。初始青铜已够任务使用。'},
+    {title:'领取补给，继续下一条产线', quest:'q_st_bronze', action:'打开任务',
+      body:'在任务书点 ☆ 追踪查看进度。缺原料时到 NEI 查配方，机器停工时到「产线 → 仅看瓶颈」排查。右上角 ? 可重看教程。'},
   ];
+
+  function tutorialShortcut(step){
+    if(step.quest){
+      const q=catalog.questById[step.quest];
+      if(evalQuestState(q,q.idx).ready){
+        const res=bridgeCall('claimQuest',q.idx);
+        toast(res.msg,res.ok?'ok':'err');
+        pollSnapshot();
+        if(res.ok)notifyTutorialAction('claim_quest');
+        return;
+      }
+      questChapterId=q.ch;window.__selQuestId=q.id;showSavePanel=false;
+      switchTab('quests');
+      return;
+    }
+    if(step.build){
+      const m=catalog.machineById[step.build];
+      if(!machStockOf(m.id,0)&&!canAffordMap(modelCost(m,0))){
+        resetBuild();build.tier='0';buildQuery=m.name;openBuildSheet();return;
+      }
+      clearBrush();switchTab('grid');
+      brushMachineId=m.id;brushTier=0;brushRecipeId=step.recipe;
+      syncBrushBanner();
+      return;
+    }
+    const n=[...nodesById.values()].find(n=>catalog.machines[n.mIdx].id===step.machine);
+    if(!n){toast('未找到焦炉，可在建造目录中搜索','err');return;}
+    currentZone=n.zone;syncZoneTabs();switchTab('grid');
+    GTGrid.focusNode(n,catalog.machines[n.mIdx]);
+    notifyTutorialAction('inspect_node',n);
+    openNodeSheet(n.id);
+  }
+
+  function refreshTutorialProgress(){
+    const step=TUT_STEPS[tutStep],el=document.getElementById('tutProgress');
+    if(!el||!step?.quest)return;
+    const q=catalog.questById[step.quest],state=evalQuestState(q,q.idx);
+    const label=state.done?'已领取':Object.entries(q.req).map(([id,need])=>{
+      const it=catalog.itemById[id];return questAmount(it,totalProdOf(it.idx),need);
+    }).join(' · ');
+    if(el.textContent!==label)el.textContent=label;
+    const btn=document.getElementById('tutAction');
+    const title=state.ready?'领取补给':step.action;
+    if(btn.textContent!==title)btn.textContent=title;
+  }
 
   function clearTutPulse() {
     document.querySelectorAll('.tut-pulse').forEach(el => el.classList.remove('tut-pulse'));
   }
 
   function startTutorial(force) {
-    if (!force && (localStorage.getItem('gtnh_tut_done') === '1' || (snap && snap.tut))) return;
+    if(force)clearBrush();
+    if (!force && (snap?.tut || (!hasNative && localStorage.getItem('gtnh_tut_done') === '1'))) return;
     tutActive = true;
     tutStep = 0;
     renderTutorial();
@@ -5089,21 +5139,36 @@
     tutActive = false;
     clearTutPulse();
     document.getElementById('tutCoach').classList.add('hidden');
+    document.getElementById('app')?.classList.remove('has-tut');
     localStorage.setItem('gtnh_tut_done', '1');
     bridgeCall('setTutorialDone', true);
     if (!silent) toast('右上角 ? 可随时查看速查', 'ok');
   }
 
-  function notifyTutorialAction() {}
+  function notifyTutorialAction(event,n) {
+    if(!tutActive)return;
+    const step=TUT_STEPS[tutStep];
+    if(event==='place_machine' && step.recipe && step.recipe===brushRecipeId && step.build===brushMachineId ||
+       event==='inspect_node' && step.machine && catalog.machines[n.mIdx].id===step.machine ||
+       event==='claim_quest' && step.quest && snap.qDone[catalog.questById[step.quest].idx]===1){
+      if(++tutStep===TUT_STEPS.length)finishTutorial(false);
+      else renderTutorial();
+    }
+  }
 
   function renderTutorial() {
     const coach = document.getElementById('tutCoach');
     clearTutPulse();
-    if (!tutActive || sheetKind) { coach.classList.add('hidden'); return; }
+    if (!tutActive || sheetKind || brushMachineId || movingNodeId) {
+      coach.classList.add('hidden');
+      document.getElementById('app')?.classList.remove('has-tut');
+      return;
+    }
     const step = TUT_STEPS[tutStep];
     if (!step) { finishTutorial(true); return; }
 
     coach.classList.remove('hidden');
+    document.getElementById('app')?.classList.add('has-tut');
     coach.classList.remove('pos-top');
     coach.innerHTML = `
       <div class="tut-head">
@@ -5114,12 +5179,16 @@
         <button id="tutSkipBtn" class="sub" style="font-size:11px;padding:2px 6px;">先自己逛</button>
       </div>
       <div class="tut-body">${step.body}</div>
+      <div id="tutProgress" class="sub tnum"></div>
       <div class="tut-actions">
         <button id="tutPrevBtn" class="btn sm" ${tutStep === 0 ? 'disabled' : ''}>上一条</button>
-        <button id="tutNextBtn" class="btn sm primary">${esc(step.cta)}</button>
+        <button id="tutAction" class="btn sm">${esc(step.action)}</button>
+        <button id="tutNextBtn" class="btn sm primary">${tutStep===TUT_STEPS.length-1?'完成':'下一条'}</button>
       </div>
     `;
 
+    document.getElementById('tutAction').onclick=()=>tutorialShortcut(step);
+    refreshTutorialProgress();
     document.getElementById('tutSkipBtn').onclick = () => finishTutorial(true);
     document.getElementById('tutPrevBtn').onclick = () => {
       if (tutStep > 0) { tutStep--; renderTutorial(); }
@@ -5273,7 +5342,7 @@
       },
       onNodeTap: (n) => {
         haptic(6);
-        notifyTutorialAction('inspect_node');
+        notifyTutorialAction('inspect_node',n);
         openNodeSheet(n.id);
       },
       onHover: (info) => renderGridTooltip(info),
@@ -5309,9 +5378,10 @@
       toast(res.msg, res.ok ? 'ok' : 'err');
       if (res.ok) {
         haptic(10);
+        const guided=placing && tutActive && TUT_STEPS[tutStep]?.recipe===prevR && TUT_STEPS[tutStep]?.build===prevM;
         if (placing) notifyTutorialAction('place_machine');
         pollSnapshot();
-        if (placing && machStockOf(prevM, prevT) > 0) {
+        if (placing && !guided && machStockOf(prevM, prevT) > 0) {
           brushMachineId = prevM;
           brushTier = prevT;
           brushRecipeId = prevR;

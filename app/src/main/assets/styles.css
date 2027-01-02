@@ -542,6 +542,10 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 #app.has-brush .toast-layer {
   bottom: 138px;
 }
+#app.has-tut .toast-layer {
+  top: 102px;
+  bottom: auto;
+}
 .toast-pill {
   width: fit-content; max-width: 100%; padding: 7px 12px;
   background: #141517; color: #ecece6;
@@ -3040,4 +3044,5 @@ html.is-qt .hud-actions {
 #app.has-brush .tut-coach { bottom: 138px; }
 @media (orientation: landscape) and (min-width: 640px) {
   #app.has-brush .tut-coach { bottom: 92px; }
+  #app.has-tut .toast-layer { top: 84px; bottom: auto; }
 }
