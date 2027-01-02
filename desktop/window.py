@@ -225,6 +225,15 @@ class Window(QWidget):
             self.showFullScreen()
 
     def eventFilter(self,obj,e):
+        # Chromium dispatches these to an internal child of the web view.
+        if e.type()==QEvent.Type.Wheel and e.modifiers() & Qt.ControlModifier:
+            e.accept()
+            return True
+        if e.type() in (QEvent.Type.ShortcutOverride,QEvent.Type.KeyPress,QEvent.Type.KeyRelease):
+            if e.modifiers() & Qt.ControlModifier and e.key() in (
+                    Qt.Key_Plus, Qt.Key_Equal, Qt.Key_Minus, Qt.Key_Underscore, Qt.Key_0):
+                e.accept()
+                return True
         if e.type() not in (QEvent.Type.MouseButtonPress,QEvent.Type.MouseButtonDblClick,QEvent.Type.MouseMove):
             return False
         if obj is self and not (self.isMaximized() or self.isFullScreen()):

@@ -64,9 +64,33 @@ public final class FactoryTest {
         clear();a=node("coal_boiler","r_boil_coal");a.stackCount=2;
         fail(s.replaceMachine(a.id,"tst_solar_boiler"));eq(get("bronze"),0);
         Arrays.fill(s.stock,1000);ok(s.replaceMachine(a.id,"tst_solar_boiler"));
-        eq(a.recipeIdx,s.recipeMap.get("r_boil_solar"));ok(s.removeNode(a.id));eq(get("steel"),1000);eq(get("bronze"),1012);
+        eq(a.recipeIdx,s.recipeMap.get("r_boil_solar"));ok(s.removeNode(a.id));eq(s.getMachineStock("tst_solar_boiler",0),2);ok(s.salvageMachine("tst_solar_boiler",0,2));eq(get("steel"),1000);eq(get("bronze"),1012);
         clear();Arrays.fill(s.stock,100);ok(s.placeMachine(0,0,0,"bender","r_plate_iron",3));
-        a=s.nodes.get(0);ok(s.addStackCopy(a.id));eq(get("circ_mv"),96);reload();ok(s.removeNode(a.id));eq(get("circ_mv"),100);
+        a=s.nodes.get(0);ok(s.addStackCopy(a.id));eq(get("circ_mv"),96);reload();ok(s.removeNode(a.id));eq(s.getMachineStock("bender",3),2);
+        reload();ok(s.salvageMachine("bender",3,2));eq(get("circ_mv"),100);
+        clear();Arrays.fill(s.stock,1000);
+        var ebf=s.machines[s.machineMap.get("ebf")];
+        give("hatch_energy",0);
+        for(int k=0;k<ebf.costItems.length;k++)if(ebf.costItems[k]==id("hatch_energy"))give("hatch_energy",ebf.costQtys[k]);
+        check(get("hatch_energy")>0,"EBF base hatch");
+        double[] beforeHatch=s.stock.clone();
+        fail(s.craftMachine("ebf",ebf.minTier+1,1));check(Arrays.equals(s.stock,beforeHatch),"overlap atomic");
+        give("hatch_energy",get("hatch_energy")+1);ok(s.craftMachine("ebf",ebf.minTier+1,1));eq(get("hatch_energy"),0);
+        clear();Arrays.fill(s.stock,1000);a=node("bender","r_plate_iron");a.stackCount=2;
+        s.machineStock.put("bender|2",1);
+        Arrays.fill(s.stock,0);
+        fail(s.addStackCopy(a.id,2));fail(s.addStackCopy(a.id,63));fail(s.addStackCopy(a.id,0));
+        eq(s.getMachineStock("bender",2),1);eq(a.stackCount,2);
+        check(Arrays.equals(s.stock,new double[s.stock.length]),"failed mixed stack charged stock");
+        Arrays.fill(s.stock,1000);
+        ok(s.addStackCopy(a.id,2));eq(s.getMachineStock("bender",2),0);eq(a.stackCount,4);
+        ok(s.unstackNode(a.id,2));eq(s.getMachineStock("bender",2),2);
+        s.machineStock.put("bender|2",9999);double[] beforeCap=s.stock.clone();
+        fail(s.craftMachine("bender",2,1));fail(s.unstackNode(a.id,1));fail(s.removeNode(a.id));
+        check(Arrays.equals(s.stock,beforeCap)&&a.stackCount==2,"full machine stock");
+        ok(s.salvageMachine("bender",2,1));ok(s.unstackNode(a.id,1));eq(s.getMachineStock("bender",2),9999);
+        ok(s.craft("pending","[{\"kind\":\"craft\"}]",0));reload();
+        check(s.getSnapshotJson().contains("\\\"craft\\\""),"pending roundtrip");
         clear();a=node("macerator","r_smelt_basic");node("gtnl_steam_circuit","r_circ_lv").voltageTier=4;
         String old=s.exportSaveJson().replace("\"v\":6","\"v\":2").replace(",\"legacy\":0","").replace(",\"mode\":0","").replace(",\"pri\":1","").replace(",\"mnt\":1000","").replace(",\"hatch\":0","").replace(",\"plock\":false","");
         check(s.importSaveJson(old,false),"v2 import");eq(s.nodes.get(1).voltageTier,0);check(!s.nodes.get(0).enabled,"unsafe migrated recipe");
@@ -131,6 +155,39 @@ public final class FactoryTest {
         fail(s.craft("plan","dust_nickel",1));
         ok(s.craft("submit","washed_iron",1));
         fail(s.craft("mode","3",wash.id));
+        // Stock requests use one free CPU per item, including after reload.
+        clear();var ra=node("steam_compressor","r_plate_iron");var rb=node("steam_compressor","r_plate_iron");
+        give("iron",30);give("steam",10000);
+        ok(s.craft("link","",ra.id));ok(s.craft("link","",rb.id));
+        fail(s.craft("restock:0","iron_plate",10));fail(s.craft("restock:65","iron_plate",10));
+        ok(s.craft("submit:0","iron_plate",4));
+        ok(s.craft("restock:1","iron_plate",10));s.tick(.1);eq(get("iron"),20);
+        check(s.getSnapshotJson().contains("\"cpu\":1,\"id\":1,\"item\":"+id("iron_plate")+",\"qty\":6.0"),"use idle CPU and count incoming");
+        reload();s.tick(.5);eq(get("iron"),20);
+        ok(s.craft("cancel:1","",1));s.tick(.5);
+        check(s.getSnapshotJson().contains("\"requests\":[]"),"cancel disables replenishment");
+        ok(s.craft("cancel:0","",1));
+        clear();ra=node("steam_compressor","r_plate_iron");rb=node("steam_compressor","r_plate_iron");
+        ok(s.craft("link","",ra.id));ok(s.craft("link","",rb.id));
+        ok(s.craft("restock:1","iron_plate",10));s.tick(.5);
+        give("iron",30);give("steam",10000);s.tick(.5);
+        check((ra.cyclesPerSec>0) != (rb.cyclesPerSec>0),"one worker");
+        ok(s.craft("restock:2","iron_plate",10));s.tick(.1);
+        check(ra.cyclesPerSec>0 && rb.cyclesPerSec>0,"two workers");
+        for(int h=0;h<500;h++)s.tick(.1);
+        eq(get("iron_plate"),10);eq(get("iron"),20);
+        give("iron_plate",7);for(int h=0;h<200;h++)s.tick(.1);
+        eq(get("iron_plate"),10);eq(get("iron"),17);
+        ok(s.craft("restock:1","iron_plate",0));give("iron_plate",0);s.tick(1);eq(get("iron"),17);
+        clear();ra=node("steam_compressor","r_plate_iron");rb=node("steam_compressor","r_plate_copper");
+        ok(s.craft("link","",ra.id));ok(s.craft("link","",rb.id));
+        give("iron",20);give("copper",20);give("steam",10000);
+        ok(s.craft("restock:1","iron_plate",10));ok(s.craft("restock:1","copper_plate",10));
+        s.tick(.1);eq(get("iron"),10);eq(get("copper"),10);
+        check(s.getSnapshotJson().contains("CPU #1 补货中")&&s.getSnapshotJson().contains("CPU #2 补货中"),"independent CPUs");
+        reload();s.tick(.5);eq(get("iron"),10);eq(get("copper"),10);
+        ok(s.craft("restock:1","iron_plate",0));s.tick(.5);
+        eq(get("iron")+get("iron_plate"),20);eq(get("copper"),10);
         // v1.8.0: 4-CPU concurrent crafting, shared reservation, pattern lock
         clear();var c1=node("steam_compressor","r_plate_iron");var c2=node("steam_compressor","r_plate_iron");
         give("iron",10);give("steam",10000);
@@ -140,7 +197,7 @@ public final class FactoryTest {
         ok(s.craft("submit:1","iron_plate",6));eq(get("iron"),0);
         s.tick(0.5);
         check(c1.cyclesPerSec>0 || c2.cyclesPerSec>0,"cpu active");
-        ok(s.craft("cancel:0","",1));eq(get("iron")+get("iron_plate"),4.0);
+        ok(s.craft("cancel:0","",1));fail(s.craft("cancel:0","",1));eq(get("iron")+get("iron_plate"),4.0);
         check(get("iron_plate")>0,"partial output refunded on cancel");
         reload();ok(s.craft("cancel:1","",1));check(get("iron")+get("iron_plate")>=9.999,"cpu cancel refund");
         // Pattern lock restricts machine to selected recipe only
@@ -224,6 +281,53 @@ public final class FactoryTest {
             String queue=s.getSnapshotJson(),cancel=s.craft("cancel","",1);
             Files.writeString(Path.of(args[1]),"["+String.join(",",before,plan,submit,queue,cancel)+"]");
         }
+        clear();a=node("steam_macerator","r_mill_iron");
+        String auto="{\"enabled\":true,\"blocked\":[]}";
+        String block="{\"enabled\":true,\"blocked\":[\"iron_ore\"]}";
+        give("iron_ore",30);give("copper_ore",30);give("steam",10000);give("iron_plate",20);
+        give("raw_iron_ore",15);give("washed_iron",15);
+        ok(s.craft("ore",auto,a.id));
+        s.tick(.1);int firstOre=a.oreActive;
+        for(int i=1;i<5;i++){s.tick(.1);eq(a.oreActive,firstOre);}
+        s.tick(.1);check(firstOre!=a.oreActive,"10 MC ticks per feed");
+        for(int i=6;i<40;i++)s.tick(.1);
+        check(get("crushed_iron")>0&&get("crushed_copper")>0,"automatic ore rotation");
+        eq(get("iron_plate"),20);eq(get("raw_iron_ore"),15);eq(get("washed_iron"),15);
+        double rawStart=get("iron_ore");
+        ok(s.craft("ore","{\"stage\":\"raw\",\"enabled\":true,\"blocked\":[]}",a.id));
+        reload();s.tick(.3);eq(get("iron_ore"),rawStart);eq(get("washed_iron"),15);
+        check(get("raw_iron_ore")<15,"raw only after reload");
+        ok(s.craft("ore",block,a.id));reload();
+        double beforeIron=get("iron_ore"),beforeCu=get("copper_ore");
+        for(int i=0;i<20;i++)s.tick(.1);
+        eq(get("iron_ore"),beforeIron);check(get("copper_ore")<beforeCu,"blacklist persisted");
+        fail(s.craft("link","",a.id));fail(s.setOrder(a.id,"crushed_iron",2,false));
+        ok(s.setRecipe(a.id,"r_mill_iron"));s.tick(.2);
+        check(get("iron_ore")<beforeIron,"manual override");
+        clear();a=node("gtnl_steam_washer","r_wash_iron");
+        give("steam",50000);give("crushed_iron",20);give("crushed_copper",20);
+        ok(s.craft("ore",auto,a.id));s.tick(.1);eq(get("crushed_iron"),20);
+        give("water",50000);give("washed_iron",s.getStorageCap(id("washed_iron")));
+        s.tick(.1);eq(get("crushed_iron"),20);check(get("washed_copper")>0,"bypass full output");
+        fail(s.craft("ore",block,a.id));
+        for(String group:new String[]{"basic","red_sul"}){
+            clear();give("steam",10000);
+            var oreNode=node("ore_drill","r_mine_"+group);
+            var rawNode=node("ore_drill","raw_r_mine_"+group);
+            s.tick(.1);eq(oreNode.cyclesPerSec*2,rawNode.cyclesPerSec);
+            check(oreNode.cyclesPerSec>0,"supply running");
+        }
+        for(var r:s.recipes)if(r.oreStage.equals("ore")||r.oreStage.equals("raw")){
+            clear();give("steam",10000);give(r.oreFeed,1);
+            String crushed="crushed_"+r.oreFeed.replace("raw_","").replace("_ore","");
+            node("steam_macerator",r.id);
+            for(int i=0;i<100;i++)s.tick(.1);
+            eq(get(crushed),r.oreStage.equals("raw")?2:4);
+        }
+        clear();a=node("steam_macerator","r_mill_iron");a.stackCount=64;
+        give("iron_ore",12);give("steam",5000);
+        ok(s.craft("ore","{\"enabled\":true,\"stage\":\"ore\",\"keep\":11,\"blocked\":[]}",a.id));
+        reload();s.tick(.5);s.tick(.5);eq(get("iron_ore"),11);eq(get("crushed_iron"),4);
         int checked=0;
         for(var m:s.machines) for(int idx:m.allowedRecipes){
             var r=s.recipes[idx];

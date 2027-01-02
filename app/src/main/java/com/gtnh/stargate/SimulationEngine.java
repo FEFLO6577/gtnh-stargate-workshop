@@ -61,6 +61,7 @@ public final class SimulationEngine {
     public double storageBonusMult = 1.0d;
     public int aeCpuLvl = 0;
     public int aeParLvl = 0;
+    private String pendingBuilds="[]";
     public final Map<String, Integer> machineStock = new java.util.LinkedHashMap<>();
 
     private static String machKey(String mId, int tier) {
@@ -71,11 +72,21 @@ public final class SimulationEngine {
         return this.machineStock.getOrDefault(machKey(mId, tier), 0);
     }
 
+    private static final int MACHINE_CAP = 9999;
+    // Legacy units refund materials. Only paid variants return as upgraded models.
+    private boolean canReturn(PlacedNode n,int take) {
+        MachineDef m=machines[n.machineIdx];
+        int normal=Math.min(take,n.stackCount-n.legacyCount);
+        int paid=n.voltageTier>m.minTier?Math.min(n.paidVariants,normal):0;
+        return getMachineStock(m.id,n.voltageTier)+paid<=MACHINE_CAP
+            && getMachineStock(m.id,m.minTier)+normal-paid<=MACHINE_CAP;
+    }
+
     private void addMachineStock(String mId, int tier, int delta) {
         String key = machKey(mId, tier);
         int next = this.machineStock.getOrDefault(key, 0) + delta;
         if (next <= 0) this.machineStock.remove(key);
-        else this.machineStock.put(key, Math.min(9999, next));
+        else this.machineStock.put(key, Math.min(MACHINE_CAP, next));
     }
     public double euSupply = 0.0d;
     public double euDemand = 0.0d;
@@ -146,6 +157,12 @@ public final class SimulationEngine {
         public int maintenance = 1000;
         public int hatchTier = 0;
         public boolean patternLock = false;
+        public boolean oreAuto;
+        public String oreStage="";
+        public int oreKeep;
+        public int oreActive=-1, oreCursor;
+        double oreTime;
+        final java.util.Set<String> pullBlock=new java.util.LinkedHashSet<>();
         public int x;
         public int y;
         public int zone;
@@ -179,6 +196,7 @@ public final class SimulationEngine {
 
     public static final class RecipeDef {
         public int coilReq;
+        public String oreFeed, oreStage;
         public int circuit;
         public double dur;
         public double eu;
@@ -306,6 +324,8 @@ public final class SimulationEngine {
             Map<String, Object> mapAsMap5 = MiniJson.asMap(listAsList4.get(i8));
             RecipeDef recipeDef = new RecipeDef();
             recipeDef.idx = i8;
+            recipeDef.oreStage=MiniJson.asStr(mapAsMap5.get("oreStage"),"");
+            recipeDef.oreFeed=MiniJson.asStr(mapAsMap5.get("oreFeed"),"");
             recipeDef.id = MiniJson.asStr(mapAsMap5.get("id"), "");
             List<Object> list = listAsList4;
             recipeDef.name = MiniJson.asStr(mapAsMap5.get(str4), recipeDef.id);
@@ -489,6 +509,7 @@ public final class SimulationEngine {
             this.storageBonusMult = 1.0d;
             this.aeCpuLvl = 0;
             this.aeParLvl = 0;
+            pendingBuilds="[]";
             this.machineStock.clear();
             this.playSeconds = 0.0d;
             this.paused = false;
@@ -802,6 +823,75 @@ public final class SimulationEngine {
         return Math.max(1000.0d, v * 600.0d * (1.0d + astralArray * 2.0d));
     }
 
+    // Rotate by feed rather than by recipe, so alternate wash recipes do not
+    // give one material extra turns. Prefer the player's variant when feasible.
+    private static final double ORE_INTERVAL=10.0/20.0; // MC ticks, independent of simulation step size
+    private RecipeDef autoOre(PlacedNode n, MachineDef m, double dt) {
+        RecipeDef current=null, selected=null;
+        int nextDistance=Integer.MAX_VALUE;
+        for(int idx:m.allowedRecipes){
+            RecipeDef r=recipes[idx];
+            if(!n.oreStage.equals(r.oreStage) || r.oreFeed.isEmpty() || n.pullBlock.contains(r.oreFeed) || r.coilReq>coilTier ||
+               !supports(m,n.voltageTier,r))continue;
+            if(stock[itemMap.get(r.oreFeed)]<=n.oreKeep+1e-8)continue;
+            boolean ready=true;
+            for(int k=0;k<r.inItems.length;k++)
+                if(r.inQtys[k]>0 && stock[r.inItems[k]]<1e-8)ready=false;
+            for(int k=0;k<r.outItems.length;k++){
+                int out=r.outItems[k];
+                if(!voidOverflow[out] && effectiveChance(r,k,n.mode)>0 &&
+                    getStorageCap(out)-stock[out]-processor.reserved(out)<1e-8)ready=false;
+            }
+            if(!ready)continue;
+            if(idx==n.oreActive)current=r;
+            int distance=Math.floorMod(itemMap.get(r.oreFeed)-n.oreCursor,numItems);
+            if(distance<nextDistance || (distance==nextDistance && idx==n.recipeIdx)){
+                nextDistance=distance;selected=r;
+            }
+        }
+        if(current!=null && n.oreTime<ORE_INTERVAL-1e-8)selected=current;
+        else n.oreTime=0;
+        n.oreActive=selected==null?-1:selected.idx;
+        if(selected!=null){
+            n.oreCursor=(itemMap.get(selected.oreFeed)+1)%numItems;
+            n.oreTime+=dt;
+        }
+        return selected;
+    }
+
+    private String configureOre(PlacedNode n,String json) {
+        if(n==null)return err("机器不存在");
+        try{
+            Map<String,Object> cfg=MiniJson.asMap(MiniJson.parse(json));
+            if(!(cfg.get("enabled") instanceof Boolean)||!(cfg.get("blocked") instanceof List))return err("配置无效");
+            boolean enable=MiniJson.asBool(cfg.get("enabled"),false);
+            if(enable && (n.cpu || n.orderItem>=0))return err("请先断开 ME 合成或取消本机订单");
+            String stage=MiniJson.asStr(cfg.get("stage"),"");
+            java.util.Set<String> stages=new java.util.LinkedHashSet<>();
+            java.util.Set<String> feeds=new java.util.HashSet<>();
+            MachineDef m=machines[n.machineIdx];
+            for(int idx:m.allowedRecipes){
+                RecipeDef r=recipes[idx];
+                if(!r.oreFeed.isEmpty() && supports(m,n.voltageTier,r)){feeds.add(r.oreFeed);stages.add(r.oreStage);}
+            }
+            if(feeds.isEmpty())return err("当前型号没有矿物配方");
+            java.util.Set<String> blocked=new java.util.LinkedHashSet<>();
+            for(Object o:MiniJson.asList(cfg.get("blocked"))){
+                if(!feeds.contains(o))return err("原料不适用");
+                blocked.add((String)o);
+            }
+            if(stage.isEmpty())stage=stages.contains("ore")?"ore":stages.iterator().next();
+            if(!stages.contains(stage))return err("该机器不支持此矿物阶段");
+            double keep=MiniJson.asDouble(cfg.get("keep"),0);
+            if(!Double.isFinite(keep)||keep<0||keep>100000000||keep!=Math.floor(keep))return err("保底量需为非负整数");
+            n.oreKeep=(int)keep;
+            n.oreStage=stage;
+            n.pullBlock.clear();n.pullBlock.addAll(blocked);
+            n.oreAuto=enable;n.oreActive=-1;n.oreTime=0;
+            return ok(enable?"已开启矿物轮换":"已恢复手选配方",n.id);
+        }catch(RuntimeException ex){return err("矿物设置格式无效");}
+    }
+
     public String craft(String action, String item, int value) {
         synchronized (lock) {
             String baseAction = action == null ? "" : action;
@@ -812,6 +902,12 @@ public final class SimulationEngine {
                 baseAction = baseAction.substring(0, colon);
             }
             switch (baseAction) {
+                case "ore": return configureOre(findNode(value),item);
+                case "pending":
+                    if(item==null || item.length()>262144)return err("待建列表过大");
+                    pendingBuilds=item;
+                    return ok("已记录待建任务",0);
+                case "restock": return processor.maintain(item,value,cpuIdx);
                 case "plan": return processor.request(cpuIdx, item, value, false);
                 case "submit": return processor.request(cpuIdx, item, value, true);
                 case "planBatch": return processor.batchRequest(cpuIdx, item, false);
@@ -914,6 +1010,7 @@ public final class SimulationEngine {
                         if(r.eu>=0 && r.steam>=0 && supports(machines[n.machineIdx],n.voltageTier,r)) usable=true;
                     }
                     if(!usable) return err("发电机与锅炉由全厂调度");
+                    if(n.oreAuto)return err("请先关闭矿物轮换");
                     n.cpu=!n.cpu;
                     return ok(n.cpu?"已接入 ME，等待下单":"已恢复独立生产",value);
                 }
@@ -926,6 +1023,7 @@ public final class SimulationEngine {
         synchronized (lock) {
             PlacedNode n = findNode(id);
             if (n == null || n.recipeIdx < 0) return err("请选择机器与配方");
+            if(n.oreAuto)return err("请先关闭矿物轮换");
             if (n.cpu) return err("请先断开 ME 自动合成");
             if (target == 0) {
                 n.orderItem = -1;
@@ -965,8 +1063,10 @@ public final class SimulationEngine {
         double allowed = batch;
         for (int k = 0; k < r.inItems.length; k++) {
             int item = r.inItems[k];
-            if (r.inQtys[k] > 0 && available[item] < allowed * r.inQtys[k]) {
-                allowed = available[item] / r.inQtys[k];
+            double usable=available[item];
+            if(n.oreAuto && itemIds[item].equals(r.oreFeed))usable=Math.max(0,usable-n.oreKeep);
+            if (r.inQtys[k] > 0 && usable < allowed * r.inQtys[k]) {
+                allowed = usable / r.inQtys[k];
                 n.status = ST_NO_INPUT;
                 n.bottleneckItem = item;
             }
@@ -1005,7 +1105,7 @@ public final class SimulationEngine {
             playSeconds += dt;
             Arrays.fill(tempProd, 0.0);
             Arrays.fill(tempCons, 0.0);
-            processor.beginTick();
+            processor.beginTick(dt);
             int size = nodes.size();
             CraftingCPU.Step[] cpuSteps = new CraftingCPU.Step[size];
             RecipeDef[] work = new RecipeDef[size];
@@ -1030,7 +1130,8 @@ public final class SimulationEngine {
                 if (n.cpu && step == null) { n.status = ST_IDLE; continue; }
                 if (!n.cpu && (n.recipeIdx < 0 || n.recipeIdx >= recipes.length)) { n.status = ST_IDLE; continue; }
                 MachineDef m = machines[n.machineIdx];
-                RecipeDef r = work[j] = n.cpu ? step.r : recipes[n.recipeIdx];
+                RecipeDef r = work[j] = n.cpu ? step.r : n.oreAuto ? autoOre(n,m,dt) : recipes[n.recipeIdx];
+                if(r==null){n.status=ST_IDLE;continue;}
                 if (r.coilReq > coilTier) {
                     n.status = ST_LOW_COIL; continue;
                 }
@@ -1269,7 +1370,11 @@ public final class SimulationEngine {
         Map<String, Double> extra = upgradeCostMap(m, tier);
         for (Map.Entry<String, Double> e : extra.entrySet()) {
             Integer idx = itemMap.get(e.getKey());
-            if (idx == null || stock[idx] < e.getValue() * count) return false;
+            if(idx==null)return false;
+            double total=e.getValue();
+            for(int k=0;k<m.costItems.length;k++)
+                if(m.costItems[k]==idx)total+=m.costQtys[k];
+            if(stock[idx]<total*count)return false;
         }
         if (!canAfford(m.costItems, m.costQtys, count)) return false;
         for (Map.Entry<String, Double> e : extra.entrySet()) {
@@ -1358,6 +1463,7 @@ public final class SimulationEngine {
                 return err("机器不存在");
             }
             MachineDef machineDef = this.machines[placedNodeFindNode.machineIdx];
+            if(!canReturn(placedNodeFindNode,placedNodeFindNode.stackCount))return err("机器库存空间不足，未拆除");
             int normalCount = Math.max(0, placedNodeFindNode.stackCount - placedNodeFindNode.legacyCount);
             int returnedMachines = 0;
             if (normalCount > 0) {
@@ -1416,6 +1522,7 @@ public final class SimulationEngine {
                 placedNodeFindNode.target = 0;
                 placedNodeFindNode.progress = 0;
             }
+            placedNodeFindNode.oreAuto=false;
             placedNodeFindNode.recipeIdx = num.intValue();
             return ok("已切换配方：" + this.recipes[num.intValue()].name, placedNodeFindNode.id);
         }
@@ -1461,6 +1568,7 @@ public final class SimulationEngine {
             int t = m.steamOnly ? m.minTier : tier;
             if (t < m.minTier || t > m.maxTier) return err("该型号电压无效");
             if (count < 1 || count > 64) return err("单次制造数量需在 1–64 之间");
+            if(getMachineStock(m.id,t)+count>MACHINE_CAP)return err("该型号库存上限 9999，请先部署或拆解");
             if (!buy(m, t, count)) return err("材料不足，无法制造 " + count + " 台 " + m.name);
             addMachineStock(m.id, t, count);
             int total = getMachineStock(m.id, t);
@@ -1477,7 +1585,8 @@ public final class SimulationEngine {
             int t = m.steamOnly ? m.minTier : tier;
             int held = getMachineStock(m.id, t);
             if (held <= 0) return err("机器库存为空");
-            int n = Math.max(1, Math.min(held, count));
+            if(count<1 || count>held)return err("库存数量已变化，请重新选择");
+            int n=count;
             for (int k = 0; k < m.costItems.length; k++) {
                 stock[m.costItems[k]] += m.costQtys[k] * n;
             }
@@ -1502,7 +1611,9 @@ public final class SimulationEngine {
             PlacedNode n = findNode(nodeId);
             if (n == null) return err("机器不存在");
             if (n.stackCount <= 1) return err("当前仅剩 1 台，如需回收整格请使用拆除回收");
-            int take = Math.max(1, Math.min(n.stackCount - 1, count));
+            if(count<1 || count>=n.stackCount)return err("堆叠数量已变化，请重新选择");
+            if(!canReturn(n,count))return err("机器库存空间不足，未拆出");
+            int take=count;
             MachineDef m = this.machines[n.machineIdx];
             int normalAvail = Math.max(0, n.stackCount - n.legacyCount);
             int takeNormal = Math.min(take, normalAvail);
@@ -1619,6 +1730,7 @@ public final class SimulationEngine {
             n.x = i3;
             n.y = i2;
             n.voltageTier = machineDef2.minTier;
+            n.oreAuto=false;n.oreStage="";n.oreActive=-1;n.oreKeep=0;n.pullBlock.clear();
             n.parallelLimit = n.paidVariants = n.legacyCount = n.mode = n.hatchTier = 0;
             n.maintenance = 1000;
             if (!compatible(machineDef2, n.recipeIdx) || !supports(machineDef2,n.voltageTier,recipes[n.recipeIdx])) {
@@ -2098,6 +2210,10 @@ public final class SimulationEngine {
                 sb.append(',').append(placedNode.maintenance);
                 sb.append(',').append(placedNode.hatchTier);
                 sb.append(',').append(placedNode.patternLock ? 1 : 0);
+                sb.append(',').append(placedNode.oreAuto?placedNode.oreActive:processor.activeRecipe(placedNode));
+                sb.append(',').append(placedNode.oreAuto?1:0);
+                sb.append(",\"").append(MiniJson.escape(String.join(",",placedNode.pullBlock))).append('"');
+                sb.append(",\"").append(MiniJson.escape(placedNode.oreStage)).append('"').append(',').append(placedNode.oreKeep);
                 sb.append(']');
             }
             sb.append("],\"machStock\":{");
@@ -2108,7 +2224,7 @@ public final class SimulationEngine {
                 sb.append('\"').append(ms.getKey()).append("\":").append(ms.getValue());
                 firstMs = false;
             }
-            sb.append("},\"jobs\":").append(processor.json(false)).append('}');
+            sb.append("},\"pendingBuilds\":\"").append(MiniJson.escape(pendingBuilds)).append("\",\"requests\":").append(processor.rulesJson()).append(",\"jobs\":").append(processor.json(false)).append('}');
             string = sb.toString();
         }
         return string;
@@ -2277,6 +2393,11 @@ public final class SimulationEngine {
                 sb.append(",\"mnt\":").append(placedNode.maintenance);
                 sb.append(",\"hatch\":").append(placedNode.hatchTier);
                 sb.append(",\"plock\":").append(placedNode.patternLock);
+                sb.append(",\"oreAuto\":").append(placedNode.oreAuto);
+                sb.append(",\"oreStage\":\"").append(MiniJson.escape(placedNode.oreStage)).append('"');
+                sb.append(",\"oreKeep\":").append(placedNode.oreKeep);
+                sb.append(",\"oreCursor\":").append(placedNode.oreCursor);
+                sb.append(",\"pullBlock\":\"").append(MiniJson.escape(String.join(",",placedNode.pullBlock))).append('"');
                 sb.append(",\"paid\":").append(placedNode.paidVariants);
                 sb.append(",\"legacy\":").append(placedNode.legacyCount);
                 sb.append(",\"batch\":").append(placedNode.batchOrder);
@@ -2286,7 +2407,7 @@ public final class SimulationEngine {
                 }
                 sb.append('}');
             }
-            sb.append("],\"jobs\":").append(processor.json(true)).append('}');
+            sb.append("],\"pendingBuilds\":\"").append(MiniJson.escape(pendingBuilds)).append("\",\"requests\":").append(processor.rulesJson()).append(",\"jobs\":").append(processor.json(true)).append('}');
             string = sb.toString();
         }
         return string;
@@ -2345,6 +2466,7 @@ public final class SimulationEngine {
                     this.storageBonusMult = Math.min(1e100, Math.max(1.0d, MiniJson.asDouble(mapAsMap.get("stor"), 1.0d)));
                     this.aeCpuLvl = Math.max(0, Math.min(CraftingCPU.CPU_TIERS.length - 1, MiniJson.asInt(mapAsMap.get("aeCpu"), 0)));
                     this.aeParLvl = Math.max(0, Math.min(6, MiniJson.asInt(mapAsMap.get("aePar"), 0)));
+                    pendingBuilds=MiniJson.asStr(mapAsMap.get("pendingBuilds"),"[]");
                     this.machineStock.clear();
                     Object rawMs = mapAsMap.get("ms");
                     if (rawMs instanceof Map) {
@@ -2358,7 +2480,7 @@ public final class SimulationEngine {
                             try {
                                 int t = Integer.parseInt(k.substring(bar + 1));
                                 MachineDef md = this.machines[mIdxObj];
-                                int cnt = Math.min(9999, MiniJson.asInt(msEntry.getValue(), 0));
+                                int cnt = Math.min(MACHINE_CAP, MiniJson.asInt(msEntry.getValue(), 0));
                                 if (cnt > 0 && t >= md.minTier && t <= md.maxTier) {
                                     this.machineStock.put(machKey(mId, t), cnt);
                                 }
@@ -2465,12 +2587,22 @@ public final class SimulationEngine {
                             placedNode.hatchTier=m.isMulti?Math.max(0,Math.min(2,ht)):0;
                             placedNode.patternLock=MiniJson.asBool(mapAsMap2.get("plock"),false);
                             placedNode.cpu = placedNode.orderItem<0 && MiniJson.asBool(mapAsMap2.get("cpu"),false);
+                            placedNode.oreStage=MiniJson.asStr(mapAsMap2.get("oreStage"),"");
+                            boolean oreAllowed=false;
+                            for(int ri:m.allowedRecipes)if(!recipes[ri].oreFeed.isEmpty() && recipes[ri].oreStage.equals(placedNode.oreStage) && supports(m,placedNode.voltageTier,recipes[ri]))oreAllowed=true;
+                            if(!oreAllowed)placedNode.oreStage="";
+                            placedNode.oreAuto=oreAllowed&&!placedNode.cpu&&placedNode.orderItem<0&&MiniJson.asBool(mapAsMap2.get("oreAuto"),false);
+                            placedNode.oreKeep=Math.max(0,Math.min(100000000,MiniJson.asInt(mapAsMap2.get("oreKeep"),0)));
+                            placedNode.oreCursor=Math.floorMod(MiniJson.asInt(mapAsMap2.get("oreCursor"),0),numItems);
+                            for(String feed:MiniJson.asStr(mapAsMap2.get("pullBlock"),"").split(","))
+                                if(itemMap.containsKey(feed))placedNode.pullBlock.add(feed);
                             if (placedNode.id >= this.nextNodeId) {
                                 this.nextNodeId = placedNode.id + 1;
                             }
                         }
                     }
                     processor.restore(mapAsMap.get("jobs"));
+                    processor.restoreRules(mapAsMap.get("requests"));
                     recomputeWallsharing();
                     long jAsLong = MiniJson.asLong(mapAsMap.get("ts"), System.currentTimeMillis());
                     if (z && !paused) {

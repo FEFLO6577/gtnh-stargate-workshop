@@ -123,7 +123,7 @@ final class CraftingCPU {
     }
 
     private class Job {
-        int cpu, id, item, done;
+        int cpu, id, item, done, workerLimit; // zero for ordinary jobs
         double amount;
         double totalRounds;
         double doneRounds;
@@ -438,7 +438,7 @@ final class CraftingCPU {
                 }
             }
             itemsJson.add("{\"id\":\"" + MiniJson.escape(itemId) + "\",\"qty\":" + count +
-                ",\"ok\":" + craftable + ",\"loop\":" + p.loop + ",\"steps\":" + j.steps.size() +
+                ",\"jobId\":" + j.id + ",\"ok\":" + craftable + ",\"loop\":" + p.loop + ",\"steps\":" + j.steps.size() +
                 ",\"missing\":" + missing + ",\"msg\":\"" + MiniJson.escape(msg) + "\"}");
         }
         if (submit && submitted > 0) rebuildIncoming(cpu);
@@ -463,11 +463,92 @@ final class CraftingCPU {
         return false;
     }
 
-    void beginTick() {
+    private static final class Rule {
+        int target, limit;
+        String status="等待检查";
+        Rule(int t,int l){target=t;limit=l;}
+    }
+    private final Map<Integer,Rule> rules=new LinkedHashMap<>();
+    private double checkTime;
+    private int cursor;
+
+    private Job running(int item){
+        for(var q:queues)for(Job job:q)if(job.workerLimit>0 && job.item==item)return job;
+        return null;
+    }
+
+    String maintain(String id,int target,int limit){
+        Integer item=s.itemMap.get(id);
+        if(item==null || target<0 || target>100000000 || target>s.getStorageCap(item)
+                || limit<1 || limit>64)return error("目标超出仓容或并行数不在 1–64");
+        Job job=running(item);
+        Rule old=rules.get(item);
+        if(job!=null && (old==null || old.target!=target))release(job,false);
+        else if(job!=null)job.workerLimit=limit;
+        if(target==0)rules.remove(item);
+        else rules.put(item,new Rule(target,limit));
+        checkTime=0;
+        return "{\"ok\":true,\"msg\":\""+(target==0?"已停止库存请求":"已设置库存请求")+"\"}";
+    }
+
+    String rulesJson(){
+        StringJoiner out=new StringJoiner(",","[","]");
+        rules.forEach((i,r)->{
+            Job job=running(i);
+            String state=job!=null?"CPU #"+(job.cpu+1)+" 补货中":s.stock[i]+EPS>=r.target?"已达标":
+                s.stock[i]+reserved(i)+EPS>=r.target?"等待在途交付":r.status;
+            out.add("{\"item\":\""+MiniJson.escape(s.itemIds[i])+"\",\"target\":"+r.target+
+                ",\"limit\":"+r.limit+",\"incoming\":"+reserved(i)+",\"status\":\""+MiniJson.escape(state)+"\"}");
+        });
+        return out.toString();
+    }
+
+    void restoreRules(Object data){
+        for(Object o:MiniJson.asList(data)){
+            var row=MiniJson.asMap(o);
+            int t=MiniJson.asInt(row.get("target"),0),l=MiniJson.asInt(row.get("limit"),0);
+            Integer i=s.itemMap.get(MiniJson.asStr(row.get("item"),""));
+            if(i!=null && t>0 && t<=100000000 && l>=1 && l<=64)rules.put(i,new Rule(t,l));
+        }
+    }
+
+    private void replenish(double dt){
+        if(rules.isEmpty() || (checkTime-=dt)>EPS)return;
+        checkTime=.5;
+        var items=new ArrayList<>(rules.keySet());
+        int attempts=0;
+        for(int k=0;k<items.size();k++){
+            cursor%=items.size();
+            int i=items.get(cursor++);
+            Rule rule=rules.get(i);
+            if(running(i)!=null)continue;
+            int qty=(int)Math.ceil(rule.target-s.stock[i]-reserved(i)-EPS);
+            if(qty<=0){rule.status="等待检查";continue;}
+            int cpu=pickBestCpu();
+            if(!queues[cpu].isEmpty()){rule.status="等待空闲 CPU";cursor--;return;}
+            String result=request(cpu,s.itemIds[i],qty,true);
+            if(!queues[cpu].isEmpty()){
+                queues[cpu].get(0).workerLimit=rule.limit;
+                rule.status="等待检查";
+            }else{
+                var info=MiniJson.asMap(MiniJson.parse(result));
+                rule.status=MiniJson.asStr(info.get("msg"),"缺原料或可用样板");
+            }
+            if(++attempts>=4)return;
+        }
+    }
+
+    void beginTick(double dt) {
+        replenish(dt);
         tickAssignments.clear();
         lastWorkers.clear();
         lastWorkers.putAll(tickWorkers);
         tickWorkers.clear();
+    }
+
+    int activeRecipe(PlacedNode n) {
+        Assignment a=tickAssignments.get(n);
+        return a==null?-1:s.recipeMap.getOrDefault(a.step.r.id,-1);
     }
 
     private Assignment recordAssign(PlacedNode n, Job j, Step t) {
@@ -490,6 +571,7 @@ final class CraftingCPU {
         for (int c = 0; c < limit; c++) {
             if (queues[c].isEmpty()) continue;
             Job j = queues[c].get(0);
+            if(j.workerLimit>0 && tickWorkers.getOrDefault(j,0)>=j.workerLimit)continue;
             Step head = j.steps.peekFirst();
             if (head != null && head.node == n && head.left > EPS && maxRoundsReady(j, head) > EPS) {
                 return recordAssign(n, j, head).step;
@@ -499,6 +581,7 @@ final class CraftingCPU {
         for (int c = 0; c < limit; c++) {
             if (queues[c].isEmpty()) continue;
             Job j = queues[c].get(0);
+            if(j.workerLimit>0 && tickWorkers.getOrDefault(j,0)>=j.workerLimit)continue;
             for (Step st : j.steps) {
                 if (st.node == n && st.left > EPS && maxRoundsReady(j, st) >= 1.0 - 1e-6 && canRunOn(n, st)) {
                     return recordAssign(n, j, st).step;
@@ -512,6 +595,7 @@ final class CraftingCPU {
         for (int c = 0; c < limit; c++) {
             if (queues[c].isEmpty()) continue;
             Job j = queues[c].get(0);
+            if(j.workerLimit>0 && tickWorkers.getOrDefault(j,0)>=j.workerLimit)continue;
             Step head = j.steps.peekFirst();
             int workers = tickWorkers.getOrDefault(j, 0);
             for (Step st : j.steps) {
@@ -553,14 +637,10 @@ final class CraftingCPU {
     }
 
     String cancel(int cpuRaw, int id) {
-        int cpu = Math.max(0, Math.min(MAX_CPUS - 1, cpuRaw));
+        if(cpuRaw<0 || cpuRaw>=MAX_CPUS)return error("无效 CPU");
+        int cpu=cpuRaw;
         for (Job j : queues[cpu]) {
-            if (j.id == id) { release(j, false); return "{\"ok\":true,\"cpu\":" + cpu + "}"; }
-        }
-        for (int c = 0; c < MAX_CPUS; c++) {
-            for (Job j : queues[c]) {
-                if (j.id == id) { release(j, false); return "{\"ok\":true,\"cpu\":" + c + "}"; }
-            }
+            if (j.id == id) { if(j.workerLimit>0)rules.remove(j.item); release(j, false); return "{\"ok\":true,\"cpu\":" + cpu + "}"; }
         }
         return error("订单已结束");
     }
@@ -606,7 +686,7 @@ final class CraftingCPU {
         return "{\"cpu\":" + j.cpu + ",\"id\":" + j.id + ",\"item\":" + j.item + ",\"qty\":" + j.amount +
             ",\"done\":" + j.done + ",\"remaining\":" + j.steps.size() +
             ",\"prog\":" + (Math.round(j.progressRatio() * 1000.0) / 1000.0) +
-            ",\"workers\":" + workers +
+            ",\"workerLimit\":" + j.workerLimit + ",\"workers\":" + workers +
             ",\"steps\":" + steps +
             (full ? ",\"held\":" + pairs(j.buffer) : "") + "}";
     }
@@ -628,6 +708,7 @@ final class CraftingCPU {
     }
 
     void reset() {
+        rules.clear();cursor=0;checkTime=0;
         for (int c = 0; c < MAX_CPUS; c++) {
             queues[c].clear();
             incoming[c] = new double[0];
@@ -646,6 +727,7 @@ final class CraftingCPU {
             int cpu = Math.max(0, Math.min(MAX_CPUS - 1, MiniJson.asInt(row.get("cpu"), 0)));
             Job j = new Job();
             j.cpu = cpu;
+            j.workerLimit=Math.max(0,Math.min(64,MiniJson.asInt(row.get("workerLimit"),0)));
             j.id = MiniJson.asInt(row.get("id"), 0);
             j.done = MiniJson.asInt(row.get("done"), 0);
             j.amount = MiniJson.asDouble(row.get("qty"), 0);

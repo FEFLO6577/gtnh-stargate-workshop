@@ -48,7 +48,7 @@ const assert=require('node:assert/strict'), path=require('node:path');
  await el('[data-filter=mod]').selectOption('GTNH');
  assert(await el('[data-batch-m]').count()>0);
  assert(!await el('[data-batch-m^="steam_furnace|"]').count());
- await tap('#clearBuild');await el('#buildReady').check();await el('#buildSearchInput').fill('蒸汽合金熔炉');
+ await tap('#clearBuild');await el('#buildReady').check();await el('#buildSearchInput').fill('合金 蒸汽');
  await tap('[data-pick-m^="steam_furnace|"]');
  await touch('touchStart',270,252);await touch('touchCancel');
  assert(!await el('#confirmTile').isVisible());
@@ -60,6 +60,11 @@ const assert=require('node:assert/strict'), path=require('node:path');
  await tap('#sheetCloseBtn');
  // open a multiblock (coke_oven #5) from lines tab and verify mode switching
  await tap('[data-tab=lines]');
+ await el('#lineSearch').fill('#5');
+ assert.equal(await el('[data-line-node]').count(),1);
+ await tap('[data-locate-node="5"]');
+ await tap('[data-tab=lines]');
+ await el('#lineSearch').fill('');
  await el('[data-line-node="5"]').tap();
  await el('[data-set-mode="3"]').waitFor();
  await page.waitForTimeout(380);
@@ -91,9 +96,15 @@ const assert=require('node:assert/strict'), path=require('node:path');
  await page.waitForTimeout(220);await page.screenshot({path:'build/codex-detail.png'});
  assert(!/Fluid Drilling Rig II/.test(await el('#neiRoot').innerText()));
  await tap('[data-tab=me]');
- await el('#meSearch').fill('水');
+ await el('#meSearch').fill('水 water');
  await tap('[data-open-item=water]');
  await page.waitForTimeout(380);
+ await tap('#itemRequest');assert.equal(await el('#reqItem').inputValue(),'water');
+ await el('#reqTarget').fill('750');await el('#reqLimit').fill('3');await tap('#reqApply');
+ await el('[data-request-id=water]').waitFor();await tap('#sheetCloseBtn');
+ await tap('#stockRequests');assert.equal(await el('#reqLimit').inputValue(),'3');
+ await tap('#reqStop');assert.equal(await el('[data-request-id=water]').count(),0);
+ await tap('#sheetCloseBtn');await tap('[data-open-item=water]');await page.waitForTimeout(380);
  await tap('[data-order-machine="1"]');
  await el('#orderQty').fill('75');await tap('#batchOrder');
  assert.match(await el('#liveOrder').innerText(),/剩余.*75/);
@@ -116,6 +127,21 @@ const assert=require('node:assert/strict'), path=require('node:path');
    await tap('#sheetCloseBtn');
  }
  await tap('[data-tab=grid]');
+ // Mineral profiles and per-feed exclusions must survive switching panels.
+ const oreRoute=route=>route.fulfill({contentType:'text/javascript',body:require('node:fs')
+   .readFileSync('app/src/main/assets/app.js','utf8')
+   .replace("'ore_drill', 'r_pump_water', 0","'steam_macerator', 'r_mill_iron', 0")});
+ await page.route('https://gtnh.local/app.js',oreRoute);
+ await page.reload();await el('#hudTierPill').getByText('Steam').waitFor();
+ await grid(88,142);await page.waitForTimeout(380);await tap('#oreMode');
+ await tap('[data-stage=raw]');await tap('[data-feed=raw_iron_ore]');
+ assert.equal(await el('[data-feed=raw_iron_ore]').getAttribute('aria-pressed'),'true');
+ await page.screenshot({path:'build/ore17.png'});
+ await el('#oreKeep').fill('12');await tap('#oreApply');await page.waitForTimeout(380);
+ assert.match(await el('#oreMode').innerText(),/粗矿研磨.*1/);
+ await tap('#oreMode');assert.equal(await el('#oreKeep').inputValue(),'12');await tap('[data-stage=ore]');
+ assert.equal(await el('[data-feed=iron_ore]').getAttribute('aria-pressed'),'false');
+ await page.unroute('https://gtnh.local/app.js',oreRoute);
  // Exercise actual circuit selection with a preconfigured preview factory.
  await page.route('https://gtnh.local/app.js', async route=>{
    const js=require('node:fs').readFileSync('app/src/main/assets/app.js','utf8')

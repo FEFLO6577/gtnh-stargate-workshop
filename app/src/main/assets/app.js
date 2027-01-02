@@ -18,7 +18,7 @@
     7: '已手动暂停',
   };
   const LINE_LABELS = {
-    all: '全部', orders: '订单', alert: '仅看瓶颈', steam: '蒸汽', mine: '采矿', power: '发电',
+    all: '全部', orders: '订单', oreAuto:'矿物轮换', alert: '仅看瓶颈', steam: '蒸汽', mine: '采矿', power: '发电',
     metal: '冶金', petro: '石化', chem: '化工', plat: '铂系', rare: '独居石',
     water: '超纯水', naq: '硅岩', fusion: '聚变', circuit: '电路',
     endgame: '终局巨构', stargate: '星门', magic: '魔法', bio: '养蜂杂交',
@@ -556,6 +556,16 @@
       const val = args[1];
       const nid = args[2];
       const n = mockState.nodes.find(a => a[0] === nid);
+      if(action==='restock'){
+        mockState.requests=(mockState.requests||[]).filter(r=>r.item!==val);
+        if(nid)mockState.requests.push({item:val,target:nid,limit:+cpuRaw,incoming:0,status:'预览'});
+        return {ok:true,msg:'已更新库存请求'};
+      }
+      if(action==='ore'&&n){
+        const cfg=JSON.parse(val);
+        n[27]=-1;n[28]=cfg.enabled?1:0;n[29]=cfg.blocked.join(',');n[30]=cfg.stage;n[31]=cfg.keep;
+        return {ok:true,msg:'已更新矿物模式'};
+      }
       if (action === 'planBatch' || action === 'submitBatch') {
         try {
           const pairs = JSON.parse(String(val || '[]'));
@@ -813,6 +823,14 @@
     const raw = bridgeCall('getSnapshot');
     if (!raw || !raw.items) return;
     snap = raw;
+    if(typeof snap.pendingBuilds==='string' && snap.pendingBuilds!==pendingRaw){
+      pendingRaw=snap.pendingBuilds;
+      try{
+        pendingAeBuilds=JSON.parse(pendingRaw).filter(x=>x&&Object.prototype.hasOwnProperty.call(catalog.machineById,x.mId)&&x.cost&&
+          ['craft','stack','place'].includes(x.kind)&&Number.isInteger(x.nodeId)&&Number.isInteger(x.tier)&&catalog.tiers[x.tier]&&
+          Number.isInteger(x.count)&&x.count>=1&&x.count<=64);
+      }catch{pendingAeBuilds=[];}
+    }
     itemStateByIdx.clear();
     for (let i = 0; i < snap.items.length; i++) {
       itemStateByIdx.set(snap.items[i][0], snap.items[i]);
@@ -820,8 +838,12 @@
     nodesById.clear();
     for (let i = 0; i < snap.nodes.length; i++) {
       const n = unpackNode(snap.nodes[i]);
+      const row=snap.nodes[i];
+      n.oreAuto=row[28]===1;
+      n.oreStage=row[30]||"";n.oreKeep=row[31]||0;
+      n.pullBlock=(row[29]||'').split(',').filter(Boolean);
       const active=snap.jobs?.[0]?.steps[0];
-      n.activeIdx=n.cpu?(active?.[0]===n.id?catalog.recipeById[active[1]].idx:-1):n.rIdx;
+      n.activeIdx=n.cpu||n.oreAuto?(row[27]??(active?.[0]===n.id?catalog.recipeById[active[1]].idx:-1)):n.rIdx;
       nodesById.set(n.id, n);
     }
 
@@ -845,6 +867,11 @@
       renderBuildSheet(true);
     }
     if (sheetKind === 'upgrade' && refreshUpgrade) refreshUpgrade();
+    if(sheetKind==='stockRequest')refreshRequests();
+    if(sheetKind==='ore')document.querySelectorAll('[data-ore-stock]').forEach(el=>{
+      const v=String(fmt(stockOf(+el.dataset.oreStock)));
+      if(el.textContent!==v)el.textContent=v;
+    });
     if (sheetKind === 'node' && selectedNodeId) {
       const n = nodesById.get(selectedNodeId);
       const body = document.getElementById('sheetBody');
@@ -883,19 +910,23 @@
   let lastSeenAeDoneSeq = null;
   let aeDoneCards = [];
   let __lastAeHudHtml = '';
-  let pendingAeBuilds = [];
-  try {
-    const savedBuilds = JSON.parse(localStorage.getItem('gtnh_ae_pending_builds') || '[]');
-    if (Array.isArray(savedBuilds)) pendingAeBuilds = savedBuilds.filter(x => x && x.mId && x.cost);
-  } catch { pendingAeBuilds = []; }
-  function savePendingBuilds() {
-    try { localStorage.setItem('gtnh_ae_pending_builds', JSON.stringify(pendingAeBuilds)); } catch {}
+  // Pending builds belong to the save, not the browser profile.
+  let pendingAeBuilds=[],pendingRaw=null;
+  function savePendingBuilds(){
+    if(!hasNative)return;
+    const data=JSON.stringify(pendingAeBuilds);
+    const res=bridgeCall('craft','pending',data,0);
+    if(res?.ok)pendingRaw=data;
+    else {pendingRaw=null;toast(res?.msg||'待建任务保存失败','err');}
+  }
+  function matchesStack(b,n){
+    return n && catalog.machines[n.mIdx]?.id===b.mId && n.vTier===b.tier;
   }
   let __autoFinishGuard = false;
   function addPendingBuild(ctx) {
     if (!ctx || !['place', 'craft', 'stack'].includes(ctx.kind) || !ctx.mId || !ctx.cost) return;
     const key = `${ctx.kind}|${ctx.nodeId || 0}|${ctx.mId}|${ctx.tier}|${ctx.rId || ''}|${ctx.count || 1}`;
-    pendingAeBuilds = pendingAeBuilds.filter(x => `${x.kind || 'place'}|${x.nodeId || 0}|${x.mId}|${x.tier}|${x.rId || ''}|${x.count || 1}` !== key);
+    pendingAeBuilds = pendingAeBuilds.filter(x => x.crafted ||  `${x.kind || 'place'}|${x.nodeId || 0}|${x.mId}|${x.tier}|${x.rId || ''}|${x.count || 1}` !== key);
     pendingAeBuilds.unshift({
       kind: ctx.kind || 'place',
       nodeId: Number(ctx.nodeId) || 0,
@@ -904,12 +935,13 @@
       tier: Number(ctx.tier) || 0,
       rId: ctx.rId || '',
       cost: { ...ctx.cost },
+      cpu:ctx.cpu, jobIds:ctx.jobIds,
       autoCraft: ctx.autoCraft !== false,
       crafted: false,
       autoFailed: false,
       readyNotified: false,
     });
-    if (pendingAeBuilds.length > 6) pendingAeBuilds = pendingAeBuilds.slice(0, 6);
+
     savePendingBuilds();
     renderAeHud();
   }
@@ -933,6 +965,7 @@
 
         // Already synthesized into machine stockpile waiting for player to place
         if (b.crafted) {
+          if(machStockOf(b.mId,b.tier)<=0){changed=true;continue;}
           keep.push(b);
           continue;
         }
@@ -975,7 +1008,7 @@
             changed = true;
           } else if (kind === 'stack') {
             const target = nodesById.get(b.nodeId);
-            const canStack = target && (64 - target.stack >= cnt);
+            const canStack = matchesStack(b,target) && (64 - target.stack >= cnt);
             if (canStack) {
               const res = bridgeCall('addStackN', b.nodeId, cnt);
               if (res?.ok) {
@@ -985,11 +1018,13 @@
                 continue;
               }
             } else {
+              const missing=Math.max(0,cnt-machStockOf(b.mId,b.tier));
+              if(!missing){changed=true;continue;}
               // Fallback: target node removed or full -> craft into machine stockpile so nothing is lost
-              const res = bridgeCall('craftMachine', b.mId, b.tier, cnt);
+              const res = bridgeCall('craftMachine', b.mId, b.tier, missing);
               if (res?.ok) {
                 changed = true;
-                toast(`AE2 自动完工：目标机器已满或拆除，已合成 ${tCode} ${m.name} ×${cnt} 存入机器库存`, 'ok');
+                toast(`AE2 自动完工：原设备已更换或无法堆叠，已合成 ${tCode} ${m.name} ×${missing} 存入机器库存`, 'ok');
                 haptic(14);
                 continue;
               }
@@ -1058,6 +1093,7 @@
       return;
     }
     if (kind === 'stack') {
+      if(!matchesStack(item,nodesById.get(item.nodeId)))return toast('目标机器或电压已变化，请重新选择','err');
       const res = bridgeCall('addStackN', item.nodeId, count);
       toast(res.msg, res.ok ? 'ok' : 'err');
       if (res.ok) {
@@ -1115,7 +1151,6 @@
       byCpu.get(c).push(j);
     }
 
-    processPendingAeBuilds();
     if (!byCpu.size && !aeDoneCards.length && !pendingAeBuilds.length) {
       if (!hud.classList.contains('hidden')) {
         hud.classList.add('hidden');
@@ -1153,7 +1188,7 @@
           ${ready
             ? `<button type="button" class="ae-hud-place" data-ae-place="${bi}">${readyBtnLabel}</button>`
             : `<button type="button" class="ae-hud-retry" data-ae-place="${bi}">补料</button>`}
-          <button type="button" class="pin-unpin" data-ae-brm="${bi}" title="移除提醒" aria-label="移除待放置提醒">×</button>
+          <button type="button" class="pin-unpin" data-ae-brm="${bi}" title="取消自动制造或移除提醒，已提交的补料任务会保留" aria-label="取消自动制造或移除提醒">×</button>
         </div>
       </div>`;
     }).join('');
@@ -1420,7 +1455,7 @@
     const wrap = document.createDocumentFragment();
     const tmp = document.createElement('div');
     tmp.innerHTML = `<div class="card build-options">
-      <input id="buildSearchInput" class="search-input" placeholder="机器、配方或产物" value="${esc(buildQuery)}">
+      <input type="search" id="buildSearchInput" class="search-input" placeholder="机器、配方或产物" value="${esc(buildQuery)}">
       <div class="grid-2">
         ${picker('tier','电压',catalog.tiers.map(t=>[t.id,t.code]))}
         ${picker('cat','用途',values('cat').map(v=>[v,LINE_LABELS[v] || (v==='basic'?'基础加工':v)]))}
@@ -1469,7 +1504,7 @@
     const matchCommon = (m, tier) => {
       if (tier < m.minTier || tier > m.maxTier) return false;
       if (['cat','mod','kind'].some(k => build[k] && m[k] !== build[k])) return false;
-      return !q || m.search.includes(q);
+      return !q || q.split(/\s+/).every(k=>m.search.includes(k));
     };
 
     const entries = [];
@@ -1978,9 +2013,10 @@
   }
 
   function orderLabel(n) {
+    if(n.oreAuto)return oreLabels[n.oreStage]+' · '+(n.activeIdx>=0?catalog.recipes[n.activeIdx].name:'等待可用原料或输出空间');
     if(n.cpu) {
-      const step=snap.jobs?.[0]?.steps[0];
-      return step?.[0]===n.id ? 'ME 执行 · '+catalog.recipeById[step[1]].name : 'ME 待命 · 已接入全部兼容样板';
+      return n.activeIdx>=0 ? 'ME 执行 · '+catalog.recipes[n.activeIdx].name :
+        (n.plock?'ME 待命 · 仅手选样板':'ME 待命 · 已接入全部兼容样板');
     }
     if (n.order < 0) return '连续生产';
     const it = catalog.items[n.order];
@@ -2064,7 +2100,7 @@
     const upOk = canUp ? (snap.tier > n.vTier && !upCanCraft) : false;
     const repOkSig = catalog.machines.filter(c => c.replaces === m.id)
       .map(c => canAffordMap(Object.fromEntries(Object.entries(c.cost).map(([id, q]) => [id, q * n.stack]))) ? 1 : 0).join('');
-    return [n.id, n.mIdx, n.vTier, n.cpu ? 1 : 0, n.stack > 1 ? 1 : 0, confirmRemoveNodeId === n.id ? 1 : 0, canUp ? 1 : 0, upCanCraft ? 1 : 0, upOk ? 1 : 0, repOkSig].join('/');
+    return [n.id, n.mIdx, n.vTier, n.oreAuto, n.cpu ? 1 : 0, n.stack > 1 ? 1 : 0, confirmRemoveNodeId === n.id ? 1 : 0, canUp ? 1 : 0, upCanCraft ? 1 : 0, upOk ? 1 : 0, repOkSig].join('/');
   }
 
   function updateNodeSheetInPlace(n) {
@@ -2090,7 +2126,7 @@
     setTxt('liveParallel', `并行 ${n.limit ? Math.min(n.limit, parallelTotal) + '/' : ''}${parallelTotal} (叠放x${n.stack} / 核心${n.pCores}/16) · ${m.steamOnly ? '固定蒸汽型号' : m.perfectOC ? '4/4 无损超频' : '2/4 标准超频'}`);
 
     const ordBtn = document.getElementById('orderBtn');
-    if (ordBtn) ordBtn.disabled = !!(n.cpu || !r || !Object.keys(r.out).length);
+    if (ordBtn) ordBtn.disabled = !!(n.oreAuto || n.cpu || !r || !Object.keys(r.out).length);
     const stBtn = document.getElementById('actStackBtn');
     if (stBtn) {
       const held = machStockOf(m.id, n.vTier);
@@ -2146,7 +2182,7 @@
     // Update active recipe card highlight in place without destroying DOM or scrolling!
     body.querySelectorAll('[data-set-rec]').forEach(btn => {
       const rec = catalog.recipeById[btn.dataset.setRec];
-      const isCur = rec && rec.idx === n.rIdx;
+      const isCur = rec && rec.idx === n.activeIdx;
       const wasCur = btn.classList.contains('active');
       if (isCur !== wasCur) {
         btn.classList.toggle('active', isCur);
@@ -2168,6 +2204,57 @@
 
   function rateLabel(n) {
     return `${fmt(n.cps)} 次/秒 · ${fmt(n.euFlow)} EU/t · ${fmt(n.steam)} L/s`;
+  }
+
+  const oreLabels={ore:'矿石研磨',raw:'粗矿研磨',fine:'精磨',process:'矿物处理'};
+  function orePanel(n,allowed){
+    const stages=Object.keys(oreLabels).filter(k=>allowed.some(r=>r.oreStage===k));
+    let stage=stages.includes(n.oreStage)?n.oreStage:stages[0];
+    let feeds=[];
+    const blocked=new Set(n.pullBlock);
+    openSheet('矿物处理 · #'+n.id,'ore');
+    const body=document.getElementById('sheetBody');
+    body.innerHTML=`<div class="card">
+      <label><input type="checkbox" id="oreOn" ${n.oreAuto?'checked':''}> 自动轮换矿物配方</label>
+      <div class="sub">在线每 10 tick（0.5 秒）轮换有料的矿物，缺水或产物满仓会跳过。相同原料优先使用手选配方。手动切换配方会退出自动模式。</div>
+      <label>每种矿物保底量 <input type="number" id="oreKeep" min="0" max="100000000" step="1" style="width:8em" value="${n.oreKeep}"></label>
+      <div class="sub">保底仅限本机，不含水。黑名单仅对本机自动拉取生效。接入 ME 或绑定库存订单前需先关闭轮换。</div>
+      </div>
+      <div id="oreStages" class="filter-strip"></div>
+      <div class="sub" id="oreHint"></div>
+      <div class="grid-2"><button id="allowFeeds" class="btn">全部允许</button><button id="blockFeeds" class="btn">全部禁用</button></div>
+      <div class="grid-2" id="feedList"></div>
+      <div class="grid-2"><button id="oreBack" class="btn">返回</button><button id="oreApply" class="btn primary">应用</button></div>`;
+    const el=id=>body.querySelector('#'+id);
+    function refresh(){
+      feeds=[...new Set(allowed.filter(r=>r.oreStage===stage).map(r=>r.oreFeed))];
+      el('oreStages').innerHTML=stages.map(k=>`<button class="chip ${stage===k?'active':''}" data-stage="${k}">${oreLabels[k]}</button>`).join('');
+      el('oreStages').querySelectorAll('[data-stage]').forEach(b=>b.onclick=()=>{
+        stage=b.dataset.stage;el('oreOn').checked=true;refresh();
+      });
+      el('oreHint').textContent=({ore:'1 矿石 → 4 粉碎矿 · 采集时间为粗矿的 2 倍',raw:'1 粗矿 → 2 粉碎矿。原料供应站电路 21 供铁铜锡，22 供金镍。',fine:'仅拉取洗净矿或离心矿 → 金属粉',process:'仅处理下方列出的矿物，辅助原料按配方消耗。'})[stage];
+      el('feedList').innerHTML=feeds.map(k=>{
+        const it=catalog.itemById[k],deny=blocked.has(k);
+        return `<button class="btn ${deny?'danger':''}" style="height:auto;min-height:46px;white-space:normal" data-feed="${k}" aria-pressed="${deny}">
+          <img class="item-icon sm" src="${GTSprites.getItemIconUrl(it,catalog.tiers[it.tier]?.color)}">
+          <span>${esc(it.name)} × <b data-ore-stock="${it.idx}">${fmt(stockOf(it.idx))}</b><br>${deny?'禁止拉取':'允许拉取'}</span></button>`;
+      }).join('');
+      el('feedList').querySelectorAll('[data-feed]').forEach(b=>b.onclick=()=>{
+        const k=b.dataset.feed;blocked.has(k)?blocked.delete(k):blocked.add(k);refresh();
+      });
+      el('oreApply').textContent='应用 · 允许 '+(feeds.filter(k=>!blocked.has(k)).length)+'/'+feeds.length;
+    }
+    el('allowFeeds').onclick=()=>{feeds.forEach(k=>blocked.delete(k));refresh();};
+    el('blockFeeds').onclick=()=>{feeds.forEach(k=>blocked.add(k));refresh();};
+    el('oreBack').onclick=()=>openNodeSheet(n.id);
+    el('oreApply').onclick=()=>{
+      const keep=el('oreKeep').valueAsNumber;
+      if(!Number.isSafeInteger(keep)||keep<0||keep>100000000)return toast('保底量请输入 0 到 1 亿之间的整数','err');
+      const res=bridgeCall('craft','ore',JSON.stringify({stage,keep,enabled:el('oreOn').checked,blocked:[...blocked]}),n.id);
+      toast(res.msg,res.ok?'ok':'err');
+      if(res.ok){pollSnapshot();openNodeSheet(n.id);}
+    };
+    refresh();
   }
 
   function openNodeSheet(nodeId) {
@@ -2265,7 +2352,7 @@
     const allowed = catalog.recipes.filter(rec => rec.machines.includes(m.id) && supports(rec,n.vTier));
     allowed.sort((a,b)=>Number(b.idx===n.rIdx)-Number(a.idx===n.rIdx));
     const recHtml = allowed.map(rec => {
-      const cur = rec.idx === n.rIdx;
+      const cur = rec.idx === n.activeIdx;
       const rt = catalog.tiers[Math.min(rec.tier, catalog.tiers.length - 1)];
       const baseSec = fmt(rec.eu<0 || rec.steam<0 ? rec.dur : Math.min(rec.dur,Math.sqrt(2*rec.dur)));
       const inIcons = Object.entries(rec.in).map(([id, q]) => {
@@ -2317,7 +2404,7 @@
         </div>
         <div class="card-divider"></div>
         <div class="grid-3">
-          <button id="orderBtn" class="btn primary" ${n.cpu || !r || !Object.keys(r.out).length?'disabled':''}>库存订单</button>
+          <button id="orderBtn" class="btn primary" ${n.oreAuto || n.cpu || !r || !Object.keys(r.out).length?'disabled':''}>库存订单</button>
           <button id="actCoreBtn" class="btn">${ic('plus', 11)}并行核心</button>
           <button id="actStackBtn" class="btn" data-stack-label="">${ic('plus', 11)}${machStockOf(m.id, n.vTier) > 0 ? `堆叠×${n.stack}·库${machStockOf(m.id, n.vTier)}` : `堆叠 ×${n.stack}`}</button>
           <button id="actCloneBtn" class="btn">${ic('copy', 11)}克隆</button>
@@ -2382,11 +2469,12 @@
               </div>`
             : `<button id="actRemoveBtn" class="btn danger" style="width:100%;">拆除回收至机器库存（无损可重放）</button>`)}
       </div>
+      ${allowed.some(x=>x.oreFeed)?`<button class="btn ${n.oreAuto?'ok':''}" id="oreMode">矿物处理 · ${n.oreAuto?oreLabels[n.oreStage]:'手动'} · 拉取黑名单 ${n.pullBlock.length}</button>`:''}
       <button class="btn primary" id="programBtn">电路与输入槽 · ${r?.circuit != null ? '电路 '+r.circuit : '无电路'} · ${r ? esc(r.name) : '未设置'}</button>
       <div id="liveAlert"></div>
       ${repHtml}
       <div class="micro-code mono" style="padding-top:4px;">RECIPES // ${allowed.length} AVAILABLE</div>
-      ${allowed.length>8?'<input id="findRecipe" class="search-input" placeholder="筛选配方、原料、产物或电路编号">':''}
+      ${allowed.length>8?'<input type="search" id="findRecipe" class="search-input" placeholder="筛选配方、原料、产物或电路编号">':''}
       ${recHtml}
     `;
 
@@ -2416,6 +2504,7 @@
     if(hBtn)hBtn.onclick=()=>change('hatch');
     const plBtn=body.querySelector('#patternLockBtn');
     if(plBtn)plBtn.onclick=()=>change('pattern',n.plock?'0':'1');
+    if(n.oreAuto)body.querySelector('#linkCpu').disabled=true;
     body.querySelector('#linkCpu').onclick=()=>change('link');
     body.querySelector('#cpuJobs').onclick=()=>terminal();
     const raise=body.querySelector('#raiseTier');
@@ -2423,6 +2512,8 @@
       raise.textContent='再次点击确认升压至 '+next.code;
       raise.onclick=()=>change('upgrade');
     };
+    const oreButton=body.querySelector('#oreMode');
+    if(oreButton)oreButton.onclick=()=>orePanel(n,allowed);
     document.getElementById('programBtn').onclick = () => openProgram(n,allowed,r);
     document.getElementById('orderBtn').onclick = () => {
       const latest=nodesById.get(n.id);
@@ -2505,6 +2596,11 @@
       }
     };
     body.querySelectorAll('[data-set-rec]').forEach(b => b.onclick = () => {
+      if(n.oreAuto && !b.dataset.warned){
+        b.dataset.warned='1';
+        b.textContent='将退出矿物轮换，再点确认 · '+catalog.recipeById[b.dataset.setRec].name;
+        return;
+      }
       if (n.order >= 0 && catalog.recipeById[b.dataset.setRec].idx !== n.rIdx && !b.dataset.warned) {
         b.dataset.warned='1';
         b.textContent = '切换将取消当前订单，再点确认 · ' + catalog.recipeById[b.dataset.setRec].name;
@@ -2541,6 +2637,68 @@
   }
 
   /* ---------- Item Recipe Lookup Sheet ---------- */
+  function refreshRequests(){
+    const box=document.getElementById('requestRows');
+    if(!box)return;
+    const rows=(snap.requests||[]).map(r=>{
+      const it=catalog.itemById[r.item];
+      if(!it)return '';
+      return `<button class="btn" data-request-id="${esc(it.id)}" style="text-align:left;width:100%;height:auto;white-space:normal">
+        ${esc(it.name)} · ${fmt(stockOf(it.idx))} / ${fmt(r.target)}${it.fluid?' L':''} · 在途 ${fmt(r.incoming)}
+        <br>并行 ${r.limit} · ${esc(r.status)}</button>`;
+    }).join('')||'<div class="sub">暂未设置库存请求</div>';
+    if(box._rows!==rows){box.innerHTML=rows;box._rows=rows;}
+  }
+
+  function openRequests(itemId){
+    openSheet('ME · 库存请求','stockRequest');
+    const body=document.getElementById('sheetBody');
+    body.innerHTML=`<div class="card">
+      <div class="sub">低于目标自动补差额，计入所有 CPU 在途产物。每个请求仅用一个空闲 CPU，并行数限制同时工作的机组数。</div>
+      <input id="reqSearch" type="search" class="search-input" placeholder="搜索物品、ID 或化学式">
+      <select id="reqItem" class="search-input" aria-label="请求物品"></select>
+      <div class="grid-2">
+        <label>目标库存<input id="reqTarget" class="search-input" type="number" min="1" max="100000000"></label>
+        <label>并行机组 1–64<input id="reqLimit" class="search-input" type="number" min="1" max="64"></label>
+      </div>
+      <div class="sub">修改目标或停止会取消本次自动订单并返还余料。仅改并行数可继续生产。</div>
+      <div class="grid-2"><button class="btn primary" id="reqApply">保存请求</button><button class="btn danger" id="reqStop">停止请求</button></div>
+      </div><div class="stack-list" id="requestRows"></div>`;
+    const el=id=>body.querySelector('#'+id),pick=el('reqItem');
+    function sync(){
+      const rule=snap.requests?.find(r=>r.item===pick.value);
+      el('reqTarget').value=rule?.target??64;
+      el('reqLimit').value=rule?.limit??1;
+      el('reqStop').disabled=!rule;
+      el('reqApply').disabled=!pick.value;
+    }
+    function filter(id){
+      const words=el('reqSearch').value.trim().toLowerCase().split(/\s+/);
+      const items=catalog.items.filter(it=>words.every(k=>[it.name,it.id,it.formula].join(' ').toLowerCase().includes(k)));
+      pick.replaceChildren(...items.map(it=>new Option(it.name+' · '+it.id+(it.fluid?' (L)':''),it.id)));
+      if(id)pick.value=id;
+      sync();
+    }
+    function apply(stop){
+      const target=stop?0:el('reqTarget').valueAsNumber,limit=stop?1:el('reqLimit').valueAsNumber;
+      if(!pick.value||!Number.isInteger(target)||(!stop&&target<1)||target>100000000||!Number.isInteger(limit)||limit<1||limit>64)
+        return toast('请输入有效目标和 1–64 的整数并行数','err');
+      const result=bridgeCall('craft','restock:'+limit,pick.value,target);
+      toast(result.msg,result.ok?'ok':'err');
+      if(result.ok){pollSnapshot();sync();refreshRequests();}
+    }
+    el('reqSearch').oninput=()=>filter();
+    pick.onchange=sync;
+    el('reqApply').onclick=()=>apply(false);
+    el('reqStop').onclick=()=>apply(true);
+    el('requestRows').onclick=e=>{
+      const row=e.target.closest('[data-request-id]');
+      if(row){el('reqSearch').value='';filter(row.dataset.requestId);body.scrollTop=0;}
+    };
+    filter(itemId||snap.requests?.[0]?.item);
+    refreshRequests();
+  }
+
   function openItemSheet(itemId) {
     const it = catalog.itemById[itemId];
     if (!it) return;
@@ -2627,6 +2785,7 @@
             </div>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+            <button id="itemRequest" class="btn">库存请求</button>
             <button id="itemNeiBtn" class="btn">NEI 查表</button>
             <button id="itemPinBtn" class="btn ${isPinned(itemId) ? 'primary' : ''}">${isPinned(itemId) ? '★ 已收藏' : '☆ 收藏到左上角'}</button>
             <button id="itemVoidBtn" class="btn ${vf ? 'warn' : ''}">${vf ? '溢流阀: 开' : '溢流阀: 关'}</button>
@@ -2683,6 +2842,7 @@
       closeSheet();
       openInNei(itemId, 'recipe');
     };
+    document.getElementById('itemRequest').onclick=()=>openRequests(itemId);
     document.getElementById('itemPinBtn').onclick = () => {
       togglePin(itemId);
     };
@@ -2736,9 +2896,10 @@
 
     const lq = lineQuery.trim().toLowerCase();
     const all = [...nodesById.values()].filter(n => {
+      if (lineFilter === 'oreAuto' && !n.oreAuto) return false;
       if (lineFilter === 'orders' && !(n.cpu || n.order >= 0)) return false;
       else if (lineFilter === 'alert' && !(n.en && n.status >= 2 && n.status <= 6)) return false;
-      else if (!['all', 'orders', 'alert'].includes(lineFilter)) {
+      else if (!['all', 'orders', 'alert','oreAuto'].includes(lineFilter)) {
         const r = n.activeIdx >= 0 ? catalog.recipes[n.activeIdx] : null;
         if (!r || r.line !== lineFilter) return false;
       }
@@ -2748,7 +2909,9 @@
         const outs = r ? Object.keys(r.out).map(id => catalog.itemById[id]?.name || '').join(' ') : '';
         const ins = r ? Object.keys(r.in).map(id => catalog.itemById[id]?.name || '').join(' ') : '';
         const hay = `${m.name} ${m.id} ${ZONE_NAMES[n.zone]} ${r ? r.name : ''} ${outs} ${ins}`.toLowerCase();
-        if (!hay.includes(lq)) return false;
+        const feeds=n.oreAuto?catalog.recipes.filter(x=>x.oreStage===n.oreStage && x.machines.includes(m.id) && supports(x,n.vTier) && !n.pullBlock.includes(x.oreFeed)).map(x=>catalog.itemById[x.oreFeed]?.name).join(' '):'';
+        const terms=[hay,feeds,n.oreAuto?oreLabels[n.oreStage]:''].join(' ').toLowerCase();
+        if (!lq.split(/\s+/).every(k=>/^#\d+$/.test(k)?Number(k.slice(1))===n.id:terms.includes(k))) return false;
       }
       return true;
     });
@@ -2777,7 +2940,7 @@
                 ${n.cpu ? '<span class="tag active mono">ME</span>' : ''}
               </div>
               <div class="sub">${r ? esc(r.name) : '未选配方'} · ${ZONE_NAMES[n.zone]} (${n.x},${n.y})</div>
-              ${n.cpu||n.order>=0?`<div class="sub">${esc(orderLabel(n))}</div>`:''}
+              ${n.oreAuto||n.cpu||n.order>=0?`<div class="sub">${esc(orderLabel(n))}</div>`:''}
             </div>
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
@@ -2861,11 +3024,17 @@
         </div>
         <div class="bar-track" style="height:4px;"><div class="bar-fill" id="jbar${j.cpu||0}_${j.id}" style="width:0%;"></div></div>
         <button class="btn" id="step${j.cpu||0}_${j.id}"></button>
-        <button class="btn danger" data-cancel="${j.id}" data-cpu="${j.cpu||0}">取消并返还余料</button></div>`).join('')||'<div class="card">当前没有未完成的订单</div>';
+        <button class="btn danger" data-cancel="${j.id}" data-cpu="${j.cpu||0}">${j.workerLimit?'停止库存请求并返还余料':'取消并返还余料'}</button></div>`).join('')||'<div class="card">当前没有未完成的订单</div>';
       list.querySelectorAll('[data-cancel]').forEach(b=>b.onclick=()=>{
         if(!b.dataset.ask){b.dataset.ask=1;b.textContent='再次点击确认取消';return;}
         const res=bridgeCall('craft','cancel:'+(b.dataset.cpu||'0'),'',Number(b.dataset.cancel));
         if(!res.ok)toast(res.msg,'err');
+        if(res.ok){
+          const keep=pendingAeBuilds.filter(x=>x.cpu!==res.cpu||!Array.isArray(x.jobIds)||!x.jobIds.includes(Number(b.dataset.cancel)));
+          if(keep.length!==pendingAeBuilds.length){
+            pendingAeBuilds=keep;savePendingBuilds();toast('关联自动制造已取消，其余补料任务保留','accent');
+          }
+        }
         pollSnapshot();
       });
     }
@@ -3196,7 +3365,8 @@
       const res = bridgeCall('craft', 'submitBatch:' + aeSelectedCpu, JSON.stringify(pairs), 0);
       toast(res?.msg || '提交失败', res?.ok ? 'ok' : 'err');
       if (res?.ok) {
-        if (context && ['place', 'craft', 'stack'].includes(context.kind)) addPendingBuild({ ...context, autoCraft: true });
+        if (context && ['place', 'craft', 'stack'].includes(context.kind)) addPendingBuild({ ...context, autoCraft: true,
+          cpu:res.cpu,jobIds:res.items.filter(x=>x.ok&&x.jobId).map(x=>x.jobId) });
         haptic(14);
         pollSnapshot();
         if (track) showJobs();
@@ -3447,7 +3617,7 @@
       if (meFilter === 'active' && !row && !q) return false;
       if (meFilter === 'short' && (!row || row[2] >= -1e-4)) return false;
       if (!['all','pinned','active','short'].includes(meFilter) && it.cat !== meFilter) return false;
-      if (q && !((it.name || '').toLowerCase().includes(q) || (it.formula || '').toLowerCase().includes(q) || (it.id || '').toLowerCase().includes(q))) return false;
+      if(q && !q.split(/\s+/).every(k=>[it.name,it.formula,it.id].join(' ').toLowerCase().includes(k)))return false;
       return true;
     }).sort((a, b) => Number(isPinned(b.id)) - Number(isPinned(a.id)));
 
@@ -4613,6 +4783,7 @@
       backdropPointer = null;
     };
 
+    document.getElementById('stockRequests').onclick=()=>openRequests();
     const layout=document.getElementById('meLayout');
     const setTiles=tiles=>{
       document.getElementById('meList').classList.toggle('tiles',tiles);

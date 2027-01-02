@@ -122,7 +122,7 @@
       <section id="view-lines" class="view hidden">
         <div class="scroll-view">
           <div class="ops-head"><strong>产线监控</strong><span id="lineSummary"></span></div>
-          <input id="lineSearch" class="search-input" placeholder="检索产线（机器名、配方、产物、分区）" />
+          <input type="search" id="lineSearch" class="search-input" placeholder="检索产线（#编号、机器、配方、分区，空格组合）" />
           <div id="lineFilters" class="filter-strip"></div>
           <div id="linesList" class="stack-list"></div>
         </div>
@@ -135,7 +135,7 @@
             <button class="btn primary" id="terminal">自动合成</button>
             <button class="btn" id="jobs">任务队列</button>
           </div>
-          <div class="ops-head"><strong>ME 仓储</strong><span id="meSummary"></span><button id="meLayout" aria-pressed="true">切换列表</button></div><input id="meSearch" class="search-input" placeholder="检索 全部物品 / 零件 / 流体（如 铁板、齿轮、Pt、PE）" />
+          <div class="ops-head"><strong>ME 仓储</strong><span id="meSummary"></span><button id="stockRequests">库存请求</button><button id="meLayout" aria-pressed="true">切换列表</button></div><input type="search" id="meSearch" class="search-input" placeholder="检索 全部物品 / 零件 / 流体（如 铁板、齿轮、Pt、PE）" />
           <div id="meFilters" class="filter-strip"></div>
           <div id="meList" class="stack-list tight tiles"></div>
         </div>

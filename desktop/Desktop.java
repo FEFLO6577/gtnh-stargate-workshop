@@ -31,6 +31,16 @@ public final class Desktop {
             Files.move(temp,file,StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);
         }
     }
+    static boolean unsaved;
+    // A failed write does not undo an already executed game action.
+    static boolean trySave(){
+        try{save();unsaved=false;}
+        catch(IOException ex){
+            if(!unsaved)ex.printStackTrace();
+            unsaved=true;
+        }
+        return !unsaved;
+    }
     static void backup() throws IOException {
         if(Files.exists(file)) Files.copy(file,dir.resolve("previous.json"),StandardCopyOption.REPLACE_EXISTING);
     }
@@ -42,7 +52,7 @@ public final class Desktop {
         var e=engine;
         return switch(name){
             case "getSnapshot" -> {ready=true; closing=0; yield e.getSnapshotJson();}
-            case "saveNow" -> {save();yield "ok";}
+            case "saveNow" -> trySave()?"ok":"failed";
             case "close" -> {closing=System.currentTimeMillis();yield "";}
             case "clearOffline" -> {e.clearOfflineNotice();yield "";}
             case "place" -> e.placeMachine(a.n(0),a.n(1),a.n(2),a.s(3),a.s(4),a.n(5));
@@ -109,7 +119,8 @@ public final class Desktop {
                     synchronized(Desktop.class){
                         result=dispatch(cmd,args);
                         if(!Set.of("getSnapshot","exportBase64","copyText","saveNow").contains(cmd)
-                            && !(cmd.equals("craft")&&args.s(0).startsWith("plan")))save();
+                            && !(cmd.equals("craft")&&args.s(0).startsWith("plan")))trySave();
+                        if(unsaved)x.getResponseHeaders().set("X-Save-Failed","1");
                     }
                     send(x,200,"text/plain;charset=utf-8",result.getBytes(UTF_8));
                 }else if(x.getRequestMethod().equals("GET")&&name.matches("(registry/)?[\\w.-]+\\.(html|css|js|png|json)")){
@@ -161,7 +172,7 @@ public final class Desktop {
                 public void run(){
                     try{
                         synchronized(Desktop.class){
-                            if(ready){engine.tick(.1);if(++ticks%100==0)save();}
+                            if(ready){engine.tick(.1);if(++ticks%100==0)trySave();}
                             if(closing!=0&&System.currentTimeMillis()-closing>2500)exit.countDown();
                         }
                     }catch(Exception ex){ex.printStackTrace();exit.countDown();}
