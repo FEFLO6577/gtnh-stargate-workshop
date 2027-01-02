@@ -214,6 +214,10 @@ public final class SimulationEngine {
         /** M05 细分原因: 0无 1无料 2拉取受限 3输出堵塞 4配方不可用/被禁 5条件停机 6缺电 7线圈不足 8电压不足 9等待AE 10已达目标 11手动暂停 */
         public int waitReason = 0;
         public String recipeReason = "";
+        /** E05 发电机燃料自动切换（默认关闭，旧档及核燃料默认手选） */
+        public boolean fuelAuto = false;
+        public final List<String> fuelOrder = new ArrayList<>();
+        public final Map<String, Double> fuelKeep = new LinkedHashMap<>();
         public int x;
         public int y;
         public int zone;
@@ -1771,9 +1775,16 @@ public final class SimulationEngine {
             }
             double usable = available[item];
             boolean restricted = false;
-            if (n.oreAuto && itemId.equals(r.oreFeed) && n.oreKeep > 0) {
+                if (n.oreAuto && itemId.equals(r.oreFeed) && n.oreKeep > 0) {
                 usable = Math.max(0, usable - n.oreKeep);
                 restricted = true;
+            }
+            if (n.fuelAuto && machines[n.machineIdx].generator) {
+                Double fk = n.fuelKeep.get(itemId);
+                if (fk != null && fk > 0) {
+                    if (usable - fk < allowed * r.inQtys[k]) restricted = true;
+                    usable = Math.max(0, usable - fk);
+                }
             }
             Double minKeep = n.minInputKeep.get(itemId);
             if (minKeep != null && minKeep > 0) {
@@ -1835,7 +1846,30 @@ public final class SimulationEngine {
         if (!n.banRecipes.isEmpty()) mask |= 16;
         if (n.routePolicy != 0) mask |= 32;
         if (n.condType != 0) mask |= 64;
+        if (n.fuelAuto || !n.fuelOrder.isEmpty() || !n.fuelKeep.isEmpty()) mask |= 128;
         return mask;
+    }
+
+    /** E05: 按允许顺序与保留量选择发电机燃料配方；无可用返回 null */
+    private RecipeDef pickAutoFuel(PlacedNode n, MachineDef m) {
+        int eff = effectiveTier(n);
+        for (String rid : n.fuelOrder) {
+            Integer ri = recipeMap.get(rid);
+            if (ri == null || !compatible(m, ri)) continue;
+            RecipeDef r = recipes[ri];
+            if (r.eu >= 0 || r.coilReq > coilTier || !supports(m, eff, r) || n.banRecipes.contains(r.id)) continue;
+            boolean enough = true;
+            for (int k = 0; k < r.inItems.length; k++) {
+                int ii = r.inItems[k];
+                double keep = n.fuelKeep.getOrDefault(itemIds[ii], 0.0);
+                if (stock[ii] <= keep + Math.max(1e-8, r.inQtys[k] * 1e-4)) {
+                    enough = false;
+                    break;
+                }
+            }
+            if (enough) return r;
+        }
+        return null;
     }
 
     private boolean evalConditionStop(PlacedNode n) {
@@ -1935,11 +1969,12 @@ public final class SimulationEngine {
                     n.recipeReason = "条件停机";
                     continue;
                 }
-                RecipeDef r = work[j] = n.cpu ? step.r : n.oreAuto ? autoOre(n,m,dt) : recipes[n.recipeIdx];
+                RecipeDef r = work[j] = n.cpu ? step.r : n.oreAuto ? autoOre(n,m,dt)
+                    : (n.fuelAuto && m.generator && !n.fuelOrder.isEmpty() ? pickAutoFuel(n, m) : recipes[n.recipeIdx]);
                 if (r == null) {
                     n.status = ST_IDLE;
-                    n.waitReason = n.oreAuto ? WR_PULL_BLOCK : WR_NO_RECIPE;
-                    n.recipeReason = n.oreAuto ? "矿物轮换无可用原料" : "配方不可用";
+                    n.waitReason = (n.oreAuto || (n.fuelAuto && m.generator)) ? WR_PULL_BLOCK : WR_NO_RECIPE;
+                    n.recipeReason = n.oreAuto ? "矿物轮换无可用原料" : ((n.fuelAuto && m.generator) ? "允许燃料均不足/达保留线" : "配方不可用");
                     continue;
                 }
                 if (!n.cpu && !n.oreAuto && n.banRecipes.contains(r.id)) {
@@ -1949,7 +1984,7 @@ public final class SimulationEngine {
                     continue;
                 }
                 n.recipeReason = n.cpu ? (step.routeReason != null && !step.routeReason.isEmpty() ? step.routeReason : "AE 分配")
-                    : (n.oreAuto ? "矿物轮换" : (n.prefRecipes.contains(r.id) ? "首选配方" : "手动选择"));
+                    : (n.oreAuto ? "矿物轮换" : ((n.fuelAuto && m.generator && !n.fuelOrder.isEmpty()) ? "自动燃料切换" : (n.prefRecipes.contains(r.id) ? "首选配方" : "手动选择")));
                 if (r.coilReq > coilTier) {
                     n.status = ST_LOW_COIL; n.waitReason = WR_LOW_COIL; continue;
                 }
@@ -2991,6 +3026,10 @@ public final class SimulationEngine {
             ",\"condHold\":" + n.condHold +
             ",\"loopRecs\":" + stringSetToJson(loopRecs) +
             ",\"unreachableRecs\":" + stringSetToJson(unreachableRecs) +
+            ",\"isGen\":" + m.generator +
+            ",\"fuelAuto\":" + n.fuelAuto +
+            ",\"fuelOrder\":" + stringSetToJson(new java.util.LinkedHashSet<>(n.fuelOrder)) +
+            ",\"fuelKeep\":" + mapToJson(n.fuelKeep) +
             "}";
     }
 
@@ -3072,6 +3111,29 @@ public final class SimulationEngine {
                     n.condStop = Math.max(0, Math.min(n.condType == 2 ? 100.0 : 1e12, MiniJson.asDouble(cfg.get("condStop"), 0)));
                     n.condHold = false;
                 }
+            }
+            if (m.generator && cfg.containsKey("fuelAuto")) {
+                n.fuelAuto = MiniJson.asBool(cfg.get("fuelAuto"), false);
+            }
+            if (m.generator && cfg.containsKey("fuelOrder")) {
+                List<String> next = new ArrayList<>();
+                Set<String> seen = new HashSet<>();
+                for (Object o : MiniJson.asList(cfg.get("fuelOrder"))) {
+                    String s = String.valueOf(o).trim();
+                    if (validRecs.contains(s) && recipes[recipeMap.get(s)].eu < 0 && seen.add(s)) next.add(s);
+                }
+                n.fuelOrder.clear();
+                n.fuelOrder.addAll(next);
+            }
+            if (m.generator && cfg.containsKey("fuelKeep") && cfg.get("fuelKeep") instanceof Map) {
+                Map<String, Double> next = new LinkedHashMap<>();
+                for (Map.Entry<String, Object> e : MiniJson.asMap(cfg.get("fuelKeep")).entrySet()) {
+                    double v = MiniJson.asDouble(e.getValue(), 0);
+                    if (itemMap.containsKey(e.getKey()) && Double.isFinite(v) && v > 0)
+                        next.put(e.getKey(), Math.min(1e12, v));
+                }
+                n.fuelKeep.clear();
+                n.fuelKeep.putAll(next);
             }
             return ok("已保存机器高级设置", n.id);
         } catch (Exception ex) {
@@ -4288,6 +4350,11 @@ public final class SimulationEngine {
                     sb.append(",\"condOff\":").append(round2(placedNode.condStop));
                     sb.append(",\"condH\":").append(placedNode.condHold);
                 }
+                if (placedNode.fuelAuto) sb.append(",\"fAuto\":true");
+                if (!placedNode.fuelOrder.isEmpty())
+                    sb.append(",\"fOrder\":\"").append(MiniJson.escape(String.join(",", placedNode.fuelOrder))).append('"');
+                if (!placedNode.fuelKeep.isEmpty())
+                    sb.append(",\"fKeep\":").append(mapToJson(placedNode.fuelKeep));
                 sb.append(",\"paid\":").append(placedNode.paidVariants);
                 sb.append(",\"legacy\":").append(placedNode.legacyCount);
                 sb.append(",\"batch\":").append(placedNode.batchOrder);
@@ -4548,6 +4615,18 @@ public final class SimulationEngine {
                                 placedNode.condStart = Math.max(0, MiniJson.asDouble(mapAsMap2.get("condOn"), 0));
                                 placedNode.condStop = Math.max(0, MiniJson.asDouble(mapAsMap2.get("condOff"), 0));
                                 placedNode.condHold = MiniJson.asBool(mapAsMap2.get("condH"), false);
+                            }
+                            placedNode.fuelAuto = m.generator && MiniJson.asBool(mapAsMap2.get("fAuto"), false);
+                            for (String rid : MiniJson.asStr(mapAsMap2.get("fOrder"), "").split(",")) {
+                                if (!rid.isEmpty() && recipeMap.containsKey(rid) && compatible(m, recipeMap.get(rid)))
+                                    placedNode.fuelOrder.add(rid);
+                            }
+                            if (mapAsMap2.get("fKeep") instanceof Map) {
+                                for (Map.Entry<String, Object> fe : MiniJson.asMap(mapAsMap2.get("fKeep")).entrySet()) {
+                                    double fv = MiniJson.asDouble(fe.getValue(), 0);
+                                    if (itemMap.containsKey(fe.getKey()) && Double.isFinite(fv) && fv > 0)
+                                        placedNode.fuelKeep.put(fe.getKey(), Math.min(1e12, fv));
+                                }
                             }
                             if (placedNode.id >= this.nextNodeId) {
                                 this.nextNodeId = placedNode.id + 1;

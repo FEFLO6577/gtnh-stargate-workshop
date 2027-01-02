@@ -42,6 +42,27 @@ const aeTreeStates = new Map();
 const WAIT_REASON_LABELS = ['', '无料', '拉取受限', '输出堵塞', '配方不可用', '条件停机', '缺电/缺汽', '线圈不足', '电压不足', '等待 AE', '已达目标', '手动暂停'];
 const ROUTE_POLICY_LABELS = ['默认 / 优先中间品', '低功耗路线', '低成本路线', '高速度路线'];
 let __activeJobTreeCtx = null;
+let __pwTrendRange = '1m';
+const __pwHistory = { '1m': [], '10m': [], '1h': [] };
+const __pwLastSample = { '1m': 0, '10m': 0, '1h': 0 };
+
+function recordPowerSample(nowMs) {
+  if (!snap) return;
+  const sup = Number(snap.euSup) || 0;
+  const dem = Number(snap.euDem) || 0;
+  const net = typeof snap.euNet === 'number' ? snap.euNet : (sup - dem);
+  const cap = Number(snap.euBufCap) || 0;
+  const bufPct = cap > 0 ? Math.min(100, ((Number(snap.euBuf) || 0) / cap) * 100) : 0;
+  const pt = { t: nowMs, sup, dem, net, bufPct };
+  const gaps = { '1m': 1000, '10m': 10000, '1h': 60000 };
+  for (const k of ['1m', '10m', '1h']) {
+    if (nowMs - __pwLastSample[k] >= gaps[k]) {
+      __pwLastSample[k] = nowMs;
+      __pwHistory[k].push(pt);
+      if (__pwHistory[k].length > 60) __pwHistory[k].shift();
+    }
+  }
+}
 
 function parseQtyInput(rawText, isFluid) {
   const s = String(rawText ?? '').trim().replace(/,/g, '');
@@ -1160,6 +1181,7 @@ function parseQtyInput(rawText, isFluid) {
     processPendingAeBuilds();
     renderAeHud();
     if (touchActive) return;
+    recordPowerSample(Date.now());
     if(sheetKind==='jobs') refreshJobs();
     if(sheetKind==='jobtree' && __activeJobTreeCtx) __activeJobTreeCtx.refresh();
     document.getElementById('jobs').textContent='任务队列'+(snap.jobs?.length?' '+snap.jobs.length:'');
@@ -1703,9 +1725,10 @@ function parseQtyInput(rawText, isFluid) {
     const bufTxt = euBufCap > 0 ? ` · ${Math.round(euPct)}%${etaTxt ? '(' + etaTxt + ')' : ''}` : '';
     const powerBtn = document.getElementById('hudPowerBtn');
     if (powerBtn) {
-      powerBtn.title = `输出 ${fmtEu(euSup)} EU/t · 装机 ${fmtEu(euCap)} EU/t · 需求 ${fmtEu(euDem)} EU/t\n储能 ${fmtEu(euBuf)} / ${fmtEu(euBufCap)} EU（公共 ${fmtEu(snap.euGridBuf || 0)} + 节点电池箱 ${fmtEu(snap.euNodeBuf || 0)}）\n点击查看电网详情`;
+      powerBtn.title = `输出 ${fmtEu(euSup)} EU/t · 装机 ${fmtEu(euCap)} EU/t · 需求 ${fmtEu(euDem)} EU/t${netTxt}${bufTxt}${capTxt}\n储能 ${fmtEu(euBuf)} / ${fmtEu(euBufCap)} EU（公共 ${fmtEu(snap.euGridBuf || 0)} + 节点电池箱 ${fmtEu(snap.euNodeBuf || 0)}）\n点击打开 GTL 电网监视终端`;
     }
-    document.getElementById('hudEuText').textContent = `${fmtEu(euSup)}/${fmtEu(euDem)} EU/t${netTxt}${bufTxt}${capTxt}`;
+    // E02: 按 GTL 电网监视终端交互，外层仅显示简洁 I/O
+    document.getElementById('hudEuText').textContent = `+${fmtEu(euSup)} / -${fmtEu(euDem)} EU/t`;
     const euFill = document.getElementById('hudEuFill');
     euFill.style.width = `${euBufCap > 0 ? euPct : (euDem > euSup ? 100 : euPct)}%`;
     euFill.style.background = snap.euScale < 0.98
@@ -1910,15 +1933,33 @@ function parseQtyInput(rawText, isFluid) {
 
   /* ---------- Power Grid & Storage Overview Sheet ---------- */
   function openPowerSheet() {
-    openSheet('电网与储能总览', 'power', true);
+    openSheet('GTL 电网监视终端', 'power', true);
     const body = document.getElementById('sheetBody');
     const tmp = document.createElement('div');
     tmp.innerHTML = `
       <div class="power-kpi-grid">
-        <div class="power-kpi ok"><small class="mono">装机能力 / 实发</small><b class="mono tnum" id="pwCapVal">—</b><small id="pwSupSub">—</small></div>
+        <div class="power-kpi ok"><small class="mono">额定装机 / 可用 / 实发</small><b class="mono tnum" id="pwCapVal">—</b><small id="pwSupSub">—</small></div>
         <div class="power-kpi"><small class="mono">全厂实时耗电</small><b class="mono tnum" id="pwDemVal">—</b><small id="pwAmpSub">—</small></div>
         <div class="power-kpi info" id="pwNetCard"><small class="mono">电网净充放电</small><b class="mono tnum" id="pwNetVal">—</b><small id="pwEtaSub">—</small></div>
-        <div class="power-kpi info"><small class="mono">总储能 / 容量</small><b class="mono tnum" id="pwBufVal">—</b><small id="pwBufPct">—</small></div>
+        <div class="power-kpi info"><small class="mono">总储能 / 续航</small><b class="mono tnum" id="pwBufVal">—</b><small id="pwBufPct">—</small></div>
+      </div>
+
+      <div class="card pw-trend-card">
+        <div class="pw-trend-head">
+          <span class="micro-code mono">E03 // POWER TREND & ENDURANCE</span>
+          <div class="pw-trend-tabs" id="pwTrendTabs">
+            <button type="button" class="chip ${__pwTrendRange==='1m'?'active':''}" data-pw-range="1m">1 分钟</button>
+            <button type="button" class="chip ${__pwTrendRange==='10m'?'active':''}" data-pw-range="10m">10 分钟</button>
+            <button type="button" class="chip ${__pwTrendRange==='1h'?'active':''}" data-pw-range="1h">1 小时</button>
+          </div>
+        </div>
+        <svg id="pwTrendSvg" class="pw-trend-svg" viewBox="0 0 600 112" preserveAspectRatio="none"></svg>
+        <div class="pw-trend-legend mono tnum">
+          <span><b class="sup">●</b> 实发 EU/t</span>
+          <span><b class="dem">●</b> 需求 EU/t</span>
+          <span><b class="net">●</b> 净变化 EU/t</span>
+          <span id="pwTrendMeta" style="margin-left:auto;"></span>
+        </div>
       </div>
 
       <div class="card" style="gap:7px;">
@@ -1938,6 +1979,8 @@ function parseQtyInput(rawText, isFluid) {
         </div>
       </div>
 
+      <div class="card" id="pwZoneBox" style="gap:5px;"></div>
+      <div class="card" id="pwTopLoadBox" style="gap:3px;display:none;"></div>
       <div class="sub" id="pwExplain">发电余量先充满各节点本地电池箱，再注入公共储能库；缺电时先放本地电池箱，再放公共储能库，避免全厂瞬间掉电。</div>
       <div class="card" id="pwGenStatsBox" style="gap:6px;display:none;"></div>
       <div class="filter-strip" id="pwGroupJump"></div>
@@ -1946,6 +1989,17 @@ function parseQtyInput(rawText, isFluid) {
     const frag = document.createDocumentFragment();
     while (tmp.firstChild) frag.appendChild(tmp.firstChild);
     body.replaceChildren(frag);
+    body.querySelector('#pwTrendTabs').onclick = e => {
+      const btn = e.target.closest('[data-pw-range]');
+      if (!btn) return;
+      __pwTrendRange = btn.dataset.pwRange;
+      body.querySelectorAll('[data-pw-range]').forEach(x => x.classList.toggle('active', x.dataset.pwRange === __pwTrendRange));
+      renderPowerTrend();
+    };
+    body.querySelector('#pwTopLoadBox').onclick = e => {
+      const row = e.target.closest('[data-pw-node]');
+      if (row) openNodeSheet(Number(row.dataset.pwNode));
+    };
     body.querySelector('#pwBuildBatBtn').onclick = () => { resetBuild(); buildQuery = '电池箱'; openBuildSheet(); };
     body.querySelector('#pwBuildLscBtn').onclick = () => { resetBuild(); buildQuery = '电容库'; openBuildSheet(); };
     body.querySelector('#pwBuildGenBtn').onclick = () => { resetBuild(); build.cat = 'power'; openBuildSheet(); };
@@ -2126,6 +2180,36 @@ function parseQtyInput(rawText, isFluid) {
     }
   }
 
+  function renderPowerTrend() {
+    const svg = document.getElementById('pwTrendSvg');
+    const meta = document.getElementById('pwTrendMeta');
+    if (!svg) return;
+    const pts = __pwHistory[__pwTrendRange] || [];
+    if (pts.length < 2) {
+      svg.innerHTML = `<line x1="0" y1="56" x2="600" y2="56" stroke="#333" stroke-dasharray="4 4"/><text x="300" y="60" text-anchor="middle" fill="#888" font-size="11" font-family="monospace">采样中（已采集 ${pts.length} 点）…</text>`;
+      if (meta) meta.textContent = `样本 ${pts.length}/60`;
+      return;
+    }
+    const vals = [];
+    for (const p of pts) vals.push(p.sup, p.dem, p.net);
+    const minV = Math.min(0, ...vals);
+    const maxV = Math.max(10, ...vals);
+    const span = Math.max(1, maxV - minV);
+    const toX = i => (i / Math.max(1, pts.length - 1)) * 590 + 5;
+    const toY = v => 104 - ((v - minV) / span) * 94;
+    const zeroY = toY(0);
+    const poly = (fn) => pts.map((p, i) => `${toX(i).toFixed(1)},${toY(fn(p)).toFixed(1)}`).join(' ');
+    svg.innerHTML = `
+      <line x1="0" y1="${zeroY.toFixed(1)}" x2="600" y2="${zeroY.toFixed(1)}" stroke="#3f4347" stroke-width="1" stroke-dasharray="3 3"/>
+      <polyline fill="none" stroke="#4ade80" stroke-width="2" points="${poly(p => p.sup)}"/>
+      <polyline fill="none" stroke="#f87171" stroke-width="2" points="${poly(p => p.dem)}"/>
+      <polyline fill="none" stroke="#facc15" stroke-width="1.6" stroke-dasharray="4 2" points="${poly(p => p.net)}"/>
+      <text x="6" y="13" fill="#aaa" font-size="10" font-family="monospace">${fmtEu(maxV)} EU/t</text>
+      <text x="6" y="109" fill="#aaa" font-size="10" font-family="monospace">${fmtEu(minV)} EU/t</text>`;
+    const avgNet = pts.reduce((a, p) => a + p.net, 0) / pts.length;
+    if (meta) meta.textContent = `样本 ${pts.length}/60 · 均值净 ${avgNet >= 0 ? '+' : ''}${fmtEu(avgNet)} EU/t`;
+  }
+
   function updatePowerSheetInPlace(force = false) {
     if (!snap || sheetKind !== 'power') return;
     const setTxt = (id, txt) => { const el = document.getElementById(id); if (el && el.textContent !== txt) el.textContent = txt; };
@@ -2163,6 +2247,51 @@ function parseQtyInput(rawText, isFluid) {
     const storNodes = allNodes.filter(n => isStorageMach(catalog.machines[n.mIdx]));
     const genNodes = allNodes.filter(n => !isStorageMach(catalog.machines[n.mIdx]) && (n.euFlow > 0.1 || catalog.recipes[n.rIdx]?.eu < 0)).sort((a, b) => b.euFlow - a.euFlow);
     const loadNodes = allNodes.filter(n => !isStorageMach(catalog.machines[n.mIdx]) && n.vTier >= 2 && (n.euFlow < -0.1 || n.status === 4)).sort((a, b) => a.euFlow - b.euFlow);
+    const availGenCap = genNodes.reduce((s, n) => s + (n.status === 1 || n.status === 0 ? (n.rated || 0) : 0), 0);
+    setTxt('pwSupSub', `可用 ${fmtEu(availGenCap)} · 实发 ${fmtEu(euSup)} EU/t`);
+    renderPowerTrend();
+
+    // E02: 按车间汇总
+    const zBox = document.getElementById('pwZoneBox');
+    if (zBox) {
+      const zStats = [0, 1, 2, 3].map(z => ({ z, sup: 0, dem: 0, cnt: 0 }));
+      for (const n of allNodes) {
+        const zs = zStats[n.zone];
+        if (!zs) continue;
+        zs.cnt++;
+        if (n.euFlow > 0) zs.sup += n.euFlow;
+        else if (n.euFlow < 0) zs.dem += -n.euFlow;
+      }
+      const zHtml = `<div class="micro-code mono">WORKSHOP POWER // 按车间汇总</div><div class="pw-zone-grid">` +
+        zStats.map(zs => {
+          const zn = zs.sup - zs.dem;
+          return `<div class="pw-zone-card mono tnum"><strong>${ZONE_NAMES[zs.z]} (${zs.cnt})</strong>
+            <div>实发 +${fmtEu(zs.sup)}</div><div>耗电 -${fmtEu(zs.dem)}</div>
+            <div style="color:${zn < -0.5 ? 'var(--err)' : (zn > 0.5 ? 'var(--ok)' : 'var(--muted)')};font-weight:700;">净 ${zn >= 0 ? '+' : ''}${fmtEu(zn)} EU/t</div></div>`;
+        }).join('') + `</div>`;
+      if (zBox.dataset.html !== zHtml) { zBox.dataset.html = zHtml; zBox.innerHTML = zHtml; }
+    }
+
+    // E02: 耗电排行 Top 8
+    const topBox = document.getElementById('pwTopLoadBox');
+    if (topBox) {
+      const topLoads = loadNodes.filter(n => n.euFlow < -0.1).slice(0, 8);
+      if (!topLoads.length) {
+        topBox.style.display = 'none';
+      } else {
+        const tHtml = `<div class="micro-code mono">TOP CONSUMERS // 耗电排行 Top ${topLoads.length}</div>` +
+          topLoads.map((n, i) => {
+            const m = catalog.machines[n.mIdx];
+            const pct = euDem > 0 ? Math.min(100, (-n.euFlow / euDem) * 100) : 0;
+            return `<div class="pw-rank-row mono tnum" data-pw-node="${n.id}">
+              <span>${i + 1}. #${n.id} ${esc(m?.name || '')}${n.stack > 1 ? ` ×${n.stack}` : ''} <small class="sub">(${ZONE_NAMES[n.zone]})</small></span>
+              <span style="color:var(--err);font-weight:700;">${fmtEu(n.euFlow)} EU/t · ${pct.toFixed(1)}%</span>
+            </div>`;
+          }).join('');
+        topBox.style.display = '';
+        if (topBox.dataset.html !== tHtml) { topBox.dataset.html = tHtml; topBox.innerHTML = tHtml; }
+      }
+    }
 
     // Generator group & load statistics summary
     const statsBox = document.getElementById('pwGenStatsBox');
@@ -3275,11 +3404,16 @@ function parseQtyInput(rawText, isFluid) {
     card.querySelectorAll('.mnt-row,#liveHatchDesc').forEach(el=>el.classList.add('hidden'));
     const grid=document.createElement('button');
     grid.className='btn primary';
-    grid.textContent='能源总览';
+    grid.textContent='电网监视终端';
     grid.onclick=()=>openPowerSheet();
     const order=card.querySelector('#orderBtn');
     order.before(grid);
     order.classList.add('hidden');
+    const advBtn=document.createElement('button');
+    advBtn.className='btn';
+    advBtn.textContent=n.advMask?'燃料/高级 · 已配':'燃料切换 / 高级';
+    advBtn.onclick=()=>openNodeAdvSheet(n.id);
+    grid.after(advBtn);
     if(outputs.length || m.boiler){
       order.className='btn sm';
       strip.after(order,head.querySelector('#liveOrder'));
@@ -4647,10 +4781,11 @@ function parseQtyInput(rawText, isFluid) {
     const m = catalog.machines[n.mIdx];
     const effTier = effectiveTierOf(n, m);
     const allowed = catalog.recipes.filter(rec => rec.machines.includes(m.id) && supports(rec, effTier) && !(rec.eu < 0 || rec.steam < 0));
+    const genFuels = m.generator ? catalog.recipes.filter(rec => rec.machines.includes(m.id) && supports(rec, effTier) && rec.eu < 0) : [];
     const loadAdv = () => bridgeCall('craft', 'nodeAdv', '', nodeId);
     let adv = loadAdv();
     if (!adv || !adv.ok) { toast(adv?.msg || '读取高级设置失败', 'err'); return; }
-    let tab = 'route';
+    let tab = m.generator ? 'fuel' : 'route';
     let lastPreviewHtml = '';
 
     openSheet(`高级设置 · ${displayMachineName(m, n.vTier)} #${n.id}`, 'nodeadv');
@@ -4673,7 +4808,43 @@ function parseQtyInput(rawText, isFluid) {
       const itemOptions = catalog.items.map(it => `<option value="${esc(it.id)}">${esc(it.name)}</option>`).join('');
 
       let content = '';
-      if (tab === 'route') {
+      if (tab === 'fuel' && m.generator) {
+        const isFission = m.id === 'fission_reactor';
+        const curOrder = Array.isArray(adv.fuelOrder) ? [...adv.fuelOrder] : [];
+        const fuelKeepMap = adv.fuelKeep || {};
+        // 排序：已启用的按顺序在前，未启用的在后
+        const sortedFuels = [
+          ...curOrder.map(id => genFuels.find(x => x.id === id)).filter(Boolean),
+          ...genFuels.filter(x => !curOrder.includes(x.id)),
+        ];
+        content = `<div class="card">
+          <div class="micro-code mono">E05 // GENERATOR FUEL SWITCH & RESERVE</div>
+          ${isFission ? `<div class="card alert-warn" style="padding:5px 8px;font-size:11px;color:var(--warn);">核燃料默认手选！仅在你显式勾选允许并开启自动切换后，裂变堆才会消耗对应燃料棒。</div>` : ''}
+          <label class="adv-check-item" style="font-weight:700;">
+            <input type="checkbox" id="advFuelAuto" ${adv.fuelAuto ? 'checked' : ''}>
+            启用自动燃料切换（按以下顺序优先消耗满足保留量的燃料）
+          </label>
+          <div style="max-height:290px;overflow:auto;border:1px solid var(--line);" id="advFuelList">
+            ${sortedFuels.map((fr, idx) => {
+              const inList = curOrder.includes(fr.id);
+              const fInId = Object.keys(fr.in || {})[0] || '';
+              const fInName = fInId ? (catalog.itemById[fInId]?.name || fInId) : '无燃料';
+              const keepVal = fInId ? (fuelKeepMap[fInId] || 0) : 0;
+              return `<div class="adv-fuel-row" data-fuel-id="${esc(fr.id)}" data-fuel-in="${esc(fInId)}">
+                <input type="checkbox" data-fuel-en="${esc(fr.id)}" ${inList ? 'checked' : ''}>
+                <div style="flex:1;min-width:120px;"><b>${esc(fr.name)}</b><div class="sub mono">${fmtEu(-fr.eu)} EU/t · ${esc(fInName)}</div></div>
+                ${fInId ? `<label class="sub" style="display:inline-flex;align-items:center;gap:3px;">保留≥<input type="number" min="0" step="1" data-fuel-keep="${esc(fInId)}" value="${keepVal}"></label>` : ''}
+                <button type="button" class="btn sm" data-fuel-mv="up" data-idx="${idx}" ${idx === 0 ? 'disabled' : ''}>↑</button>
+                <button type="button" class="btn sm" data-fuel-mv="dn" data-idx="${idx}" ${idx === sortedFuels.length - 1 ? 'disabled' : ''}>↓</button>
+              </div>`;
+            }).join('') || '<div class="sub" style="padding:10px;">当前电压无可用燃料配方。</div>'}
+          </div>
+          <div class="card-row">
+            <span class="sub">当前允许 ${curOrder.length} 种燃料（默认关闭，旧档零影响）</span>
+            <button type="button" class="btn primary" id="advSaveFuel">保存燃料策略</button>
+          </div>
+        </div>`;
+      } else if (tab === 'route') {
         content = `<div class="card">
           <div class="micro-code mono">A06 // ROUTE POLICY & RECIPE PREFERENCE</div>
           <div class="sub">首选配方在 AE 递归中优先使用；禁用配方不会被本机选中。AE 会优先消耗已有中间品。</div>
@@ -4777,7 +4948,8 @@ function parseQtyInput(rawText, isFluid) {
         <span class="sub" style="flex:1;min-width:140px;">当前配方：${esc(curRecObj?.name || '无')}（${esc(adv.recipeReason || '待命')}）${bnIt ? ` · 关键物品：${esc(bnIt.name)}` : ''}</span>
         <button type="button" class="btn sm" id="advBackNode">返回机器</button>
       </div>
-      <div class="adv-tabs">
+      <div class="adv-tabs${m.generator ? ' cols-5' : ''}">
+        ${m.generator ? `<button type="button" class="btn ${tab === 'fuel' ? 'active' : ''}" data-adv-tab="fuel">燃料切换</button>` : ''}
         <button type="button" class="btn ${tab === 'route' ? 'active' : ''}" data-adv-tab="route">配方路线</button>
         <button type="button" class="btn ${tab === 'lists' ? 'active' : ''}" data-adv-tab="lists">拉取名单</button>
         <button type="button" class="btn ${tab === 'cond' ? 'active' : ''}" data-adv-tab="cond">条件启停</button>
@@ -4790,6 +4962,35 @@ function parseQtyInput(rawText, isFluid) {
         tab = b.dataset.advTab; lastPreviewHtml = ''; render();
       });
 
+      const saveFuelBtn = body.querySelector('#advSaveFuel');
+      if (saveFuelBtn) saveFuelBtn.onclick = () => {
+        const autoOn = !!body.querySelector('#advFuelAuto')?.checked;
+        const order = [];
+        const keep = {};
+        body.querySelectorAll('#advFuelList [data-fuel-id]').forEach(row => {
+          const rid = row.dataset.fuelId;
+          const cb = row.querySelector('[data-fuel-en]');
+          if (cb?.checked) order.push(rid);
+          const inp = row.querySelector('[data-fuel-keep]');
+          if (inp && Number(inp.value) > 0) keep[inp.dataset.fuelKeep] = Number(inp.value);
+        });
+        saveAdv({ fuelAuto: autoOn, fuelOrder: order, fuelKeep: keep });
+      };
+      body.querySelectorAll('[data-fuel-mv]').forEach(b => b.onclick = () => {
+        const dir = b.dataset.fuelMv === 'up' ? -1 : 1;
+        const rows = [...body.querySelectorAll('#advFuelList [data-fuel-id]')];
+        const i = Number(b.dataset.idx), j = i + dir;
+        if (j < 0 || j >= rows.length) return;
+        const order = rows.map(r => r.dataset.fuelId);
+        const enSet = new Set(rows.filter(r => r.querySelector('[data-fuel-en]')?.checked).map(r => r.dataset.fuelId));
+        [order[i], order[j]] = [order[j], order[i]];
+        adv.fuelOrder = order.filter(id => enSet.has(id));
+        if (!adv.fuelOrder.length) adv.fuelOrder = order;
+        const keep = {};
+        rows.forEach(r => { const inp = r.querySelector('[data-fuel-keep]'); if (inp && Number(inp.value) > 0) keep[inp.dataset.fuelKeep] = Number(inp.value); });
+        adv.fuelKeep = keep;
+        render();
+      });
       const saveRouteBtn = body.querySelector('#advSaveRoute');
       if (saveRouteBtn) saveRouteBtn.onclick = () => {
         const pref = [...body.querySelectorAll('[data-adv-pref]:checked')].map(el => el.dataset.advPref);
