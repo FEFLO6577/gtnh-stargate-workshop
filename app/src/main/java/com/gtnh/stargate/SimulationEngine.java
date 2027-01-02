@@ -1,11 +1,14 @@
 package com.gtnh.stargate;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.StringJoiner;
 
 /* loaded from: classes.dex */
 public final class SimulationEngine {
@@ -75,6 +78,10 @@ public final class SimulationEngine {
     private String pendingBuilds = "[]";
     private double[] pendingNeedCache;
     private String pendingNeedKey = "";
+    private boolean finalizingPending = false;
+    private final Deque<String> pendingEvents = new ArrayDeque<>();
+    private int nextPendingEventSeq = 1;
+    private static final int MAX_PENDING_EVENTS = 12;
     public final Map<String, Integer> machineStock = new java.util.LinkedHashMap<>();
 
     private static String machKey(String mId, int tier) {
@@ -546,6 +553,8 @@ public final class SimulationEngine {
             if (this.pendingNeedCache != null) Arrays.fill(this.pendingNeedCache, 0.0d);
             this.pendingNeedKey = "";
             pendingBuilds="[]";
+            this.pendingEvents.clear();
+            this.nextPendingEventSeq = 1;
             this.machineStock.clear();
             this.playSeconds = 0.0d;
             this.paused = false;
@@ -708,6 +717,261 @@ public final class SimulationEngine {
             }
         } catch (RuntimeException ignored) {}
         pendingNeedCache = need;
+    }
+
+    /** 计算待建任务清单尚需迁入 AE2 合成缓存的物品缺口数量 */
+    double pendingCacheDeficit(int idx) {
+        if (idx < 0 || idx >= numItems || this.aeCache == null) return 0.0d;
+        rebuildPendingNeed();
+        return Math.max(0.0d, this.pendingNeedCache[idx] - this.aeCache[idx]);
+    }
+
+    private void recordPendingEvent(String kind, int mIdx, int tier, int count, int nodeId, String msg) {
+        int seq = this.nextPendingEventSeq++;
+        String ev = "[" + seq + ",\"" + MiniJson.escape(kind) + "\"," + mIdx + "," + tier + "," + count + "," + nodeId + ",\"" + MiniJson.escape(msg) + "\"]";
+        this.pendingEvents.addLast(ev);
+        while (this.pendingEvents.size() > MAX_PENDING_EVENTS) this.pendingEvents.removeFirst();
+    }
+
+    private String pendingEventsJson() {
+        StringJoiner sj = new StringJoiner(",", "[", "]");
+        for (String ev : this.pendingEvents) sj.add(ev);
+        return sj.toString();
+    }
+
+    private static String encodePendingEntry(Map<String, Object> b) {
+        StringBuilder sb = new StringBuilder(256);
+        String kind = MiniJson.asStr(b.get("kind"), "place");
+        int nodeId = MiniJson.asInt(b.get("nodeId"), 0);
+        int count = Math.max(1, Math.min(64, MiniJson.asInt(b.get("count"), 1)));
+        String mId = MiniJson.asStr(b.get("mId"), "");
+        int tier = Math.max(0, MiniJson.asInt(b.get("tier"), 0));
+        String rId = MiniJson.asStr(b.get("rId"), "");
+        boolean autoCraft = !b.containsKey("autoCraft") || MiniJson.asBool(b.get("autoCraft"), true);
+        boolean crafted = MiniJson.asBool(b.get("crafted"), false);
+        boolean autoFailed = MiniJson.asBool(b.get("autoFailed"), false);
+        boolean readyNotified = MiniJson.asBool(b.get("readyNotified"), false);
+        String autoMsg = MiniJson.asStr(b.get("autoMsg"), "");
+        sb.append("{\"kind\":\"").append(MiniJson.escape(kind)).append('"');
+        sb.append(",\"nodeId\":").append(nodeId);
+        sb.append(",\"count\":").append(count);
+        sb.append(",\"mId\":\"").append(MiniJson.escape(mId)).append('"');
+        sb.append(",\"tier\":").append(tier);
+        sb.append(",\"rId\":\"").append(MiniJson.escape(rId)).append('"');
+        sb.append(",\"cost\":{");
+        Map<String, Object> cost = MiniJson.asMap(b.get("cost"));
+        boolean firstC = true;
+        for (Map.Entry<String, Object> e : cost.entrySet()) {
+            double q = MiniJson.asDouble(e.getValue(), 0.0d);
+            if (!Double.isFinite(q) || q <= 0.0d) continue;
+            if (!firstC) sb.append(',');
+            sb.append('"').append(MiniJson.escape(e.getKey())).append("\":").append(round2(q));
+            firstC = false;
+        }
+        sb.append('}');
+        if (b.get("cpu") != null) sb.append(",\"cpu\":").append(MiniJson.asInt(b.get("cpu"), 0));
+        if (b.get("jobIds") instanceof List) {
+            sb.append(",\"jobIds\":[");
+            boolean firstJ = true;
+            for (Object jo : (List<?>) b.get("jobIds")) {
+                int jid = MiniJson.asInt(jo, -1);
+                if (jid <= 0) continue;
+                if (!firstJ) sb.append(',');
+                sb.append(jid);
+                firstJ = false;
+            }
+            sb.append(']');
+        }
+        sb.append(",\"autoCraft\":").append(autoCraft);
+        sb.append(",\"crafted\":").append(crafted);
+        sb.append(",\"autoFailed\":").append(autoFailed);
+        sb.append(",\"readyNotified\":").append(readyNotified);
+        if (!autoMsg.isEmpty()) sb.append(",\"autoMsg\":\"").append(MiniJson.escape(autoMsg)).append('"');
+        sb.append('}');
+        return sb.toString();
+    }
+
+    /** 引擎侧原子检查并自动完成已凑齐材料的待建机器/批量制造/堆叠任务，避免零件散留在 AE 缓存中 */
+    void tryFinalizePendingBuilds() {
+        if (this.finalizingPending) return;
+        if (this.pendingBuilds == null || this.pendingBuilds.isEmpty() || "[]".equals(this.pendingBuilds.trim())) return;
+        this.finalizingPending = true;
+        try {
+            Object parsed;
+            try {
+                parsed = MiniJson.parse(this.pendingBuilds);
+            } catch (RuntimeException ex) {
+                return;
+            }
+            if (!(parsed instanceof List)) return;
+            List<?> rawList = (List<?>) parsed;
+            if (rawList.isEmpty()) return;
+            boolean changed = false;
+            boolean consumed = false;
+            List<Map<String, Object>> keep = new ArrayList<>(rawList.size());
+            for (Object o : rawList) {
+                Map<String, Object> src = MiniJson.asMap(o);
+                if (src == null || src.isEmpty()) { changed = true; continue; }
+                Map<String, Object> b = new java.util.LinkedHashMap<>(src);
+                String mId = MiniJson.asStr(b.get("mId"), "");
+                Integer mIdxObj = this.machineMap.get(mId);
+                if (mIdxObj == null) { keep.add(b); continue; }
+                MachineDef m = this.machines[mIdxObj];
+                String kind = MiniJson.asStr(b.get("kind"), "place");
+                int rawTier = MiniJson.asInt(b.get("tier"), m.minTier);
+                int t = m.steamOnly ? m.minTier : rawTier;
+                if (t < m.minTier || t > m.maxTier) { changed = true; continue; }
+                int cnt = Math.max(1, Math.min(64, MiniJson.asInt(b.get("count"), 1)));
+                int nodeId = MiniJson.asInt(b.get("nodeId"), 0);
+                boolean autoCraft = !b.containsKey("autoCraft") || MiniJson.asBool(b.get("autoCraft"), true);
+                boolean crafted = MiniJson.asBool(b.get("crafted"), false);
+                String tCode = (this.tierCodes != null && t >= 0 && t < this.tierCodes.length) ? this.tierCodes[t] : "";
+
+                if (crafted) {
+                    if (getMachineStock(m.id, t) <= 0) {
+                        changed = true;
+                        continue;
+                    }
+                    keep.add(b);
+                    continue;
+                }
+                if (!autoCraft) {
+                    keep.add(b);
+                    continue;
+                }
+
+                if ("craft".equals(kind)) {
+                    if (canAffordMachine(m, t, cnt)) {
+                        if (getMachineStock(m.id, t) + cnt > MACHINE_CAP) {
+                            String msg = "机器库存已满 (9999)，腾出空间后自动合成";
+                            if (!msg.equals(MiniJson.asStr(b.get("autoMsg"), ""))) {
+                                b.put("autoMsg", msg);
+                                changed = true;
+                            }
+                            keep.add(b);
+                            continue;
+                        }
+                        if (buy(m, t, cnt)) {
+                            addMachineStock(m.id, t, cnt);
+                            recordPendingEvent("craft", mIdxObj, t, cnt, 0,
+                                "AE2 自动完工：已合成 " + tCode + " " + m.name + " ×" + cnt + " 并存入机器库存");
+                            changed = true;
+                            consumed = true;
+                            continue;
+                        }
+                    } else if (b.containsKey("autoMsg") || MiniJson.asBool(b.get("autoFailed"), false)) {
+                        b.remove("autoMsg");
+                        b.put("autoFailed", false);
+                        changed = true;
+                    }
+                    keep.add(b);
+                } else if ("place".equals(kind)) {
+                    if (canAffordMachine(m, t, 1)) {
+                        if (getMachineStock(m.id, t) + 1 > MACHINE_CAP) {
+                            String msg = "机器库存已满 (9999)，腾出空间后自动合成";
+                            if (!msg.equals(MiniJson.asStr(b.get("autoMsg"), ""))) {
+                                b.put("autoMsg", msg);
+                                changed = true;
+                            }
+                            keep.add(b);
+                            continue;
+                        }
+                        if (buy(m, t, 1)) {
+                            addMachineStock(m.id, t, 1);
+                            b.put("crafted", true);
+                            b.put("readyNotified", true);
+                            b.put("autoFailed", false);
+                            b.remove("autoMsg");
+                            recordPendingEvent("place", mIdxObj, t, 1, 0,
+                                "AE2 自动完工：" + tCode + " " + m.name + " 已合成入库，点击右上角「放置」即可部署");
+                            changed = true;
+                            consumed = true;
+                            keep.add(b);
+                            continue;
+                        }
+                    } else if (b.containsKey("autoMsg") || MiniJson.asBool(b.get("autoFailed"), false)) {
+                        b.remove("autoMsg");
+                        b.put("autoFailed", false);
+                        changed = true;
+                    }
+                    keep.add(b);
+                } else if ("stack".equals(kind)) {
+                    PlacedNode target = findNode(nodeId);
+                    boolean canStack = target != null && target.machineIdx == mIdxObj && target.voltageTier == t && (64 - target.stackCount >= cnt);
+                    if (canStack) {
+                        int held = getMachineStock(m.id, t);
+                        int fromStock = Math.min(cnt, held);
+                        int needBuy = cnt - fromStock;
+                        boolean hatchOk = true;
+                        if (target.dualHatch == 2) {
+                            Integer hIdx = itemMap.get(energyHatchIdForTier(t));
+                            hatchOk = hIdx != null && totalAvail(hIdx) + 1e-6 >= cnt;
+                        }
+                        if (!hatchOk) {
+                            String msg = "双仓升压需额外 " + cnt + " 个同级能源仓";
+                            if (!msg.equals(MiniJson.asStr(b.get("autoMsg"), ""))) {
+                                b.put("autoMsg", msg);
+                                changed = true;
+                            }
+                            keep.add(b);
+                            continue;
+                        }
+                        if (needBuy == 0 || canAffordMachine(m, t, needBuy)) {
+                            String res = addStackCopy(nodeId, cnt);
+                            if (res.contains("\"ok\":true")) {
+                                recordPendingEvent("stack", mIdxObj, t, cnt, nodeId,
+                                    "AE2 自动完工：已为 #" + nodeId + " " + m.name + " 堆叠 +" + cnt);
+                                changed = true;
+                                consumed = true;
+                                continue;
+                            }
+                        } else if (b.containsKey("autoMsg") || MiniJson.asBool(b.get("autoFailed"), false)) {
+                            b.remove("autoMsg");
+                            b.put("autoFailed", false);
+                            changed = true;
+                        }
+                        keep.add(b);
+                    } else {
+                        int missing = Math.max(0, cnt - getMachineStock(m.id, t));
+                        if (missing == 0) {
+                            changed = true;
+                            continue;
+                        }
+                        if (canAffordMachine(m, t, missing)) {
+                            if (getMachineStock(m.id, t) + missing > MACHINE_CAP) {
+                                String msg = "机器库存已满 (9999)，腾出空间后自动合成";
+                                if (!msg.equals(MiniJson.asStr(b.get("autoMsg"), ""))) {
+                                    b.put("autoMsg", msg);
+                                    changed = true;
+                                }
+                                keep.add(b);
+                                continue;
+                            }
+                            if (buy(m, t, missing)) {
+                                addMachineStock(m.id, t, missing);
+                                recordPendingEvent("craft", mIdxObj, t, missing, 0,
+                                    "AE2 自动完工：原设备已更换或满堆，已合成 " + tCode + " " + m.name + " ×" + missing + " 入库");
+                                changed = true;
+                                consumed = true;
+                                continue;
+                            }
+                        }
+                        keep.add(b);
+                    }
+                } else {
+                    keep.add(b);
+                }
+            }
+            if (changed) {
+                StringJoiner sj = new StringJoiner(",", "[", "]");
+                for (Map<String, Object> b : keep) sj.add(encodePendingEntry(b));
+                this.pendingBuilds = sj.toString();
+                this.pendingNeedKey = "";
+                if (consumed) pullPendingIntoCache();
+            }
+        } finally {
+            this.finalizingPending = false;
+        }
     }
 
     /** 把 stock[] 中属于当前未完成待建任务的物资立即迁入受保护的 AE2 合成缓存，防普通机器偷料 */
@@ -1261,7 +1525,9 @@ public final class SimulationEngine {
                 case "pending":
                     if(item==null || item.length()>262144)return err("待建列表过大");
                     pendingBuilds=item;
+                    pendingNeedKey="";
                     pullPendingIntoCache();
+                    tryFinalizePendingBuilds();
                     return ok("已记录待建任务",0);
                 case "cacheRelease": return releaseAeCache(item);
                 case "cacheLock": return lockAeCache(item, value);
@@ -1745,6 +2011,7 @@ public final class SimulationEngine {
                         || (euNeed[j] > 0 && euScale < .999))) n.status = ST_LOW_POWER;
             }
             pullPendingIntoCache();
+            tryFinalizePendingBuilds();
             for (int j = 0; j < numItems; j++) {
                 prodRate[j] = tempProd[j]; consRate[j] = tempCons[j];
                 netRate[j] = tempProd[j] - tempCons[j];
@@ -1850,7 +2117,7 @@ public final class SimulationEngine {
         return map;
     }
 
-    private boolean buy(MachineDef m, int tier, int count) {
+    private boolean canAffordMachine(MachineDef m, int tier, int count) {
         Map<String, Double> extra = upgradeCostMap(m, tier);
         for (Map.Entry<String, Double> e : extra.entrySet()) {
             Integer idx = itemMap.get(e.getKey());
@@ -1860,7 +2127,12 @@ public final class SimulationEngine {
                 if(m.costItems[k]==idx)total+=m.costQtys[k];
             if(totalAvail(idx)+1e-6<total*count)return false;
         }
-        if (!canAfford(m.costItems, m.costQtys, count)) return false;
+        return canAfford(m.costItems, m.costQtys, count);
+    }
+
+    private boolean buy(MachineDef m, int tier, int count) {
+        if (!canAffordMachine(m, tier, count)) return false;
+        Map<String, Double> extra = upgradeCostMap(m, tier);
         for (Map.Entry<String, Double> e : extra.entrySet()) {
             Integer idx = itemMap.get(e.getKey());
             if (idx != null) spendWithCache(idx, e.getValue() * count);
@@ -2648,6 +2920,7 @@ public final class SimulationEngine {
             }
             sb.append(']');
             sb.append(",\"aeDone\":").append(processor.doneEventsJson());
+            sb.append(",\"pbDone\":").append(pendingEventsJson());
             sb.append(",\"stSup\":");
             sb.append(round2(this.steamSupply));
             sb.append(",\"stDem\":");

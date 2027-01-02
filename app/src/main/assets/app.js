@@ -1026,6 +1026,19 @@
     }
     renderHUD();
     renderPinHud();
+    if (Array.isArray(snap.pbDone)) {
+      if (lastSeenPbDoneSeq === null) {
+        lastSeenPbDoneSeq = snap.pbDone.reduce((mx, e) => Math.max(mx, e[0] || 0), 0);
+      } else {
+        for (const e of snap.pbDone) {
+          const seq = e[0] || 0;
+          if (seq <= lastSeenPbDoneSeq) continue;
+          lastSeenPbDoneSeq = seq;
+          toast(e[6] || 'AE2 自动完工：目标机器已合成入库', 'ok');
+          haptic(14);
+        }
+      }
+    }
     processPendingAeBuilds();
     renderAeHud();
     if (touchActive) return;
@@ -1167,6 +1180,7 @@
     revealSheet();
   }
   let lastSeenAeDoneSeq = null;
+  let lastSeenPbDoneSeq = null;
   let aeDoneCards = [];
   let __lastAeHudHtml = '';
   // Pending builds belong to the save, not the browser profile.
@@ -1185,7 +1199,9 @@
   function addPendingBuild(ctx) {
     if (!ctx || !['place', 'craft', 'stack'].includes(ctx.kind) || !ctx.mId || !ctx.cost) return;
     const key = `${ctx.kind}|${ctx.nodeId || 0}|${ctx.mId}|${ctx.tier}|${ctx.rId || ''}|${ctx.count || 1}`;
-    pendingAeBuilds = pendingAeBuilds.filter(x => x.crafted ||  `${x.kind || 'place'}|${x.nodeId || 0}|${x.mId}|${x.tier}|${x.rId || ''}|${x.count || 1}` !== key);
+    const prev = pendingAeBuilds.find(x => !x.crafted && `${x.kind || 'place'}|${x.nodeId || 0}|${x.mId}|${x.tier}|${x.rId || ''}|${x.count || 1}` === key);
+    const mergedJobIds = [...new Set([...(Array.isArray(prev?.jobIds) ? prev.jobIds : []), ...(Array.isArray(ctx.jobIds) ? ctx.jobIds : [])].filter(n => Number.isInteger(n) && n > 0))];
+    pendingAeBuilds = pendingAeBuilds.filter(x => x !== prev);
     pendingAeBuilds.unshift({
       kind: ctx.kind || 'place',
       nodeId: Number(ctx.nodeId) || 0,
@@ -1194,7 +1210,8 @@
       tier: Number(ctx.tier) || 0,
       rId: ctx.rId || '',
       cost: { ...ctx.cost },
-      cpu:ctx.cpu, jobIds:ctx.jobIds,
+      cpu: ctx.cpu ?? prev?.cpu,
+      jobIds: mergedJobIds,
       autoCraft: ctx.autoCraft !== false,
       crafted: false,
       autoFailed: false,
@@ -1209,9 +1226,11 @@
     savePendingBuilds();
     renderAeHud();
   }
-  // Auto-finalize pending AE machine builds the moment ingredients are ready
+  // Auto-finalize pending AE machine builds.
+  // With the native Java engine, synthesis executes atomically inside SimulationEngine (zero race/double-spend);
+  // keep JS synthesis only for browser mock mode.
   function processPendingAeBuilds() {
-    if (__autoFinishGuard || !catalog || !snap || !pendingAeBuilds.length) return;
+    if (hasNative || __autoFinishGuard || !catalog || !snap || !pendingAeBuilds.length) return;
     __autoFinishGuard = true;
     try {
       let changed = false;
@@ -1441,11 +1460,16 @@
       const miss = ready ? [] : missingEntriesOf(b.cost);
       const readyBtnLabel = kind === 'stack' ? `堆叠+${cnt}` : (kind === 'craft' ? `入库×${cnt}` : '放置');
       const titleSuffix = kind === 'stack' ? ` (叠+${cnt})` : (kind === 'craft' ? ` ×${cnt}` : '');
+      const hasActiveJob = Array.isArray(b.jobIds) && b.jobIds.some(jid => jobs.some(j => (j.cpu || 0) === (b.cpu || 0) && j.id === jid));
       const missSub = b.crafted
         ? '机器已自动合成入库，点击放置'
-        : (ready
-          ? (kind === 'stack' ? `材料已齐，点击给 #${b.nodeId} 堆叠` : (kind === 'craft' ? '材料已齐，点击制造至机器库存' : '材料已齐全，点击直接放置'))
-          : `补料中 ${miss.length} 项（齐后自动合成机器）`);
+        : (b.autoMsg
+          ? b.autoMsg
+          : (ready
+            ? (kind === 'stack' ? `材料已齐，即将自动为 #${b.nodeId} 堆叠` : (kind === 'craft' ? '材料已齐，即将自动制造入库' : '材料已齐，即将自动合成机器'))
+            : (hasActiveJob
+              ? `补料中 · 尚缺 ${miss.length} 项（齐后自动合成机器）`
+              : `待补 ${miss.length} 项（点「补料」继续，齐后自动合成）`)));
       return `<div class="ae-hud-build ${ready ? 'ready' : ''}">
         <img class="ae-hud-ic" src="${GTSprites.getMachineThumbUrl(m, tObj?.color)}" alt="" />
         <div class="ae-hud-bmain">
@@ -3569,9 +3593,17 @@
         const res=bridgeCall('craft','cancel:'+(b.dataset.cpu||'0'),'',Number(b.dataset.cancel));
         if(!res.ok)toast(res.msg,'err');
         if(res.ok){
-          const keep=pendingAeBuilds.filter(x=>x.cpu!==res.cpu||!Array.isArray(x.jobIds)||!x.jobIds.includes(Number(b.dataset.cancel)));
-          if(keep.length!==pendingAeBuilds.length){
-            pendingAeBuilds=keep;savePendingBuilds();toast('关联自动制造已取消，其余补料任务保留','accent');
+          const cancelId=Number(b.dataset.cancel);
+          let touched=false;
+          for(const x of pendingAeBuilds){
+            if(x.cpu===res.cpu && Array.isArray(x.jobIds) && x.jobIds.includes(cancelId)){
+              x.jobIds=x.jobIds.filter(id=>id!==cancelId);
+              touched=true;
+            }
+          }
+          if(touched){
+            savePendingBuilds();
+            toast('已取消该子订单；待建自动合成仍保留，可继续补料或点卡片 × 取消','accent');
           }
         }
         pollSnapshot();
@@ -3776,10 +3808,10 @@
     };
 
     const autoHint = context?.kind === 'stack'
-      ? `补料完成后将自动为 #${context.nodeId} 堆叠 +${context.count || 1}`
+      ? `补料齐后引擎将自动为 #${context.nodeId} 堆叠 +${context.count || 1}`
       : (context?.kind === 'craft'
-        ? `补料完成后将自动合成 ×${context.count || 1} 存入独立机器库存`
-        : (context?.kind === 'place' ? '补料完成后将自动合成目标机器入库，并提示一键放置' : ''));
+        ? `补料齐后引擎将自动合成 ×${context.count || 1} 存入独立机器库存（不散在缓存）`
+        : (context?.kind === 'place' ? '补料齐后引擎将自动合成目标机器入库（不散在缓存），并提示一键放置' : ''));
 
     const tmp = document.createElement('div');
     tmp.innerHTML = `

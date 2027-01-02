@@ -648,21 +648,29 @@ final class CraftingCPU {
 
     private void release(Job j, boolean completed) {
         if (completed) {
-            // Protect completed craft outputs in AE2 Craft Cache so regular machines cannot steal them!
+            // 仅保护目标成品（手动订单）以及待建任务仍缺的材料；副产物与小数过程碎料直接退回 ME，避免散满 AE 缓存。
             for (int i = 0; i < s.numItems; i++) {
                 double q = j.buffer[i];
-                if (q <= 0.0) continue;
-                // Keep stock requests accessible to ordinary machines. Manual orders remain protected.
-                double cached = j.workerLimit > 0 && i == j.item ? 0 : s.depositAeCache(i, q);
+                if (q <= 1e-9) continue;
+                boolean isTarget = (j.workerLimit == 0 && i == j.item);
+                double needForPending = s.pendingCacheDeficit(i);
+                double toCache = isTarget ? q : Math.min(q, needForPending);
+                double cached = toCache > 1e-9 ? s.depositAeCache(i, toCache) : 0.0;
                 double leftover = q - cached;
-                if (leftover > 0.0) s.stock[i] += leftover;
+                if (leftover > 1e-9) s.stock[i] += leftover;
             }
         } else {
-            for (int i = 0; i < s.numItems; i++) s.stock[i] += j.buffer[i];
+            for (int i = 0; i < s.numItems; i++) {
+                if (j.buffer[i] > 1e-9) s.stock[i] += j.buffer[i];
+            }
         }
         int cpu = Math.max(0, Math.min(MAX_CPUS - 1, j.cpu));
         if (queues[cpu].remove(j)) rebuildIncoming(cpu);
-        if (completed) recordDone(j);
+        if (completed) {
+            recordDone(j);
+            // 若本次完单刚好凑齐待建机器/批量造机/堆叠材料，立即由引擎原子合成，不留零件在缓存里。
+            s.tryFinalizePendingBuilds();
+        }
     }
 
     String cancel(int id) {

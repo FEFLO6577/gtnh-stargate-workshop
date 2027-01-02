@@ -375,7 +375,9 @@ window.GTNei = (() => {
       if (!textTokens.length) return true;
       const tCode = ctx.catalog.tiers[it.tier]?.code || '';
       const hay = `${it.name} ${it.formula || ''} ${it.id} ${tCode}`.toLowerCase();
-      return textTokens.every(tok => hay.includes(tok));
+      return window.GTPinyin
+        ? window.GTPinyin.matchAll(hay, textTokens)
+        : textTokens.every(tok => hay.includes(tok));
     });
 
     if (statEl) statEl.textContent = `${items.length}/${ctx.catalog.items.length}`;
@@ -490,7 +492,11 @@ window.GTNei = (() => {
       if (!q) return true;
       const mapNames = (m.registeredMaps || []).map(mapLabel).join(' ');
       const recNames = recs.map(r => r.name + ' ' + mapLabel(r.sourceMap)).join(' ');
-      return [m.name, m.desc, m.mod, m.metaId || '', mapNames, recNames].join(' ').toLowerCase().includes(q);
+      const hay = [m.name, m.desc, m.mod, m.metaId || '', mapNames, recNames].join(' ').toLowerCase();
+      const tokens = q.split(/\s+/).filter(Boolean);
+      return window.GTPinyin
+        ? window.GTPinyin.matchAll(hay, tokens)
+        : tokens.every(tok => hay.includes(tok));
     });
 
     box.innerHTML = `
@@ -500,7 +506,7 @@ window.GTNei = (() => {
             .map(([k, lbl]) => `<button type="button" class="chip ${machFilter === k ? 'active' : ''}" data-nm-mod="${k}">${lbl}</button>`).join('')}
         </div>
         <div class="codex-search-row">
-          <input class="search-input" id="neiMachQuery" placeholder="搜机器名、产物、配方或配方表（如 线圈、洗矿、聚变）" value="${ctx.esc(machQuery)}">
+          <input class="search-input" id="neiMachQuery" placeholder="搜机器名、配方或拼音（如 gl、xikuang、zqbl）" value="${ctx.esc(machQuery)}">
           <select class="search-input" id="neiMachTier" style="width:94px;flex-shrink:0;">
             <option value="">全部电压</option>
             ${catalog.tiers.map(t => `<option value="${t.id}" ${String(t.id) === machTier ? 'selected' : ''}>${t.code}</option>`).join('')}
@@ -562,9 +568,11 @@ window.GTNei = (() => {
     const cost = ctx.modelCost(m, m.minTier);
     const ok = ctx.canAfford(cost);
     const ql = recQuery.trim().toLowerCase();
-    const shown = ql ? allRecs.filter(r => {
+    const qlTokens = ql ? ql.split(/\s+/).filter(Boolean) : [];
+    const shown = qlTokens.length ? allRecs.filter(r => {
       const names = [...Object.keys(r.in || {}), ...Object.keys(r.out || {})].map(id => catalog.itemById[id]?.name || id).join(' ');
-      return `${r.name} ${names} ${mapLabel(r.sourceMap)}`.toLowerCase().includes(ql);
+      const hay = `${r.name} ${names} ${mapLabel(r.sourceMap)}`.toLowerCase();
+      return window.GTPinyin ? window.GTPinyin.matchAll(hay, qlTokens) : qlTokens.every(tok => hay.includes(tok));
     }) : allRecs;
 
     box.innerHTML = `
@@ -585,7 +593,7 @@ window.GTNei = (() => {
             : `<button type="button" class="btn sm btn-ae-miss" data-nei-ae="${ctx.esc(m.id)}|${m.minTier}|">AE 补齐</button>`}
         </div>
       </div>
-      <input class="search-input" id="neiRecFilterInput" placeholder="筛选此机器支持的配方或物品…" value="${ctx.esc(recQuery)}">
+      <input class="search-input" id="neiRecFilterInput" placeholder="筛选此机器支持的配方、物品或拼音…" value="${ctx.esc(recQuery)}">
       <div class="nei-rec-list">
         ${shown.map(r => renderRecipeCard(r, deployedMap, '', false)).join('') || '<div class="nei-empty">无匹配配方。</div>'}
       </div>
@@ -596,9 +604,11 @@ window.GTNei = (() => {
       recQuery = rf.value;
       const listEl = box.querySelector('.nei-rec-list');
       const nq = recQuery.trim().toLowerCase();
-      const filtered = nq ? allRecs.filter(r => {
+      const nqTokens = nq ? nq.split(/\s+/).filter(Boolean) : [];
+      const filtered = nqTokens.length ? allRecs.filter(r => {
         const names = [...Object.keys(r.in || {}), ...Object.keys(r.out || {})].map(id => catalog.itemById[id]?.name || id).join(' ');
-        return `${r.name} ${names} ${mapLabel(r.sourceMap)}`.toLowerCase().includes(nq);
+        const hay = `${r.name} ${names} ${mapLabel(r.sourceMap)}`.toLowerCase();
+        return window.GTPinyin ? window.GTPinyin.matchAll(hay, nqTokens) : nqTokens.every(tok => hay.includes(tok));
       }) : allRecs;
       if (listEl) listEl.innerHTML = filtered.map(r => renderRecipeCard(r, deployedMap, '', false)).join('') || '<div class="nei-empty">无匹配配方。</div>';
     };
@@ -902,7 +912,7 @@ window.GTNei = (() => {
           </div>
           <div id="neiItemGrid" class="nei-item-grid"></div>
           <div class="nei-search-bar">
-            <input id="neiSearch" class="search-input nei-search-input" placeholder="搜物品 / @GTNL / @TST / @MAGIC" autocomplete="off">
+            <input id="neiSearch" class="search-input nei-search-input" placeholder="搜物品 / 拼音(tb, gl) / @GTNL / @TST" autocomplete="off">
             <button type="button" class="btn sm nei-search-clear" id="neiSearchClear" title="清空">×</button>
           </div>
         </aside>
