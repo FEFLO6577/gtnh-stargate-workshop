@@ -4,7 +4,7 @@
 > 采用 **Java 原生生产模拟引擎 + Web 前端界面**架构，无需联网、无需 Minecraft 环境，从蒸汽时代一路推进至星门终局。
 
 [![Latest Release](https://img.shields.io/github/v/release/FEFLO6577/gtnh-stargate-workshop?label=Release&color=ffea00&style=flat-square)](https://github.com/FEFLO6577/gtnh-stargate-workshop/releases/latest)
-![Version](https://img.shields.io/badge/Version-v1.16.0-141517?style=flat-square)
+![Version](https://img.shields.io/badge/Version-v1.17.0-141517?style=flat-square)
 ![Platforms](https://img.shields.io/badge/Platforms-Android%20%7C%20Windows%20x64%20(Qt)-32c37a?style=flat-square)
 ![Offline](https://img.shields.io/badge/Engine-Java%20Local%20Simulation-4a90b8?style=flat-square)
 
@@ -37,15 +37,15 @@
 
 ## 内容规模
 
-当前 **v1.16.0** 数据目录（`catalog.json`）：
+当前 **v1.17.0** 数据目录（`catalog.json`）：
 
 | 维度 | 数量 / 范围 |
 | --- | --- |
 | 电压等级 | **16** 阶（`Steam` → `ULV` → `LV` → … → `UXV` → `MAX`） |
-| 物品与流体 | **465** 种（全量采用 Modernity-GTNH 现代化贴图风格） |
+| 物品与流体 | **471** 种（全量采用 Modernity-GTNH 现代化贴图风格） |
 | 机器总数 | **144** 台（单方块 **22** 台 + 多方块 **122** 台） |
 | 多方块来源分布 | `GTNL` 50 · `GTNH` 46 · `TST` 21 · `MAGIC` 3 · `BEE` 1 · `CROP` 1 |
-| 可执行配方 | **689** 条（含概率副产物、多模式与电路号分支） |
+| 可执行配方 | **697** 条（含概率副产物、多模式与电路号分支） |
 | 加热线圈 | **14** 阶 GTNH 真实线圈（`1800K` → `14400K`） |
 | 工厂分区 | **4** 个共享 ME 库存的独立分区（主工业区 / 石化铂系 / 魔法生态 / 聚变巨构，每区可扩建至 `20×20`） |
 | 任务系统 | **12** 个章节 / **59** 个任务（正交依赖树展示） |
@@ -59,8 +59,8 @@
 
 | 平台 | 文件名 | 环境要求 | 安装 / 运行方式 |
 | --- | --- | --- | --- |
-| **Android** | `GTNH-Stargate-v1.16.0-debug.apk` | Android 7.0+（`minSdk 24` / `targetSdk 35`） | 直接安装 APK 即可离线运行（升级前请先备份存档码） |
-| **Windows x64** | `GTNH-Stargate-v1.16.0-Qt-Windows-x64.zip` | Windows 10/11 x64 | 完整解压至**可写目录**，双击 `GTNH-Stargate.exe` 启动 |
+| **Android** | `GTNH-Stargate-v1.17.0-debug.apk` | Android 7.0+（`minSdk 24` / `targetSdk 35`） | 直接安装 APK 即可离线运行（升级前请先备份存档码） |
+| **Windows x64** | `GTNH-Stargate-v1.17.0-Qt-Windows-x64.zip` | Windows 10/11 x64 | 完整解压至**可写目录**，双击 `GTNH-Stargate.exe` 启动 |
 
 > **提示**：Windows Qt 便携版包含 `engine/`（Java 模拟引擎）与 `_internal/`（PySide6 / Qt WebEngine 运行库），请保留同目录结构。若从旧版 WebUI 迁移，只需在关闭两边程序后将旧版 `saves/save.json` 复制到新版 `saves/` 目录即可。
 
@@ -141,7 +141,7 @@
 ```text
 gtnh-stargate-workshop/
 ├── app/
-│   ├── build.gradle                         # Android 应用配置（versionCode 18 / 1.16.0）
+│   ├── build.gradle                         # Android 应用配置（versionCode 19 / 1.17.0）
 │   └── src/main/
 │       ├── assets/
 │       │   ├── index.html                   # 主界面结构（双端共用）
@@ -170,7 +170,7 @@ gtnh-stargate-workshop/
 │   └── Qt.txt / README.txt / WebUI.txt      # 分发说明文档
 ├── tests/                                   # 自动化回归与差分测试（catalog / touch / parity）
 ├── tools/                                   # 图鉴与配方数据构建脚本
-└── docs/                                    # 各版本开发与发布说明（1.5.0 → 1.16.0）
+└── docs/                                    # 各版本开发与发布说明（1.5.0 → 1.17.0）
 ```
 
 ---
@@ -211,6 +211,7 @@ node tests/touch.cjs
 
 | 版本 | 核心更新 | 说明文档 |
 | --- | --- | --- |
+| **v1.17.0** | ME 库存请求、矿物轮换、机器库存与批量操作、Qt 存档反馈 | [docs/1.17.0.md](docs/1.17.0.md) |
 | **v1.16.0** | AE2 CPU 升级至 16 核（LuV）与并行升级至 512x（IV）、多机协作调度、右上角进度/完成/一键放置 HUD、独立侧栏 NEI 配方浏览器、任务书 3×4 对齐与新增/补料闪屏根治 | [docs/1.16.0.md](docs/1.16.0.md) |
 | **v1.15.0** | 新增 PIN 任务追踪（工厂左上角常驻进度与一键领取）、顶栏改为 MC 标准 TPS（悬停显示 MSPT）、机器设置就地更新与全站防闪屏重构 | [docs/1.15.0.md](docs/1.15.0.md) |
 | **v1.14.1** | 修复 PC 鼠标快速移动闪屏、修复建造/搬迁选中落点后选框跟随鼠标、修复双端激活配方卡对比度 | [docs/1.14.1.md](docs/1.14.1.md) |
