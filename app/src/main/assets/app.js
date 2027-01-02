@@ -2318,6 +2318,10 @@ function parseQtyInput(rawText, isFluid) {
     const meta = document.getElementById('pwTrendMeta');
     if (!svg) return;
     const pts = __pwHistory[__pwTrendRange] || [];
+    const last = pts[pts.length - 1];
+    const sig = `${__pwTrendRange}|${pts.length}|${last ? `${Math.round(last.sup)}_${Math.round(last.dem)}_${Math.round(last.net)}` : '0'}`;
+    if (svg.dataset.trendSig === sig) return;
+    svg.dataset.trendSig = sig;
     if (pts.length < 2) {
       svg.innerHTML = `<line x1="0" y1="56" x2="600" y2="56" stroke="#333" stroke-dasharray="4 4"/><text x="300" y="60" text-anchor="middle" fill="#888" font-size="11" font-family="monospace">采样中（已采集 ${pts.length} 点）…</text>`;
       if (meta) meta.textContent = `样本 ${pts.length}/60`;
@@ -4788,12 +4792,21 @@ function parseQtyInput(rawText, isFluid) {
     };
 
     if (existingWrap) {
-      // 原地更新树内容与 ETA，绝不重置平移、缩放或折叠状态，也不抢焦点！
-      const rootEl = existingWrap.querySelector('.ae-tree-root');
-      if (rootEl) rootEl.innerHTML = buildInner();
+      // 原地更新树内容与 ETA；内容签名未变时零 innerHTML 重建，杜绝图标闪白与丢点击！
       const etaEl = existingWrap.querySelector('.ae-tree-eta');
-      if (etaEl) etaEl.textContent = totalEta > 0 ? `预计 ${fmtDur(totalEta)}` : (isLiveJob ? '即将完成' : '');
-      bindNodeClicks(existingWrap, () => existingWrap.querySelector('.ae-tree-root'));
+      const nextEta = totalEta > 0 ? `预计 ${fmtDur(totalEta)}` : (isLiveJob ? '即将完成' : '');
+      if (etaEl && etaEl.textContent !== nextEta) etaEl.textContent = nextEta;
+      const rootEl = existingWrap.querySelector('.ae-tree-root');
+      const treeSig = [
+        st.filter, st.highlight, [...st.collapsed].sort().join(','),
+        (plan.steps || []).map(a => `${a[0]}:${a[1]}:${Math.round((a[2] || 0) * 10)}`).join(';'),
+        (missing || []).map(a => `${a[0]}:${Math.round(a[1] || 0)}`).join(','),
+      ].join('|');
+      if (rootEl && rootEl.dataset.treeSig !== treeSig) {
+        rootEl.dataset.treeSig = treeSig;
+        rootEl.innerHTML = buildInner();
+        bindNodeClicks(existingWrap, () => existingWrap.querySelector('.ae-tree-root'));
+      }
       return;
     }
 
@@ -6022,6 +6035,56 @@ function parseQtyInput(rawText, isFluid) {
     const meSumTxt = `${list.length} 种　收藏 ${pinnedIds.length}　净消耗 ${list.filter(x=>itemStateByIdx.get(x.idx)?.[2]<-1e-4).length} 种`;
     const meSumEl = document.getElementById('meSummary');
     if (meSumEl.textContent !== meSumTxt) meSumEl.textContent = meSumTxt;
+
+    const structSig = list.length === 0
+      ? `EMPTY:${meFilter}`
+      : list.map(it => {
+          const r = itemStateByIdx.get(it.idx);
+          const hasC = cacheOf(it.idx) >= 0.01 ? 1 : 0;
+          const vf = r && r[6] === 1 ? 1 : 0;
+          return `${it.idx}:${isPinned(it.id)?1:0}${vf}${hasC}`;
+        }).join(',');
+
+    // 结构未变时原地更新数值与进度条，绝不摧毁重绘 <img> 导致闪屏！
+    if (box.dataset.structSig === structSig && list.length > 0 && box.children.length === list.length) {
+      const children = box.children;
+      for (let i = 0; i < list.length; i++) {
+        const it = list[i], el = children[i];
+        const row = itemStateByIdx.get(it.idx);
+        const cached = cacheOf(it.idx);
+        const freeSt = row ? row[1] : 0;
+        const st = freeSt + cached, vf = row ? row[6] === 1 : false, cap = row ? row[7] : (it.fluid ? 200000 : 5000);
+        const sm = __itemRateSmooth.get(it.idx);
+        const prod = sm ? sm.prod : (row ? row[3] : 0);
+        const cons = sm ? sm.cons : (row ? row[4] : 0);
+        const net = sm ? sm.net : (row ? row[2] : 0);
+        const trend = !sm ? '' : (sm.net - sm.prevNet > 0.05 ? ' ↑' : (sm.net - sm.prevNet < -0.05 ? ' ↓' : ' →'));
+        const eta = net < -1e-4 && freeSt > 0 ? ` · 余${fmtDur(freeSt / (-net))}` : (net > 1e-4 && cap > st ? ` · 满${fmtDur((cap - st) / net)}` : '');
+        const pct = Math.min(100, (st / Math.max(1, cap)) * 100);
+        const totalFlow = Math.max(1e-6, prod + cons);
+        const prodPct = prod > 0 ? Math.min(100, (prod / totalFlow) * 100) : 0;
+        const consPct = cons > 0 ? Math.min(100, (cons / totalFlow) * 100) : 0;
+        const wantCls = `me-row ef-brief ${(net < -1e-4 ? 'short' : (vf ? 'voiding' : '')) + (isPinned(it.id) ? ' pinned' : '')}`;
+        if (el.className !== wantCls) el.className = wantCls;
+        const topB = el.querySelector('.stock-top b');
+        const topTxt = `${net>0?'+':''}${fmtAeQty(it,net)}/s${trend}`;
+        if (topB && topB.textContent !== topTxt) topB.textContent = topTxt;
+        const lockEl = el.querySelector('.ae-lock-tag');
+        if (lockEl) { const lt = `锁 ${fmtAeQty(it, cached)}`; if (lockEl.textContent !== lt) lockEl.textContent = lt; }
+        const stLine = el.querySelector('[data-me-st]');
+        const stTxt = `${fmtAeQty(it, st)} · ${pct.toFixed(0)}%${eta}`;
+        if (stLine && stLine.textContent !== stTxt) stLine.textContent = stTxt;
+        const pBar = el.querySelector('.ef-flow-bar .p'); if (pBar) pBar.style.width = `${prodPct}%`;
+        const cBar = el.querySelector('.ef-flow-bar .c'); if (cBar) cBar.style.width = `${consPct}%`;
+        const fBar = el.querySelector('.bar-fill');
+        if (fBar) { fBar.style.width = `${pct}%`; fBar.style.background = pct > 95 ? 'var(--warn)' : 'var(--accent-ink)'; }
+        const rDivs = el.querySelectorAll('.ef-brief-rates > div');
+        if (rDivs[0]) { const pt = `产 ${fmtAeQty(it, prod)}/s`; if (rDivs[0].textContent !== pt) rDivs[0].textContent = pt; rDivs[0].style.color = prod > 0 ? 'var(--accent-ink)' : 'var(--muted)'; }
+        if (rDivs[1]) { const ct = `耗 ${fmtAeQty(it, cons)}/s`; if (rDivs[1].textContent !== ct) rDivs[1].textContent = ct; rDivs[1].style.color = net < -1e-4 ? 'var(--err)' : 'var(--muted)'; }
+      }
+      return;
+    }
+
     const html = list.length === 0
       ? (() => {
         const emptyMsg = meFilter === 'pinned'
@@ -6059,7 +6122,7 @@ function parseQtyInput(rawText, isFluid) {
               ${vf ? '<span class="tag warn mono">VOID</span>' : ''}
               ${cached >= 0.01 ? `<span class="tag mono ae-lock-tag" title="已锁入 AE2 合成缓存，防普通机器消耗">锁 ${fmtAeQty(it, cached)}</span>` : ''}
             </div>
-            <div class="sub mono tnum" style="font-size:10px;"><span class="storage-label">仓储 </span>${fmtAeQty(it, st)} · ${pct.toFixed(0)}%${eta}</div>
+            <div class="sub mono tnum" style="font-size:10px;"><span class="storage-label">仓储 </span><span data-me-st="1">${fmtAeQty(it, st)} · ${pct.toFixed(0)}%${eta}</span></div>
           </div>
         </div>
         <div class="ef-brief-meter" title="产耗对比">
@@ -6075,6 +6138,7 @@ function parseQtyInput(rawText, isFluid) {
         </div>
       </div>`;
     }).join('');
+    box.dataset.structSig = structSig;
     if (box.dataset.lastHtml === html) return;
     box.dataset.lastHtml = html;
     box.innerHTML = html;
@@ -6092,87 +6156,115 @@ function parseQtyInput(rawText, isFluid) {
     if (!inPlace) openSheet('性能与诊断中心', 'perf', true);
     const body = document.getElementById('sheetBody');
     if (!body || sheetKind !== 'perf') return;
-    const { tps, mspt } = calcTps(snap?.tickUs || 0);
-    const list = __diagActive.filter(d => __diagZoneFilter < 0 || d.zones.has(__diagZoneFilter));
-    const sig = [
-      Math.round(tps * 10), Math.round(mspt * 10), nodesById.size, __diagZoneFilter,
-      __lowPerfMode ? 1 : 0, [...__diagExpanded].join(','),
-      list.map(d => `${d.key}:${d.nodes.length}:${d.muted ? 1 : 0}`).join('|'),
-    ].join('#');
-    if (inPlace && body.dataset.perfSig === sig) return;
-    body.dataset.perfSig = sig;
-    const prevScroll = inPlace ? body.scrollTop : 0;
+    // 静态骨架仅创建一次，轮询期间仅就地刷新数值与发生变化的告警列表，彻底杜绝闪屏与丢失下拉焦点！
+    if (!inPlace || !body.querySelector('#perfDiagList')) {
+      body.innerHTML = `
+        <div class="power-kpi-grid">
+          <div class="power-kpi" id="perfTpsCard"><small class="mono">模拟速率</small><b class="mono tnum" id="perfTpsVal">—</b><small id="perfMsptVal">—</small></div>
+          <div class="power-kpi"><small class="mono">已部署设备</small><b class="mono tnum" id="perfNodeVal">—</b><small id="perfPollVal">—</small></div>
+          <div class="power-kpi" id="perfAlertCard"><small class="mono">未静音告警</small><b class="mono tnum" id="perfAlertVal">—</b><small id="perfAlertSub">—</small></div>
+          <div class="power-kpi info"><small class="mono">低性能模式</small><b class="mono" id="perfLowVal">—</b><button type="button" class="btn sm" id="perfLowToggle" style="margin-top:2px;">切换</button></div>
+        </div>
+        <div class="card">
+          <div class="card-row" style="flex-wrap:wrap;gap:6px;">
+            <span class="micro-code mono">D01–D03 // CENTRALIZED DIAGNOSTICS (不弹窗 · 恢复自动清除)</span>
+            <div style="display:flex;gap:4px;flex-wrap:wrap;">
+              <select id="perfZoneSel" class="search-input" style="width:auto;min-height:26px;height:26px;font-size:11px;padding:1px 6px;">
+                <option value="-1">全部车间</option>
+                ${[0, 1, 2, 3].map(z => `<option value="${z}">${ZONE_NAMES[z]}</option>`).join('')}
+              </select>
+              <button type="button" class="btn sm hidden" id="perfUnmuteAll">全部解除静音</button>
+            </div>
+          </div>
+          <div class="stack-list tight" id="perfDiagList"></div>
+        </div>
+      `;
+      body.querySelector('#perfLowToggle').onclick = () => {
+        document.getElementById('lowPerfBtn')?.click();
+        openPerfSheet(true);
+      };
+      body.querySelector('#perfZoneSel').onchange = e => {
+        __diagZoneFilter = Number(e.target.value);
+        openPerfSheet(true);
+      };
+      body.querySelector('#perfUnmuteAll').onclick = () => {
+        __diagMuted.clear();
+        updateBatch5Telemetry(Date.now());
+        renderHUD();
+        openPerfSheet(true);
+      };
+      const listEl = body.querySelector('#perfDiagList');
+      listEl.onclick = e => {
+        const itBtn = e.target.closest('[data-diag-item]');
+        if (itBtn) { openItemSheet(itBtn.dataset.diagItem); return; }
+        const expBtn = e.target.closest('[data-diag-exp]');
+        if (expBtn) {
+          const k = expBtn.dataset.diagExp;
+          if (__diagExpanded.has(k)) __diagExpanded.delete(k); else __diagExpanded.add(k);
+          openPerfSheet(true);
+          return;
+        }
+        const mBtn = e.target.closest('[data-diag-mute]');
+        if (mBtn) {
+          const k = mBtn.dataset.diagMute;
+          if (__diagMuted.has(k)) __diagMuted.delete(k);
+          else __diagMuted.set(k, Date.now() + 600000);
+          updateBatch5Telemetry(Date.now());
+          renderHUD();
+          openPerfSheet(true);
+          return;
+        }
+        const lBtn = e.target.closest('[data-diag-loc]');
+        if (lBtn) locateNodeOnGrid(+lBtn.dataset.diagLoc);
+      };
+      if (!inPlace) revealSheet();
+    }
 
+    const { tps, mspt } = calcTps(snap?.tickUs || 0);
+    const setT = (id, txt) => { const el = document.getElementById(id); if (el && el.textContent !== txt) el.textContent = txt; };
+    setT('perfTpsVal', `${tps.toFixed(1)} TPS`);
+    setT('perfMsptVal', `MSPT ${mspt.toFixed(2)} ms`);
+    const tpsCard = document.getElementById('perfTpsCard');
+    const tpsCls = `power-kpi ${tps >= 18 ? 'ok' : (tps >= 12 ? '' : 'err')}`;
+    if (tpsCard && tpsCard.className !== tpsCls) tpsCard.className = tpsCls;
+    setT('perfNodeVal', `${nodesById.size} 组`);
+    setT('perfPollVal', `快照耗时 ${__lastPollCostMs.toFixed(1)} ms`);
+    setT('perfAlertVal', `${__diagCounts.total} 组`);
+    setT('perfAlertSub', `P1:${__diagCounts.p1} / P2:${__diagCounts.p2}`);
+    const alCard = document.getElementById('perfAlertCard');
+    const alCls = `power-kpi ${__diagCounts.p1 ? 'err' : (__diagCounts.p2 ? '' : 'ok')}`;
+    if (alCard && alCard.className !== alCls) alCard.className = alCls;
+    setT('perfLowVal', __lowPerfMode ? '已开启' : '关闭');
+    const zSel = document.getElementById('perfZoneSel');
+    if (zSel && zSel.value !== String(__diagZoneFilter)) zSel.value = String(__diagZoneFilter);
+    const uAll = document.getElementById('perfUnmuteAll');
+    if (uAll) uAll.classList.toggle('hidden', __diagMuted.size === 0);
+
+    const listEl = document.getElementById('perfDiagList');
+    const list = __diagActive.filter(d => __diagZoneFilter < 0 || d.zones.has(__diagZoneFilter));
+    const diagSig = `${__diagZoneFilter}|${[...__diagExpanded].sort().join(',')}|${list.map(d => `${d.key}:${d.nodes.length}:${d.muted ? 1 : 0}`).join('|')}`;
+    if (listEl.dataset.diagSig === diagSig) return;
+    listEl.dataset.diagSig = diagSig;
     const sevLbl = s => s === 1 ? 'P1 严重' : (s === 2 ? 'P2 警告' : 'P3 提示');
-    const html = `
-      <div class="power-kpi-grid">
-        <div class="power-kpi ${tps >= 18 ? 'ok' : (tps >= 12 ? '' : 'err')}"><small class="mono">模拟速率</small><b class="mono tnum">${tps.toFixed(1)} TPS</b><small>MSPT ${mspt.toFixed(2)} ms</small></div>
-        <div class="power-kpi"><small class="mono">已部署设备</small><b class="mono tnum">${nodesById.size} 组</b><small>快照耗时 ${__lastPollCostMs.toFixed(1)} ms</small></div>
-        <div class="power-kpi ${__diagCounts.p1 ? 'err' : (__diagCounts.p2 ? '' : 'ok')}"><small class="mono">未静音告警</small><b class="mono tnum">${__diagCounts.total} 组</b><small>P1:${__diagCounts.p1} / P2:${__diagCounts.p2}</small></div>
-        <div class="power-kpi info"><small class="mono">低性能模式</small><b class="mono">${__lowPerfMode ? '已开启' : '关闭'}</b><button type="button" class="btn sm" id="perfLowToggle" style="margin-top:2px;">切换</button></div>
-      </div>
-      <div class="card">
-        <div class="card-row" style="flex-wrap:wrap;gap:6px;">
-          <span class="micro-code mono">D01–D03 // CENTRALIZED DIAGNOSTICS (不弹窗 · 恢复自动清除)</span>
-          <div style="display:flex;gap:4px;flex-wrap:wrap;">
-            <select id="perfZoneSel" class="search-input" style="width:auto;min-height:26px;height:26px;font-size:11px;padding:1px 6px;">
-              <option value="-1" ${__diagZoneFilter === -1 ? 'selected' : ''}>全部车间</option>
-              ${[0, 1, 2, 3].map(z => `<option value="${z}" ${__diagZoneFilter === z ? 'selected' : ''}>${ZONE_NAMES[z]}</option>`).join('')}
-            </select>
-            ${__diagMuted.size ? '<button type="button" class="btn sm" id="perfUnmuteAll">全部解除静音</button>' : ''}
+    listEl.innerHTML = list.length ? list.map(d => {
+      const exp = __diagExpanded.has(d.key);
+      return `<div class="diag-item ${d.sev === 1 ? 'p1' : (d.sev === 3 ? 'p3' : '')}${d.muted ? ' muted' : ''}">
+        <div class="diag-head">
+          <div style="min-width:0;flex:1;">
+            <span class="tag ${d.sev === 1 ? 'warn' : ''} mono">${sevLbl(d.sev)}</span>
+            <b style="margin-left:4px;">${esc(d.title)}</b>
+            <span class="sub mono"> · 影响 ${d.nodes.length} 台</span>
+            <div class="sub">${esc(d.sub)}${d.muted ? ' · （已临时静音）' : ''}</div>
+          </div>
+          <div style="display:flex;gap:3px;flex-shrink:0;flex-wrap:wrap;">
+            ${d.itemId ? `<button type="button" class="btn sm" data-diag-item="${esc(d.itemId)}">查上游</button>` : ''}
+            <button type="button" class="btn sm" data-diag-exp="${esc(d.key)}">${exp ? '收起' : '展开'}</button>
+            <button type="button" class="btn sm" data-diag-mute="${esc(d.key)}">${d.muted ? '解除静音' : '静音10m'}</button>
           </div>
         </div>
-        <div class="stack-list tight">
-          ${list.length ? list.map(d => {
-            const exp = __diagExpanded.has(d.key);
-            return `<div class="diag-item ${d.sev === 1 ? 'p1' : (d.sev === 3 ? 'p3' : '')}${d.muted ? ' muted' : ''}">
-              <div class="diag-head">
-                <div style="min-width:0;flex:1;">
-                  <span class="tag ${d.sev === 1 ? 'warn' : ''} mono">${sevLbl(d.sev)}</span>
-                  <b style="margin-left:4px;">${esc(d.title)}</b>
-                  <span class="sub mono"> · 影响 ${d.nodes.length} 台</span>
-                  <div class="sub">${esc(d.sub)}${d.muted ? ' · （已临时静音）' : ''}</div>
-                </div>
-                <div style="display:flex;gap:3px;flex-shrink:0;flex-wrap:wrap;">
-                  ${d.itemId ? `<button type="button" class="btn sm" data-diag-item="${esc(d.itemId)}">查上游</button>` : ''}
-                  <button type="button" class="btn sm" data-diag-exp="${esc(d.key)}">${exp ? '收起' : '展开'}</button>
-                  <button type="button" class="btn sm" data-diag-mute="${esc(d.key)}">${d.muted ? '解除静音' : '静音10m'}</button>
-                </div>
-              </div>
-              ${exp ? `<div class="diag-nodes">${d.nodes.slice(0, 40).map(n => `<button type="button" class="btn sm" data-diag-loc="${n.id}">#${n.id} ${ZONE_NAMES[n.zone]}</button>`).join('')}${d.nodes.length > 40 ? `<span class="sub">…等 ${d.nodes.length} 台</span>` : ''}</div>` : ''}
-            </div>`;
-          }).join('') : '<div class="sub" style="padding:10px;text-align:center;">当前车间无活动异常（正常待命、满电停机、订单达标与 AE 待命已自动排除）。</div>'}
-        </div>
-      </div>
-    `;
-    body.innerHTML = html;
-    if (inPlace) body.scrollTop = prevScroll;
-    else revealSheet();
-
-    const lowBtn = body.querySelector('#perfLowToggle');
-    if (lowBtn) lowBtn.onclick = () => {
-      document.getElementById('lowPerfBtn')?.click();
-      openPerfSheet(true);
-    };
-    const zSel = body.querySelector('#perfZoneSel');
-    if (zSel) zSel.onchange = () => { __diagZoneFilter = Number(zSel.value); openPerfSheet(true); };
-    const uAll = body.querySelector('#perfUnmuteAll');
-    if (uAll) uAll.onclick = () => { __diagMuted.clear(); updateBatch5Telemetry(Date.now()); renderHUD(); openPerfSheet(true); };
-    body.querySelectorAll('[data-diag-item]').forEach(b => b.onclick = () => openItemSheet(b.dataset.diagItem));
-    body.querySelectorAll('[data-diag-exp]').forEach(b => b.onclick = () => {
-      const k = b.dataset.diagExp;
-      if (__diagExpanded.has(k)) __diagExpanded.delete(k); else __diagExpanded.add(k);
-      openPerfSheet(true);
-    });
-    body.querySelectorAll('[data-diag-mute]').forEach(b => b.onclick = () => {
-      const k = b.dataset.diagMute;
-      if (__diagMuted.has(k)) __diagMuted.delete(k);
-      else __diagMuted.set(k, Date.now() + 600000);
-      updateBatch5Telemetry(Date.now());
-      renderHUD();
-      openPerfSheet(true);
-    });
-    body.querySelectorAll('[data-diag-loc]').forEach(b => b.onclick = () => locateNodeOnGrid(+b.dataset.diagLoc));
+        ${exp ? `<div class="diag-nodes">${d.nodes.slice(0, 40).map(n => `<button type="button" class="btn sm" data-diag-loc="${n.id}">#${n.id} ${ZONE_NAMES[n.zone]}</button>`).join('')}${d.nodes.length > 40 ? `<span class="sub">…等 ${d.nodes.length} 台</span>` : ''}</div>` : ''}
+      </div>`;
+    }).join('') : '<div class="sub" style="padding:10px;text-align:center;">当前车间无活动异常（正常待命、满电停机、订单达标与 AE 待命已自动排除）。</div>';
   };
 
   /* ---------- TAB 4: Specialized Megastructures & Side Systems ---------- */
