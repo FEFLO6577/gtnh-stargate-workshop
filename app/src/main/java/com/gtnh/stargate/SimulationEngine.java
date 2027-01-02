@@ -198,7 +198,22 @@ public final class SimulationEngine {
         public int oreKeep;
         public int oreActive=-1, oreCursor;
         double oreTime;
-        final java.util.Set<String> pullBlock=new java.util.LinkedHashSet<>();
+        public final java.util.Set<String> pullBlock=new java.util.LinkedHashSet<>();
+        public final java.util.Set<String> pullAllow=new java.util.LinkedHashSet<>();
+        public final java.util.Map<String, Double> minInputKeep=new java.util.LinkedHashMap<>();
+        public final java.util.Set<String> prefRecipes=new java.util.LinkedHashSet<>();
+        public final java.util.Set<String> banRecipes=new java.util.LinkedHashSet<>();
+        /** 0=默认/优先中间品, 1=低功耗, 2=低成本, 3=高速度 */
+        public int routePolicy = 0;
+        /** 0=无, 1=库存, 2=本机电池电量%, 3=输出目标 */
+        public int condType = 0;
+        public int condItem = -1;
+        public double condStart = 0.0d;
+        public double condStop = 0.0d;
+        public boolean condHold = false;
+        /** M05 细分原因: 0无 1无料 2拉取受限 3输出堵塞 4配方不可用/被禁 5条件停机 6缺电 7线圈不足 8电压不足 9等待AE 10已达目标 11手动暂停 */
+        public int waitReason = 0;
+        public String recipeReason = "";
         public int x;
         public int y;
         public int zone;
@@ -1466,9 +1481,14 @@ public final class SimulationEngine {
         int nextDistance=Integer.MAX_VALUE;
         for(int idx:m.allowedRecipes){
             RecipeDef r=recipes[idx];
-            if(!n.oreStage.equals(r.oreStage) || r.oreFeed.isEmpty() || n.pullBlock.contains(r.oreFeed) || r.coilReq>coilTier ||
+            if(!n.oreStage.equals(r.oreStage) || r.oreFeed.isEmpty() || n.pullBlock.contains(r.oreFeed)
+               || (!n.pullAllow.isEmpty() && !n.pullAllow.contains(r.oreFeed))
+               || n.banRecipes.contains(r.id) || r.coilReq>coilTier ||
                !supports(m,effectiveTier(n),r))continue;
-            if(stock[itemMap.get(r.oreFeed)]<=n.oreKeep+1e-8)continue;
+            double keepFloor = n.oreKeep;
+            Double perFeedKeep = n.minInputKeep.get(r.oreFeed);
+            if (perFeedKeep != null && perFeedKeep > keepFloor) keepFloor = perFeedKeep;
+            if(stock[itemMap.get(r.oreFeed)]<=keepFloor+1e-8)continue;
             boolean ready=true;
             for(int k=0;k<r.inItems.length;k++)
                 if(r.inQtys[k]>0 && stock[r.inItems[k]]<1e-8)ready=false;
@@ -1538,6 +1558,14 @@ public final class SimulationEngine {
             }
             switch (baseAction) {
                 case "ore": return configureOre(findNode(value),item);
+                case "maxCraft": return processor.maxCraftable(cpuIdx, item);
+                case "clearDone": return processor.clearDone(value);
+                case "jobTree": return processor.jobTreeJson(cpuIdx, value);
+                case "nodeAdv": return nodeAdvJson(findNode(value));
+                case "setNodeAdv": return setNodeAdv(findNode(value), item);
+                case "batchModelAe": return batchModelAe(item);
+                case "batchModelAdv": return batchModelAdv(item, value != 0);
+                case "copyNodeSettings": return copyNodeSettings(item, value != 0);
                 case "setRegions": return setRegions(item);
                 case "batchMove": return batchMove(item);
                 case "batchRemove": return batchRemove(item);
@@ -1734,11 +1762,28 @@ public final class SimulationEngine {
         double allowed = batch;
         for (int k = 0; k < r.inItems.length; k++) {
             int item = r.inItems[k];
-            double usable=available[item];
-            if(n.oreAuto && itemIds[item].equals(r.oreFeed))usable=Math.max(0,usable-n.oreKeep);
+            String itemId = itemIds[item];
+            if ((!n.pullAllow.isEmpty() && !n.pullAllow.contains(itemId)) || n.pullBlock.contains(itemId)) {
+                n.status = ST_NO_INPUT;
+                n.waitReason = WR_PULL_BLOCK;
+                n.bottleneckItem = item;
+                return 0.0;
+            }
+            double usable = available[item];
+            boolean restricted = false;
+            if (n.oreAuto && itemId.equals(r.oreFeed) && n.oreKeep > 0) {
+                usable = Math.max(0, usable - n.oreKeep);
+                restricted = true;
+            }
+            Double minKeep = n.minInputKeep.get(itemId);
+            if (minKeep != null && minKeep > 0) {
+                if (usable - minKeep < allowed * r.inQtys[k]) restricted = true;
+                usable = Math.max(0, usable - minKeep);
+            }
             if (r.inQtys[k] > 0 && usable < allowed * r.inQtys[k]) {
                 allowed = usable / r.inQtys[k];
                 n.status = ST_NO_INPUT;
+                n.waitReason = restricted ? WR_PULL_BLOCK : WR_NO_INPUT;
                 n.bottleneckItem = item;
             }
         }
@@ -1754,6 +1799,7 @@ public final class SimulationEngine {
             if (qty > 0 && room < allowed * qty) {
                 allowed = room / qty;
                 n.status = targetLimited ? ST_TARGET : ST_OUTPUT_FULL;
+                n.waitReason = targetLimited ? WR_TARGET : WR_OUTPUT_FULL;
                 n.bottleneckItem = item;
             }
         }
@@ -1767,6 +1813,57 @@ public final class SimulationEngine {
     }
 
     public static final int ST_TARGET = 8;
+    public static final int WR_NONE = 0;
+    public static final int WR_NO_INPUT = 1;
+    public static final int WR_PULL_BLOCK = 2;
+    public static final int WR_OUTPUT_FULL = 3;
+    public static final int WR_NO_RECIPE = 4;
+    public static final int WR_COND_STOP = 5;
+    public static final int WR_LOW_POWER = 6;
+    public static final int WR_LOW_COIL = 7;
+    public static final int WR_LOW_VOLT = 8;
+    public static final int WR_WAIT_AE = 9;
+    public static final int WR_TARGET = 10;
+    public static final int WR_PAUSED = 11;
+
+    private int nodeAdvMask(PlacedNode n) {
+        int mask = 0;
+        if (!n.pullAllow.isEmpty()) mask |= 1;
+        if (!n.pullBlock.isEmpty()) mask |= 2;
+        if (!n.minInputKeep.isEmpty()) mask |= 4;
+        if (!n.prefRecipes.isEmpty()) mask |= 8;
+        if (!n.banRecipes.isEmpty()) mask |= 16;
+        if (n.routePolicy != 0) mask |= 32;
+        if (n.condType != 0) mask |= 64;
+        return mask;
+    }
+
+    private boolean evalConditionStop(PlacedNode n) {
+        if (n.condType == 0) { n.condHold = false; return false; }
+        double val = 0.0;
+        if (n.condType == 2) {
+            if (n.localEuCap <= 1e-6) { n.condHold = false; return false; }
+            val = Math.max(0.0, Math.min(100.0, (n.localEu / n.localEuCap) * 100.0));
+        } else {
+            if (n.condItem < 0 || n.condItem >= numItems) { n.condHold = false; return false; }
+            val = stock[n.condItem];
+        }
+        double on = n.condStart, off = n.condStop;
+        if (Math.abs(on - off) < 1e-9) {
+            n.condHold = val < on;
+            return n.condHold;
+        }
+        if (on < off) {
+            // 低启高停（补货/充电型）
+            if (val <= on + 1e-9) n.condHold = false;
+            else if (val >= off - 1e-9) n.condHold = true;
+        } else {
+            // 高启低停（消耗/放电型）
+            if (val >= on - 1e-9) n.condHold = false;
+            else if (val <= off + 1e-9) n.condHold = true;
+        }
+        return n.condHold;
+    }
 
     private boolean followsLoad(PlacedNode n, RecipeDef r) {
         return r.outItems.length == 0 || ("fission_reactor".equals(machines[n.machineIdx].id) && !n.continuousRods);
@@ -1807,6 +1904,8 @@ public final class SimulationEngine {
                 MachineDef m = machines[n.machineIdx];
                 n.ratedOutput = n.cyclesPerSec = n.euFlow = n.steamFlow = 0.0;
                 n.bottleneckItem = -1;
+                n.waitReason = WR_NONE;
+                n.recipeReason = "";
                 if (isStorageMachine(m)) {
                     n.localEuCap = 0.0d;
                     n.localEu = 0.0d;
@@ -1816,6 +1915,7 @@ public final class SimulationEngine {
                         n.status = ST_RUNNING;
                     } else {
                         n.status = n.enabled ? ST_IDLE : ST_PAUSED;
+                        n.waitReason = n.enabled ? WR_NONE : WR_PAUSED;
                     }
                     continue;
                 }
@@ -1824,19 +1924,40 @@ public final class SimulationEngine {
                 if (n.localEu < 0.0) n.localEu = 0.0;
                 preNodeCap += n.localEuCap;
                 preNodeBuf += n.localEu;
-                if (!n.enabled) { n.status = ST_PAUSED; continue; }
+                if (!n.enabled) { n.status = ST_PAUSED; n.waitReason = WR_PAUSED; continue; }
                 CraftingCPU.Step step = cpuSteps[j] = n.cpu ? processor.activeFor(n) : null;
-                if (n.cpu && step == null) { n.status = ST_IDLE; continue; }
-                if (!n.cpu && (n.recipeIdx < 0 || n.recipeIdx >= recipes.length)) { n.status = ST_IDLE; continue; }
+                if (n.cpu && step == null) { n.status = ST_IDLE; n.waitReason = WR_WAIT_AE; n.recipeReason = "AE 待命"; continue; }
+                if (!n.cpu && (n.recipeIdx < 0 || n.recipeIdx >= recipes.length)) { n.status = ST_IDLE; n.waitReason = WR_NO_RECIPE; n.recipeReason = "未选配方"; continue; }
+                if (!n.cpu && !n.oreAuto && evalConditionStop(n)) {
+                    n.status = ST_TARGET;
+                    n.waitReason = WR_COND_STOP;
+                    n.bottleneckItem = n.condType == 2 ? -1 : n.condItem;
+                    n.recipeReason = "条件停机";
+                    continue;
+                }
                 RecipeDef r = work[j] = n.cpu ? step.r : n.oreAuto ? autoOre(n,m,dt) : recipes[n.recipeIdx];
-                if(r==null){n.status=ST_IDLE;continue;}
+                if (r == null) {
+                    n.status = ST_IDLE;
+                    n.waitReason = n.oreAuto ? WR_PULL_BLOCK : WR_NO_RECIPE;
+                    n.recipeReason = n.oreAuto ? "矿物轮换无可用原料" : "配方不可用";
+                    continue;
+                }
+                if (!n.cpu && !n.oreAuto && n.banRecipes.contains(r.id)) {
+                    n.status = ST_IDLE;
+                    n.waitReason = WR_NO_RECIPE;
+                    n.recipeReason = "当前配方已被禁用";
+                    continue;
+                }
+                n.recipeReason = n.cpu ? (step.routeReason != null && !step.routeReason.isEmpty() ? step.routeReason : "AE 分配")
+                    : (n.oreAuto ? "矿物轮换" : (n.prefRecipes.contains(r.id) ? "首选配方" : "手动选择"));
                 if (r.coilReq > coilTier) {
-                    n.status = ST_LOW_COIL; continue;
+                    n.status = ST_LOW_COIL; n.waitReason = WR_LOW_COIL; continue;
                 }
                 int effTier = effectiveTier(n);
-                if (!supports(m, effTier, r)) { n.status = ST_LOW_VOLT; continue; }
+                if (!supports(m, effTier, r)) { n.status = ST_LOW_VOLT; n.waitReason = WR_LOW_VOLT; continue; }
                 if (n.orderItem >= 0 && (n.batchOrder ? n.target <= 0 : stock[n.orderItem] >= n.target - 1e-9)) {
                     n.status = ST_TARGET;
+                    n.waitReason = WR_TARGET;
                     continue;
                 }
                 int oc = effTier < 2 ? 0 : Math.min(6, Math.max(0, effTier - Math.max(2, r.tier)));
@@ -1896,7 +2017,7 @@ public final class SimulationEngine {
                 double fraction = n.cpu
                     ? (reqRounds > 0 ? processor.reserve(n, reqRounds) / reqRounds : 0.0)
                     : limitBatch(n, r, reqRounds, available, occupied, true) / reqRounds;
-                if (n.cpu && fraction <= 0.0) n.status = ST_IDLE;
+                if (n.cpu && fraction <= 0.0) { n.status = ST_IDLE; n.waitReason = WR_WAIT_AE; }
                 rates[j] *= fraction;
                 generation[j] *= fraction;
                 euNeed[j] *= fraction;
@@ -2047,7 +2168,7 @@ public final class SimulationEngine {
                 double grid = steamNeed[j] > 0 ? steamScale : 1;
                 if (euNeed[j] > 0) grid = Math.min(grid, euScale);
                 double actual = grid * rates[j];
-                if (n.status == ST_TARGET && grid < 1) n.status = ST_LOW_POWER;
+                if (n.status == ST_TARGET && grid < 1) { n.status = ST_LOW_POWER; n.waitReason = WR_LOW_POWER; }
                 if (actual > 0 && n.cpu) processor.run(n, actual, dt);
                 else if (actual > 0) produce(n, r, actual, dt);
                 n.steamFlow = -steamNeed[j] * grid;
@@ -2063,7 +2184,7 @@ public final class SimulationEngine {
                     n.maintenance = Math.max(0, n.maintenance - (Math.random() < dt * 0.015 ? 1 : 0));
                 }
                 if (n.status == ST_RUNNING && ((steamNeed[j] > 0 && steamScale < .999)
-                        || (euNeed[j] > 0 && euScale < .999))) n.status = ST_LOW_POWER;
+                        || (euNeed[j] > 0 && euScale < .999))) { n.status = ST_LOW_POWER; n.waitReason = WR_LOW_POWER; }
             }
             pullPendingIntoCache();
             tryFinalizePendingBuilds();
@@ -2396,6 +2517,11 @@ public final class SimulationEngine {
                 placedNodeFindNode.orderItem = -1;
                 placedNodeFindNode.target = 0;
                 placedNodeFindNode.progress = 0;
+            }
+            if (placedNodeFindNode.oreAuto) {
+                for (int inIt : this.recipes[num.intValue()].inItems) {
+                    placedNodeFindNode.pullBlock.remove(itemIds[inIt]);
+                }
             }
             placedNodeFindNode.oreAuto=false;
             placedNodeFindNode.recipeIdx = num.intValue();
@@ -2766,16 +2892,449 @@ public final class SimulationEngine {
         return ok("已整批拆除 " + sel.size() + " 组机器（已全额返还）", sel.size());
     }
 
+    private boolean isBoilerOnly(MachineDef m) {
+        if (m.allowedRecipes == null || m.allowedRecipes.length == 0) return false;
+        for (int ri : m.allowedRecipes) {
+            RecipeDef r = recipes[ri];
+            if (r.eu >= 0 && r.steam >= 0) return false;
+        }
+        return true;
+    }
+
     private String batchAe(String csv, boolean link) {
         List<PlacedNode> sel = parseNodeIdList(csv);
         if (sel.isEmpty()) return err("未选中机器");
         int changed = 0, skipped = 0;
         for (PlacedNode n : sel) {
             MachineDef m = machines[n.machineIdx];
-            if (m.generator || isStorageMachine(m)) { skipped++; continue; }
+            if (m.generator || isStorageMachine(m) || processor.busy(n) || (link && (n.orderItem >= 0 || n.oreAuto))) { skipped++; continue; }
             if (n.cpu != link) { n.cpu = link; changed++; }
         }
-        return ok((link ? "已接入 AE " : "已断开 AE ") + changed + " 台" + (skipped > 0 ? "（跳过发电/储能 " + skipped + " 台）" : ""), changed);
+        return ok((link ? "已接入 AE " : "已断开 AE ") + changed + " 台" + (skipped > 0 ? "（跳过不兼容/忙碌 " + skipped + " 台）" : ""), changed);
+    }
+
+    private String stringSetToJson(Set<String> set) {
+        StringJoiner j = new StringJoiner(",", "[", "]");
+        for (String s : set) j.add("\"" + MiniJson.escape(s) + "\"");
+        return j.toString();
+    }
+
+    private String waitReasonLabel(PlacedNode n) {
+        switch (n.waitReason) {
+            case WR_NO_INPUT: return "无料";
+            case WR_PULL_BLOCK: return "拉取受限";
+            case WR_OUTPUT_FULL: return "输出堵塞";
+            case WR_NO_RECIPE: return "配方不可用";
+            case WR_COND_STOP: return "条件停机";
+            case WR_LOW_POWER: return "缺电/缺蒸汽";
+            case WR_LOW_COIL: return "线圈不足";
+            case WR_LOW_VOLT: return "电压不足";
+            case WR_WAIT_AE: return "等待 AE 任务";
+            case WR_TARGET: return "已达目标";
+            case WR_PAUSED: return "手动暂停";
+            default: return n.status == ST_RUNNING ? "运行中" : "待命";
+        }
+    }
+
+    /** A06/A07/M02/M03/M05 按需返回单台机器高级设置与诊断，避免拖慢 6400 台主快照 */
+    private String nodeAdvJson(PlacedNode n) {
+        if (n == null) return err("机器不存在");
+        MachineDef m = machines[n.machineIdx];
+        int eff = effectiveTier(n);
+        Set<String> loopRecs = new HashSet<>();
+        Set<String> unreachableRecs = new HashSet<>();
+        for (int idx : m.allowedRecipes) {
+            RecipeDef r = recipes[idx];
+            if (r.eu < 0 || r.steam < 0) continue;
+            // 检测自循环（输入与输出重合且净产 <= 0）
+            for (int k = 0; k < r.inItems.length; k++) {
+                int inId = r.inItems[k];
+                for (int ok = 0; ok < r.outItems.length; ok++) {
+                    if (r.outItems[ok] == inId && r.outQtys[ok] * effectiveChance(r, ok, n.mode) >= r.inQtys[k] - 1e-9) {
+                        loopRecs.add(r.id);
+                    }
+                }
+            }
+            if (r.coilReq > coilTier || !supports(m, eff, r) || n.banRecipes.contains(r.id)) {
+                unreachableRecs.add(r.id);
+            }
+        }
+        String waitDetail = waitReasonLabel(n);
+        if (n.waitReason == WR_PULL_BLOCK && n.bottleneckItem >= 0 && n.bottleneckItem < itemIds.length) {
+            String bid = itemIds[n.bottleneckItem];
+            if (!n.pullAllow.isEmpty() && !n.pullAllow.contains(bid)) waitDetail += "（不在白名单）";
+            else if (n.pullBlock.contains(bid)) waitDetail += "（在黑名单）";
+            else if (n.minInputKeep.containsKey(bid)) waitDetail += "（低于最低保留）";
+        } else if (n.waitReason == WR_COND_STOP) {
+            waitDetail += n.condType == 2 ? "（本机电池阈值）" : "（库存阈值）";
+        }
+        String curRecId = (n.cpu && processor.activeRecipe(n) >= 0) ? recipes[processor.activeRecipe(n)].id
+            : (n.oreAuto && n.oreActive >= 0 ? recipes[n.oreActive].id : (n.recipeIdx >= 0 ? recipes[n.recipeIdx].id : ""));
+        String condItemId = (n.condItem >= 0 && n.condItem < itemIds.length) ? itemIds[n.condItem] : "";
+        return "{\"ok\":true,\"id\":" + n.id +
+            ",\"mId\":\"" + MiniJson.escape(m.id) + "\"" +
+            ",\"curRec\":\"" + MiniJson.escape(curRecId) + "\"" +
+            ",\"recipeReason\":\"" + MiniJson.escape(n.recipeReason == null ? "" : n.recipeReason) + "\"" +
+            ",\"waitReason\":" + n.waitReason +
+            ",\"waitLabel\":\"" + MiniJson.escape(waitDetail) + "\"" +
+            ",\"bottleneck\":\"" + (n.bottleneckItem >= 0 && n.bottleneckItem < itemIds.length ? MiniJson.escape(itemIds[n.bottleneckItem]) : "") + "\"" +
+            ",\"pullAllow\":" + stringSetToJson(n.pullAllow) +
+            ",\"pullBlock\":" + stringSetToJson(n.pullBlock) +
+            ",\"minKeep\":" + mapToJson(n.minInputKeep) +
+            ",\"prefRec\":" + stringSetToJson(n.prefRecipes) +
+            ",\"banRec\":" + stringSetToJson(n.banRecipes) +
+            ",\"routePolicy\":" + n.routePolicy +
+            ",\"condType\":" + n.condType +
+            ",\"condItem\":\"" + MiniJson.escape(condItemId) + "\"" +
+            ",\"condStart\":" + round2(n.condStart) +
+            ",\"condStop\":" + round2(n.condStop) +
+            ",\"condHold\":" + n.condHold +
+            ",\"loopRecs\":" + stringSetToJson(loopRecs) +
+            ",\"unreachableRecs\":" + stringSetToJson(unreachableRecs) +
+            "}";
+    }
+
+    private String setNodeAdv(PlacedNode n, String json) {
+        if (n == null) return err("机器不存在");
+        try {
+            Map<String, Object> cfg = MiniJson.asMap(MiniJson.parse(json));
+            MachineDef m = machines[n.machineIdx];
+            Set<String> validRecs = new HashSet<>();
+            for (int ri : m.allowedRecipes) validRecs.add(recipes[ri].id);
+            if (cfg.containsKey("pullAllow")) {
+                Set<String> next = new java.util.LinkedHashSet<>();
+                for (Object o : MiniJson.asList(cfg.get("pullAllow"))) {
+                    String s = String.valueOf(o).trim();
+                    if (!s.isEmpty() && itemMap.containsKey(s)) next.add(s);
+                }
+                n.pullAllow.clear();
+                n.pullAllow.addAll(next);
+            }
+            if (cfg.containsKey("pullBlock")) {
+                Set<String> next = new java.util.LinkedHashSet<>();
+                for (Object o : MiniJson.asList(cfg.get("pullBlock"))) {
+                    String s = String.valueOf(o).trim();
+                    if (!s.isEmpty() && itemMap.containsKey(s)) next.add(s);
+                }
+                n.pullBlock.clear();
+                n.pullBlock.addAll(next);
+            }
+            if (cfg.containsKey("minKeep") && cfg.get("minKeep") instanceof Map) {
+                Map<String, Double> next = new LinkedHashMap<>();
+                for (Map.Entry<String, Object> e : MiniJson.asMap(cfg.get("minKeep")).entrySet()) {
+                    double v = MiniJson.asDouble(e.getValue(), 0);
+                    if (itemMap.containsKey(e.getKey()) && Double.isFinite(v) && v > 0) {
+                        next.put(e.getKey(), Math.min(1e12, v));
+                    }
+                }
+                n.minInputKeep.clear();
+                n.minInputKeep.putAll(next);
+            }
+            if (cfg.containsKey("prefRec")) {
+                Set<String> next = new java.util.LinkedHashSet<>();
+                for (Object o : MiniJson.asList(cfg.get("prefRec"))) {
+                    String s = String.valueOf(o).trim();
+                    if (validRecs.contains(s)) next.add(s);
+                }
+                n.prefRecipes.clear();
+                n.prefRecipes.addAll(next);
+            }
+            if (cfg.containsKey("banRec")) {
+                Set<String> next = new java.util.LinkedHashSet<>();
+                for (Object o : MiniJson.asList(cfg.get("banRec"))) {
+                    String s = String.valueOf(o).trim();
+                    if (validRecs.contains(s)) next.add(s);
+                }
+                n.banRecipes.clear();
+                n.banRecipes.addAll(next);
+                n.prefRecipes.removeAll(n.banRecipes);
+            }
+            if (cfg.containsKey("routePolicy")) {
+                int rp = MiniJson.asInt(cfg.get("routePolicy"), 0);
+                n.routePolicy = (rp >= 0 && rp <= 3) ? rp : 0;
+            }
+            if (cfg.containsKey("condType")) {
+                int ct = MiniJson.asInt(cfg.get("condType"), 0);
+                n.condType = (ct >= 0 && ct <= 3) ? ct : 0;
+                if (n.condType == 0) {
+                    n.condItem = -1;
+                    n.condStart = 0;
+                    n.condStop = 0;
+                    n.condHold = false;
+                } else {
+                    String ciStr = MiniJson.asStr(cfg.get("condItem"), "");
+                    Integer ci = itemMap.get(ciStr);
+                    if (n.condType == 3 && ci == null && n.recipeIdx >= 0 && recipes[n.recipeIdx].outItems.length > 0) {
+                        ci = recipes[n.recipeIdx].outItems[0];
+                    }
+                    n.condItem = (n.condType == 2) ? -1 : (ci != null ? ci : -1);
+                    n.condStart = Math.max(0, Math.min(n.condType == 2 ? 100.0 : 1e12, MiniJson.asDouble(cfg.get("condStart"), 0)));
+                    n.condStop = Math.max(0, Math.min(n.condType == 2 ? 100.0 : 1e12, MiniJson.asDouble(cfg.get("condStop"), 0)));
+                    n.condHold = false;
+                }
+            }
+            return ok("已保存机器高级设置", n.id);
+        } catch (Exception ex) {
+            return err("高级设置格式无效");
+        }
+    }
+
+    /** A07: 同型号设备批量接入/断开 ME 或批量设置样板锁，预览不兼容设备及原因 */
+    private String batchModelAe(String json) {
+        try {
+            Map<String, Object> cfg = MiniJson.asMap(MiniJson.parse(json));
+            int srcId = MiniJson.asInt(cfg.get("nodeId"), -1);
+            PlacedNode src = findNode(srcId);
+            if (src == null) return err("源机器不存在");
+            String op = MiniJson.asStr(cfg.get("op"), "link");
+            boolean preview = MiniJson.asBool(cfg.get("preview"), true);
+            MachineDef m = machines[src.machineIdx];
+            int total = 0, compatible = 0, changed = 0;
+            StringJoiner incompat = new StringJoiner(",", "[", "]");
+            for (PlacedNode n : nodes) {
+                if (n.machineIdx != src.machineIdx) continue;
+                total++;
+                String reason = "";
+                if ("link".equals(op) || "unlink".equals(op)) {
+                    boolean want = "link".equals(op);
+                    if (m.generator || isStorageMachine(m) || isBoilerOnly(m)) reason = "发电/锅炉/储能不支持接入 ME";
+                    else if (processor.busy(n)) reason = "正在执行 ME 订单";
+                    else if (want && n.orderItem >= 0) reason = "有独立库存订单";
+                    else if (want && n.oreAuto) reason = "开启了矿物轮换";
+                    else if (want) {
+                        boolean usable = false;
+                        for (int ri : m.allowedRecipes) {
+                            RecipeDef r = recipes[ri];
+                            if (r.eu >= 0 && r.steam >= 0 && supports(m, effectiveTier(n), r)) { usable = true; break; }
+                        }
+                        if (!usable) reason = "当前电压无可用加工配方";
+                    }
+                    if (reason.isEmpty()) {
+                        compatible++;
+                        if (n.cpu != want) {
+                            if (!preview) n.cpu = want;
+                            changed++;
+                        }
+                    }
+                } else if ("lock".equals(op) || "unlock".equals(op)) {
+                    boolean want = "lock".equals(op);
+                    if (!n.cpu) reason = "未接入 ME";
+                    else if (want && n.recipeIdx < 0) reason = "未选定手选样板配方";
+                    else if (want && n.banRecipes.contains(recipes[n.recipeIdx].id)) reason = "当前手选配方已被禁用";
+                    if (reason.isEmpty()) {
+                        compatible++;
+                        if (n.patternLock != want) {
+                            if (!preview) n.patternLock = want;
+                            changed++;
+                        }
+                    }
+                } else {
+                    return err("未知批量操作");
+                }
+                if (!reason.isEmpty()) {
+                    incompat.add("{\"id\":" + n.id + ",\"zone\":" + n.zone + ",\"reason\":\"" + MiniJson.escape(reason) + "\"}");
+                }
+            }
+            String opName = "link".equals(op) ? "接入 ME" : ("unlink".equals(op) ? "断开 ME" : ("lock".equals(op) ? "锁定样板" : "解锁样板"));
+            return "{\"ok\":true,\"preview\":" + preview + ",\"op\":\"" + op + "\",\"total\":" + total +
+                ",\"compatible\":" + compatible + ",\"changed\":" + changed + ",\"incompat\":" + incompat +
+                ",\"msg\":\"" + (preview ? "预览完成：" : "已执行：") + opName + " " + changed + " 台（兼容 " + compatible + "/" + total + "）\"}";
+        } catch (Exception ex) {
+            return err("批量 AE 请求无效");
+        }
+    }
+
+    /** M02: 将源机器拉取白/黑名单与最低库存批量应用到同型号设备，先预览冲突 */
+    private String batchModelAdv(String json, boolean apply) {
+        try {
+            Map<String, Object> cfg = MiniJson.asMap(MiniJson.parse(json));
+            PlacedNode src = findNode(MiniJson.asInt(cfg.get("nodeId"), -1));
+            if (src == null) return err("源机器不存在");
+            int affected = 0;
+            StringJoiner conflicts = new StringJoiner(",", "[", "]");
+            for (PlacedNode n : nodes) {
+                if (n.machineIdx != src.machineIdx || n.id == src.id) continue;
+                affected++;
+                List<String> reasons = new ArrayList<>();
+                if (!n.pullAllow.isEmpty() && !n.pullAllow.equals(src.pullAllow)) reasons.add("已有不同白名单");
+                if (!n.pullBlock.isEmpty() && !n.pullBlock.equals(src.pullBlock)) reasons.add("已有不同黑名单");
+                if (!n.minInputKeep.isEmpty() && !n.minInputKeep.equals(src.minInputKeep)) reasons.add("已有不同最低库存");
+                if (!src.pullAllow.isEmpty() && n.recipeIdx >= 0) {
+                    boolean matches = false;
+                    for (int ri : recipes[n.recipeIdx].inItems) if (src.pullAllow.contains(itemIds[ri])) matches = true;
+                    if (!matches && recipes[n.recipeIdx].inItems.length > 0) reasons.add("与当前配方原料无交集");
+                }
+                if (!reasons.isEmpty()) {
+                    conflicts.add("{\"id\":" + n.id + ",\"zone\":" + n.zone + ",\"reason\":\"" + MiniJson.escape(String.join("；", reasons)) + "\"}");
+                }
+                if (apply) {
+                    n.pullAllow.clear(); n.pullAllow.addAll(src.pullAllow);
+                    n.pullBlock.clear(); n.pullBlock.addAll(src.pullBlock);
+                    n.minInputKeep.clear(); n.minInputKeep.putAll(src.minInputKeep);
+                }
+            }
+            return "{\"ok\":true,\"applied\":" + apply + ",\"affected\":" + affected + ",\"conflicts\":" + conflicts +
+                ",\"msg\":\"" + (apply ? "已应用拉取策略至 " + affected + " 台同型号设备" : "预览：" + affected + " 台同型号设备") + "\"}";
+        } catch (Exception ex) {
+            return err("拉取策略批量参数无效");
+        }
+    }
+
+    /** M04: 按勾选项复制机器设置，逐项跳过不兼容项并解释原因 */
+    private String copyNodeSettings(String json, boolean apply) {
+        try {
+            Map<String, Object> cfg = MiniJson.asMap(MiniJson.parse(json));
+            PlacedNode src = findNode(MiniJson.asInt(cfg.get("srcId"), -1));
+            if (src == null) return err("源机器不存在");
+            List<Object> tList = MiniJson.asList(cfg.get("targets"));
+            Map<String, Object> flags = MiniJson.asMap(cfg.get("flags"));
+            boolean fRec = MiniJson.asBool(flags.get("recipe"), false);
+            boolean fCir = MiniJson.asBool(flags.get("circuit"), false);
+            boolean fMode = MiniJson.asBool(flags.get("mode"), false);
+            boolean fLim = MiniJson.asBool(flags.get("limit"), false);
+            boolean fCpu = MiniJson.asBool(flags.get("cpu"), false);
+            boolean fPri = MiniJson.asBool(flags.get("priority"), false);
+            boolean fLists = MiniJson.asBool(flags.get("lists"), false);
+            boolean fOrder = MiniJson.asBool(flags.get("order"), false);
+            boolean fAdv = MiniJson.asBool(flags.get("adv"), false);
+            int targetCount = 0, copiedNodes = 0, skippedItems = 0;
+            StringJoiner skips = new StringJoiner(",", "[", "]");
+            Set<Integer> seen = new java.util.LinkedHashSet<>();
+            for (Object o : tList) {
+                int tid = MiniJson.asInt(o, -1);
+                if (tid == src.id || !seen.add(tid)) continue;
+                PlacedNode dst = findNode(tid);
+                if (dst == null) continue;
+                targetCount++;
+                MachineDef dm = machines[dst.machineIdx];
+                boolean anyOk = false;
+                if (fRec || fCir) {
+                    if (processor.busy(dst)) {
+                        skips.add("{\"id\":" + dst.id + ",\"field\":\"配方/电路\",\"reason\":\"正在执行 ME 订单\"}"); skippedItems++;
+                    } else if (dst.oreAuto) {
+                        skips.add("{\"id\":" + dst.id + ",\"field\":\"配方/电路\",\"reason\":\"开启了矿物轮换\"}"); skippedItems++;
+                    } else if (src.recipeIdx < 0) {
+                        skips.add("{\"id\":" + dst.id + ",\"field\":\"配方/电路\",\"reason\":\"源机器未选配方\"}"); skippedItems++;
+                    } else {
+                        RecipeDef sr = recipes[src.recipeIdx];
+                        if (fRec) {
+                            if (!compatible(dm, src.recipeIdx)) {
+                                skips.add("{\"id\":" + dst.id + ",\"field\":\"配方\",\"reason\":\"机型不兼容\"}"); skippedItems++;
+                            } else if (!supports(dm, effectiveTier(dst), sr)) {
+                                skips.add("{\"id\":" + dst.id + ",\"field\":\"配方\",\"reason\":\"目标电压不足\"}"); skippedItems++;
+                            } else {
+                                if (apply) dst.recipeIdx = src.recipeIdx;
+                                anyOk = true;
+                            }
+                        } else if (fCir) {
+                            // 仅匹配电路：找同机型、输入输出相近或同电路号配方
+                            int matchIdx = -1;
+                            for (int ri : dm.allowedRecipes) {
+                                if (recipes[ri].circuit == sr.circuit && supports(dm, effectiveTier(dst), recipes[ri])) {
+                                    if (ri == src.recipeIdx) { matchIdx = ri; break; }
+                                    if (matchIdx < 0) matchIdx = ri;
+                                }
+                            }
+                            if (matchIdx < 0) {
+                                skips.add("{\"id\":" + dst.id + ",\"field\":\"电路\",\"reason\":\"无匹配电路配方\"}"); skippedItems++;
+                            } else {
+                                if (apply) dst.recipeIdx = matchIdx;
+                                anyOk = true;
+                            }
+                        }
+                    }
+                }
+                if (fMode) {
+                    if (!dm.isMulti) {
+                        skips.add("{\"id\":" + dst.id + ",\"field\":\"工作模式\",\"reason\":\"仅多方块支持\"}"); skippedItems++;
+                    } else if ("fission_reactor".equals(dm.id) != "fission_reactor".equals(machines[src.machineIdx].id)) {
+                        skips.add("{\"id\":" + dst.id + ",\"field\":\"工作模式\",\"reason\":\"裂变堆模式与其他多方块不互通\"}"); skippedItems++;
+                    } else if (processor.busy(dst)) {
+                        skips.add("{\"id\":" + dst.id + ",\"field\":\"工作模式\",\"reason\":\"正在执行 ME 订单\"}"); skippedItems++;
+                    } else {
+                        if (apply) {
+                            if ("fission_reactor".equals(dm.id)) dst.continuousRods = src.continuousRods;
+                            else dst.mode = src.mode;
+                        }
+                        anyOk = true;
+                    }
+                }
+                if (fLim) {
+                    if (!dm.isMulti) {
+                        skips.add("{\"id\":" + dst.id + ",\"field\":\"并行上限\",\"reason\":\"仅多方块支持\"}"); skippedItems++;
+                    } else {
+                        if (apply) dst.parallelLimit = src.parallelLimit;
+                        anyOk = true;
+                    }
+                }
+                if (fCpu) {
+                    if (dm.generator || isStorageMachine(dm) || isBoilerOnly(dm)) {
+                        skips.add("{\"id\":" + dst.id + ",\"field\":\"AE 接入\",\"reason\":\"发电/锅炉/储能不支持\"}"); skippedItems++;
+                    } else if (processor.busy(dst)) {
+                        skips.add("{\"id\":" + dst.id + ",\"field\":\"AE 接入\",\"reason\":\"正在执行 ME 订单\"}"); skippedItems++;
+                    } else if (src.cpu && (dst.orderItem >= 0 || dst.oreAuto)) {
+                        skips.add("{\"id\":" + dst.id + ",\"field\":\"AE 接入\",\"reason\":\"有独立订单或矿物轮换\"}"); skippedItems++;
+                    } else {
+                        if (apply) { dst.cpu = src.cpu; dst.patternLock = src.cpu && src.patternLock && dst.recipeIdx >= 0; }
+                        anyOk = true;
+                    }
+                }
+                if (fPri) { if (apply) dst.priority = src.priority; anyOk = true; }
+                if (fLists) {
+                    if (apply) {
+                        dst.pullAllow.clear(); dst.pullAllow.addAll(src.pullAllow);
+                        dst.pullBlock.clear(); dst.pullBlock.addAll(src.pullBlock);
+                        dst.minInputKeep.clear(); dst.minInputKeep.putAll(src.minInputKeep);
+                    }
+                    anyOk = true;
+                }
+                if (fOrder) {
+                    if (dst.cpu || dst.oreAuto) {
+                        skips.add("{\"id\":" + dst.id + ",\"field\":\"库存目标\",\"reason\":\"ME 模式或矿物轮换不支持\"}"); skippedItems++;
+                    } else if (src.orderItem < 0) {
+                        if (apply) { dst.orderItem = -1; dst.target = 0; dst.batchOrder = false; }
+                        anyOk = true;
+                    } else {
+                        int effRec = (apply && fRec) ? dst.recipeIdx : (fRec && compatible(dm, src.recipeIdx) ? src.recipeIdx : dst.recipeIdx);
+                        boolean hasOut = false;
+                        if (effRec >= 0) {
+                            for (int oi : recipes[effRec].outItems) if (oi == src.orderItem) hasOut = true;
+                        }
+                        if (!hasOut) {
+                            skips.add("{\"id\":" + dst.id + ",\"field\":\"库存目标\",\"reason\":\"目标配方不产出该物品\"}"); skippedItems++;
+                        } else {
+                            if (apply) { dst.orderItem = src.orderItem; dst.target = src.target; dst.batchOrder = src.batchOrder; }
+                            anyOk = true;
+                        }
+                    }
+                }
+                if (fAdv) {
+                    if (apply) {
+                        dst.prefRecipes.clear();
+                        dst.banRecipes.clear();
+                        for (int ri : dm.allowedRecipes) {
+                            String rid = recipes[ri].id;
+                            if (src.prefRecipes.contains(rid)) dst.prefRecipes.add(rid);
+                            if (src.banRecipes.contains(rid)) dst.banRecipes.add(rid);
+                        }
+                        dst.routePolicy = src.routePolicy;
+                        dst.condType = src.condType;
+                        dst.condItem = src.condItem;
+                        dst.condStart = src.condStart;
+                        dst.condStop = src.condStop;
+                        dst.condHold = false;
+                    }
+                    anyOk = true;
+                }
+                if (anyOk) copiedNodes++;
+            }
+            return "{\"ok\":true,\"applied\":" + apply + ",\"targets\":" + targetCount + ",\"copied\":" + copiedNodes +
+                ",\"skippedItems\":" + skippedItems + ",\"skips\":" + skips +
+                ",\"msg\":\"" + (apply ? "已复制设置至 " + copiedNodes + "/" + targetCount + " 台" : "预览：可更新 " + copiedNodes + "/" + targetCount + " 台") +
+                (skippedItems > 0 ? "（跳过 " + skippedItems + " 项不兼容设置）" : "") + "\"}";
+        } catch (Exception ex) {
+            return err("复制设置参数无效");
+        }
     }
 
     private String mapToJson(Map<String, Double> map) {
@@ -3485,6 +4044,7 @@ public final class SimulationEngine {
                 sb.append(',').append(round2(placedNode.localEuCap));
                 sb.append(',').append(placedNode.batLvl);
                 sb.append(',').append(placedNode.dualHatch).append(',').append(round3(placedNode.ratedOutput));
+                sb.append(',').append(placedNode.waitReason).append(',').append(nodeAdvMask(placedNode));
                 sb.append(']');
             }
             sb.append("],\"machStock\":{");
@@ -3710,6 +4270,24 @@ public final class SimulationEngine {
                 sb.append(",\"oreKeep\":").append(placedNode.oreKeep);
                 sb.append(",\"oreCursor\":").append(placedNode.oreCursor);
                 sb.append(",\"pullBlock\":\"").append(MiniJson.escape(String.join(",",placedNode.pullBlock))).append('"');
+                if (!placedNode.pullAllow.isEmpty())
+                    sb.append(",\"pAllow\":\"").append(MiniJson.escape(String.join(",", placedNode.pullAllow))).append('"');
+                if (!placedNode.minInputKeep.isEmpty())
+                    sb.append(",\"minKeep\":").append(mapToJson(placedNode.minInputKeep));
+                if (!placedNode.prefRecipes.isEmpty())
+                    sb.append(",\"prefRec\":\"").append(MiniJson.escape(String.join(",", placedNode.prefRecipes))).append('"');
+                if (!placedNode.banRecipes.isEmpty())
+                    sb.append(",\"banRec\":\"").append(MiniJson.escape(String.join(",", placedNode.banRecipes))).append('"');
+                if (placedNode.routePolicy != 0)
+                    sb.append(",\"rPol\":").append(placedNode.routePolicy);
+                if (placedNode.condType != 0) {
+                    sb.append(",\"condT\":").append(placedNode.condType);
+                    if (placedNode.condItem >= 0 && placedNode.condItem < itemIds.length)
+                        sb.append(",\"condI\":\"").append(MiniJson.escape(itemIds[placedNode.condItem])).append('"');
+                    sb.append(",\"condOn\":").append(round2(placedNode.condStart));
+                    sb.append(",\"condOff\":").append(round2(placedNode.condStop));
+                    sb.append(",\"condH\":").append(placedNode.condHold);
+                }
                 sb.append(",\"paid\":").append(placedNode.paidVariants);
                 sb.append(",\"legacy\":").append(placedNode.legacyCount);
                 sb.append(",\"batch\":").append(placedNode.batchOrder);
@@ -3947,6 +4525,30 @@ public final class SimulationEngine {
                             placedNode.oreCursor=Math.floorMod(MiniJson.asInt(mapAsMap2.get("oreCursor"),0),numItems);
                             for(String feed:MiniJson.asStr(mapAsMap2.get("pullBlock"),"").split(","))
                                 if(itemMap.containsKey(feed))placedNode.pullBlock.add(feed);
+                            for(String feed:MiniJson.asStr(mapAsMap2.get("pAllow"),"").split(","))
+                                if(!feed.isEmpty() && itemMap.containsKey(feed))placedNode.pullAllow.add(feed);
+                            if (mapAsMap2.get("minKeep") instanceof Map) {
+                                for (Map.Entry<String, Object> ke : MiniJson.asMap(mapAsMap2.get("minKeep")).entrySet()) {
+                                    double kv = MiniJson.asDouble(ke.getValue(), 0);
+                                    if (itemMap.containsKey(ke.getKey()) && Double.isFinite(kv) && kv > 0)
+                                        placedNode.minInputKeep.put(ke.getKey(), Math.min(1e12, kv));
+                                }
+                            }
+                            for(String rid:MiniJson.asStr(mapAsMap2.get("prefRec"),"").split(","))
+                                if(!rid.isEmpty() && recipeMap.containsKey(rid))placedNode.prefRecipes.add(rid);
+                            for(String rid:MiniJson.asStr(mapAsMap2.get("banRec"),"").split(","))
+                                if(!rid.isEmpty() && recipeMap.containsKey(rid))placedNode.banRecipes.add(rid);
+                            int rPol = MiniJson.asInt(mapAsMap2.get("rPol"), 0);
+                            placedNode.routePolicy = (rPol >= 0 && rPol <= 3) ? rPol : 0;
+                            int cType = MiniJson.asInt(mapAsMap2.get("condT"), 0);
+                            if (cType >= 1 && cType <= 3) {
+                                placedNode.condType = cType;
+                                Integer ci = itemMap.get(MiniJson.asStr(mapAsMap2.get("condI"), ""));
+                                placedNode.condItem = ci != null ? ci : -1;
+                                placedNode.condStart = Math.max(0, MiniJson.asDouble(mapAsMap2.get("condOn"), 0));
+                                placedNode.condStop = Math.max(0, MiniJson.asDouble(mapAsMap2.get("condOff"), 0));
+                                placedNode.condHold = MiniJson.asBool(mapAsMap2.get("condH"), false);
+                            }
                             if (placedNode.id >= this.nextNodeId) {
                                 this.nextNodeId = placedNode.id + 1;
                             }

@@ -17,7 +17,7 @@ final class CraftingCPU {
     static final int MAX_JOBS_PER_CPU = 16;
     static final int[] CPU_TIERS = {4, 6, 8, 12, 16, 24, 32, 48, 64};
     private static final double EPS = 1e-8;
-    private static final int MAX_DONE_EVENTS = 6;
+    private static final int MAX_DONE_EVENTS = 12;
 
     private final SimulationEngine s;
     @SuppressWarnings("unchecked")
@@ -60,6 +60,9 @@ final class CraftingCPU {
 
     int pickBestCpu() {
         int n = activeCpus();
+        for (int c = 0; c < n; c++) {
+            if (queues[c].isEmpty()) return c;
+        }
         int best = 0;
         for (int c = 1; c < n; c++) {
             if (queues[c].size() < queues[best].size()) best = c;
@@ -100,11 +103,21 @@ final class CraftingCPU {
         final RecipeDef r;
         double left;
         double initialLeft;
+        final double euPerTick;
+        final double secPerRound;
+        final String routeReason;
         Step(PlacedNode n, RecipeDef recipe, double count) {
+            this(n, recipe, count, "");
+        }
+        Step(PlacedNode n, RecipeDef recipe, double count, String reason) {
             node = n;
             r = recipe;
             left = count;
             initialLeft = Math.max(count, EPS);
+            routeReason = reason == null ? "" : reason;
+            euPerTick = Math.max(0.0, recipe.eu);
+            double baseSec = (recipe.eu < 0 || recipe.steam < 0) ? recipe.dur : Math.min(recipe.dur, Math.sqrt(2.0 * Math.max(0.01, recipe.dur)));
+            secPerRound = Math.max(0.01, baseSec);
         }
     }
 
@@ -177,6 +190,7 @@ final class CraftingCPU {
     private boolean canRunOn(PlacedNode n, Step step) {
         if (!n.cpu || !n.enabled) return false;
         if (n.patternLock && n.recipeIdx != step.r.idx) return false;
+        if (n.banRecipes.contains(step.r.id)) return false;
         MachineDef m = s.machines[n.machineIdx];
         if (!s.compatible(m, step.r.idx)) return false;
         if (step.r.coilReq > s.coilTier || !s.supports(m, s.effectiveTier(n), step.r)) return false;
@@ -207,6 +221,11 @@ final class CraftingCPU {
         final Job job = new Job();
         double[] available, extras = new double[s.numItems], missing = new double[s.numItems];
         final boolean[] visiting = new boolean[s.numItems];
+        // A03 diagnostic buckets
+        final Set<Integer> loopItems = new LinkedHashSet<>();
+        final Set<Integer> bannedItems = new LinkedHashSet<>();
+        final Map<Integer, String> noMachine = new LinkedHashMap<>();
+        final Map<Integer, String> tierBlocked = new LinkedHashMap<>();
         int budget = 8000;
         boolean loop;
 
@@ -215,6 +234,35 @@ final class CraftingCPU {
             for (int i = 0; i < s.numItems; i++) available[i] = s.totalAvail(i);
         }
         Plan(double[] initialStock) { available = initialStock.clone(); }
+
+        private double routeScore(PlacedNode n, RecipeDef r, boolean isHandSelected, boolean isPreferred) {
+            double score = 0.0;
+            if (isPreferred) score -= 1e9;
+            if (isHandSelected) score -= 1e7;
+            int pol = n.routePolicy;
+            if (pol == 1) { // 低功耗
+                score += Math.max(0.0, r.eu) * r.dur * 10.0;
+            } else if (pol == 2) { // 低成本
+                double inSum = 0.0;
+                for (double q : r.inQtys) inSum += q;
+                score += inSum * 100.0;
+            } else if (pol == 3) { // 高速度
+                double baseSec = Math.min(r.dur, Math.sqrt(2.0 * Math.max(0.01, r.dur)));
+                score += (baseSec / Math.max(1.0, nodePowerScore(n))) * 1e5;
+            } else { // 默认：优先手选/负载低/高算力
+                score += nodeQueueLoad(n) * 1000.0 - Math.min(500.0, Math.log1p(nodePowerScore(n)) * 10.0);
+            }
+            return score;
+        }
+
+        private String routeReasonText(PlacedNode n, RecipeDef r, boolean isPreferred) {
+            if (isPreferred) return "首选配方";
+            if (n.routePolicy == 1) return "低功耗路线";
+            if (n.routePolicy == 2) return "低成本路线";
+            if (n.routePolicy == 3) return "高速度路线";
+            if (n.recipeIdx == r.idx) return "手选样板";
+            return "AE 智能分配";
+        }
 
         void need(int item, double qty, boolean root) {
             if (!root) {
@@ -228,12 +276,16 @@ final class CraftingCPU {
             }
             if (qty <= EPS) return;
             if (--budget < 0 || !Double.isFinite(qty) || qty > 1e16) throw new IllegalArgumentException();
-            if (visiting[item]) { missing[item] += qty; loop = true; return; }
+            if (visiting[item]) { missing[item] += qty; loopItems.add(item); loop = true; return; }
             visiting[item] = true;
 
             // Group compatible nodes per recipe and pick the least-busy fastest machine for each recipe!
             Map<Integer, PlacedNode> bestNodeForRec = new LinkedHashMap<>();
             Map<Integer, Boolean> preferredPass = new LinkedHashMap<>();
+            Map<Integer, Boolean> userPrefFlag = new LinkedHashMap<>();
+            boolean sawBanned = false;
+            int blockedTier = -1, blockedCoil = -1;
+            String blockedMachId = "";
             for (int pass = 0; pass < 2; pass++) {
                 for (PlacedNode n : s.nodes) {
                     if (!n.cpu || !n.enabled) continue;
@@ -242,7 +294,7 @@ final class CraftingCPU {
                     for (int idx : m.allowedRecipes) {
                         if ((idx == n.recipeIdx) != (pass == 0)) continue;
                         RecipeDef r = s.recipes[idx];
-                        if (r.eu < 0 || r.steam < 0 || r.coilReq > s.coilTier || !s.supports(m, s.effectiveTier(n), r)) continue;
+                        if (r.eu < 0 || r.steam < 0) continue;
                         boolean produces = false;
                         for (int k = 0; k < r.outItems.length; k++) {
                             if (r.outItems[k] == item && r.outQtys[k] > 0 && r.outChances[k] >= 1.0 - 1e-9) {
@@ -251,14 +303,27 @@ final class CraftingCPU {
                             }
                         }
                         if (!produces) continue;
+                        if (n.banRecipes.contains(r.id)) { sawBanned = true; continue; }
+                        if (r.coilReq > s.coilTier || !s.supports(m, s.effectiveTier(n), r)) {
+                            if (blockedTier < 0 || r.tier < blockedTier) {
+                                blockedTier = r.tier;
+                                blockedCoil = r.coilReq;
+                                blockedMachId = m.id;
+                            }
+                            continue;
+                        }
+                        boolean isPref = n.prefRecipes.contains(r.id);
                         PlacedNode prev = bestNodeForRec.get(idx);
                         if (prev == null) {
                             bestNodeForRec.put(idx, n);
                             preferredPass.put(idx, pass == 0);
+                            userPrefFlag.put(idx, isPref);
                         } else if (Boolean.TRUE.equals(preferredPass.get(idx)) == (pass == 0)) {
+                            boolean prevPref = Boolean.TRUE.equals(userPrefFlag.get(idx));
                             int lNew = nodeQueueLoad(n), lOld = nodeQueueLoad(prev);
-                            if (lNew < lOld || (lNew == lOld && nodePowerScore(n) > nodePowerScore(prev))) {
+                            if ((isPref && !prevPref) || (isPref == prevPref && (lNew < lOld || (lNew == lOld && nodePowerScore(n) > nodePowerScore(prev))))) {
                                 bestNodeForRec.put(idx, n);
+                                userPrefFlag.put(idx, isPref);
                             }
                         }
                     }
@@ -266,17 +331,47 @@ final class CraftingCPU {
             }
 
             List<Step> choices = new ArrayList<>();
+            Map<Step, Double> scoreMap = new IdentityHashMap<>();
             for (Map.Entry<Integer, PlacedNode> e : bestNodeForRec.entrySet()) {
                 RecipeDef r = s.recipes[e.getKey()];
+                PlacedNode n = e.getValue();
+                boolean isPref = Boolean.TRUE.equals(userPrefFlag.get(e.getKey()));
                 for (int k = 0; k < r.outItems.length; k++) {
                     if (r.outItems[k] == item && r.outQtys[k] > 0 && r.outChances[k] >= 1.0 - 1e-9) {
-                        choices.add(new Step(e.getValue(), r, Math.max(1, Math.ceil(qty / r.outQtys[k] - 1e-10))));
+                        Step st = new Step(n, r, Math.max(1, Math.ceil(qty / r.outQtys[k] - 1e-10)), routeReasonText(n, r, isPref));
+                        choices.add(st);
+                        scoreMap.put(st, routeScore(n, r, n.recipeIdx == r.idx, isPref));
                         break;
                     }
                 }
             }
+            if (choices.size() > 1) {
+                choices.sort((a, b) -> Double.compare(scoreMap.getOrDefault(a, 0.0), scoreMap.getOrDefault(b, 0.0)));
+            }
 
-            if (choices.isEmpty()) missing[item] += qty;
+            if (choices.isEmpty()) {
+                missing[item] += qty;
+                if (sawBanned) bannedItems.add(item);
+                if (blockedTier >= 0 || blockedCoil > s.coilTier) {
+                    tierBlocked.put(item, blockedMachId + "|" + Math.max(0, blockedTier) + "|" + Math.max(0, blockedCoil));
+                } else if (!sawBanned) {
+                    // Find suggested machine from catalog if a recipe exists
+                    String sugMach = "";
+                    for (RecipeDef r : s.recipes) {
+                        if (r.eu < 0 || r.steam < 0) continue;
+                        for (int k = 0; k < r.outItems.length; k++) {
+                            if (r.outItems[k] == item && r.outQtys[k] > 0 && r.outChances[k] >= 1.0 - 1e-9) {
+                                for (MachineDef md : s.machines) {
+                                    if (s.compatible(md, r.idx)) { sugMach = md.id; break; }
+                                }
+                                if (!sugMach.isEmpty()) break;
+                            }
+                        }
+                        if (!sugMach.isEmpty()) break;
+                    }
+                    if (!sugMach.isEmpty()) noMachine.put(item, sugMach);
+                }
+            }
             for (int x = 0; x < choices.size(); x++) {
                 Step step = choices.get(x);
                 RecipeDef r = step.r;
@@ -308,6 +403,32 @@ final class CraftingCPU {
                 break;
             }
             visiting[item] = false;
+        }
+
+        String diagJson() {
+            StringJoiner noMachJ = new StringJoiner(",", "[", "]");
+            for (Map.Entry<Integer, String> e : noMachine.entrySet()) {
+                noMachJ.add("[" + e.getKey() + ",\"" + MiniJson.escape(e.getValue()) + "\"]");
+            }
+            StringJoiner tierJ = new StringJoiner(",", "[", "]");
+            for (Map.Entry<Integer, String> e : tierBlocked.entrySet()) {
+                String[] parts = e.getValue().split("\\|", -1);
+                tierJ.add("[" + e.getKey() + ",\"" + MiniJson.escape(parts[0]) + "\"," + parts[1] + "," + parts[2] + "]");
+            }
+            StringJoiner loopJ = new StringJoiner(",", "[", "]");
+            for (int li : loopItems) loopJ.add(String.valueOf(li));
+            StringJoiner banJ = new StringJoiner(",", "[", "]");
+            for (int bi : bannedItems) banJ.add(String.valueOf(bi));
+            // Raw missing = missing items not solely blocked by missing machine/tier/loop/ban
+            StringJoiner rawJ = new StringJoiner(",", "[", "]");
+            for (int i = 0; i < missing.length; i++) {
+                if (missing[i] > EPS && !noMachine.containsKey(i) && !tierBlocked.containsKey(i)
+                        && !loopItems.contains(i) && !bannedItems.contains(i)) {
+                    rawJ.add("[" + i + "," + missing[i] + "]");
+                }
+            }
+            return "{\"raw\":" + rawJ + ",\"noMachine\":" + noMachJ + ",\"tierBlocked\":" + tierJ +
+                ",\"loopItems\":" + loopJ + ",\"bannedItems\":" + banJ + "}";
         }
     }
 
@@ -356,7 +477,87 @@ final class CraftingCPU {
             rebuildIncoming(cpu);
         }
         return "{\"ok\":" + ok + ",\"cpu\":" + cpu + ",\"loop\":" + p.loop + ",\"missing\":" + missing +
+            ",\"diag\":" + p.diagJson() +
             ",\"delivery\":" + pairs(outputs) + ",\"plan\":" + json(j, true) + "}";
+    }
+
+    /** A01: 只读二分计算当前库存与兼容 ME 机器条件下最大可合成量（零扣料） */
+    String maxCraftable(int cpuRaw, String item) {
+        Integer idx = s.itemMap.get(item);
+        if (idx == null) return error("未知物品");
+        long hardMax = Math.min(s.itemFluid[idx] ? 2000000000L : 100000000L, (long) Math.floor(s.getStorageCap(idx)));
+        if (hardMax < 1) return "{\"ok\":true,\"max\":0,\"limitedBy\":\"cap\"}";
+        int lo = 0, hi = (int) Math.min(hardMax, 10000000L);
+        String limitedBy = "stock";
+        // 先测 1 件确认是否可合成
+        Plan p1 = new Plan();
+        try {
+            p1.need(idx, 1, true);
+            if (p1.job.steps.isEmpty() || !pairs(p1.missing).equals("[]")) {
+                if (p1.loop) limitedBy = "loop";
+                else if (!p1.tierBlocked.isEmpty()) limitedBy = "tier";
+                else if (!p1.noMachine.isEmpty()) limitedBy = "machine";
+                else limitedBy = "stock";
+                return "{\"ok\":true,\"max\":0,\"cpu\":" + (cpuRaw < 0 ? pickBestCpu() : clampCpu(cpuRaw)) +
+                    ",\"limitedBy\":\"" + limitedBy + "\",\"diag\":" + p1.diagJson() + "}";
+            }
+            lo = 1;
+        } catch (IllegalArgumentException ex) {
+            return "{\"ok\":true,\"max\":0,\"limitedBy\":\"budget\"}";
+        }
+        // 检查上限是否足够：倍增探针快速收敛
+        int probe = 2;
+        while (probe <= hi) {
+            Plan p = new Plan();
+            boolean ok;
+            try {
+                p.need(idx, probe, true);
+                ok = !p.job.steps.isEmpty() && pairs(p.missing).equals("[]");
+                if (ok) {
+                    double[] outs = delivery(p.job);
+                    for (int i = 0; i < s.numItems; i++) {
+                        double stTake = Math.min(s.stock[i], p.job.buffer[i]);
+                        if (outs[i] > EPS && s.stock[i] - stTake + reserved(i) + outs[i] > s.getStorageCap(i) + EPS) {
+                            ok = false; limitedBy = "cap"; break;
+                        }
+                    }
+                }
+            } catch (IllegalArgumentException ex) {
+                ok = false; limitedBy = "budget";
+            }
+            if (ok) {
+                lo = probe;
+                if (probe == hi) break;
+                probe = probe > hi / 2 ? hi : probe * 2;
+            } else {
+                hi = probe - 1;
+                break;
+            }
+        }
+        while (lo < hi) {
+            int mid = lo + ((hi - lo + 1) >>> 1);
+            Plan p = new Plan();
+            boolean ok;
+            try {
+                p.need(idx, mid, true);
+                ok = !p.job.steps.isEmpty() && pairs(p.missing).equals("[]");
+                if (ok) {
+                    double[] outs = delivery(p.job);
+                    for (int i = 0; i < s.numItems; i++) {
+                        double stTake = Math.min(s.stock[i], p.job.buffer[i]);
+                        if (outs[i] > EPS && s.stock[i] - stTake + reserved(i) + outs[i] > s.getStorageCap(i) + EPS) {
+                            ok = false; break;
+                        }
+                    }
+                }
+            } catch (IllegalArgumentException ex) {
+                ok = false;
+            }
+            if (ok) lo = mid; else hi = mid - 1;
+        }
+        if (lo >= hardMax) limitedBy = "cap";
+        return "{\"ok\":true,\"max\":" + lo + ",\"cpu\":" + (cpuRaw < 0 ? pickBestCpu() : clampCpu(cpuRaw)) +
+            ",\"limitedBy\":\"" + limitedBy + "\"}";
     }
 
     /**
@@ -783,17 +984,53 @@ final class CraftingCPU {
 
     private String json(Job j, boolean full) {
         StringJoiner steps = new StringJoiner(",", "[", "]");
+        StringJoiner meta = full ? new StringJoiner(",", "[", "]") : null;
+        double estSec = 0.0;
         for (Step t : j.steps) {
             steps.add("[" + t.node.id + ",\"" + MiniJson.escape(t.r.id) + "\"," + t.left + "]");
+            if (full) {
+                double pScore = Math.max(0.05, nodePowerScore(t.node) * (s.getAeParallelMult() / 8.0));
+                double stepEta = (t.left * t.secPerRound) / pScore;
+                estSec += stepEta;
+                meta.add("[" + t.node.id + ",\"" + MiniJson.escape(t.r.id) + "\"," +
+                    (Math.round(t.left * 100.0) / 100.0) + "," +
+                    (Math.round(t.initialLeft * 100.0) / 100.0) + "," +
+                    (Math.round(t.euPerTick * 100.0) / 100.0) + "," +
+                    (Math.round(stepEta * 100.0) / 100.0) + ",\"" +
+                    MiniJson.escape(t.routeReason) + "\"]");
+            }
             if (!full) break;
         }
         int workers = tickWorkers.getOrDefault(j, lastWorkers.getOrDefault(j, 0));
         return "{\"cpu\":" + j.cpu + ",\"id\":" + j.id + ",\"item\":" + j.item + ",\"qty\":" + j.amount +
             ",\"done\":" + j.done + ",\"remaining\":" + j.steps.size() +
             ",\"prog\":" + (Math.round(j.progressRatio() * 1000.0) / 1000.0) +
+            ",\"totalRounds\":" + (Math.round(j.totalRounds * 100.0) / 100.0) +
+            ",\"doneRounds\":" + (Math.round(j.doneRounds * 100.0) / 100.0) +
             ",\"workerLimit\":" + j.workerLimit + ",\"workers\":" + workers +
             ",\"steps\":" + steps +
-            (full ? ",\"held\":" + pairs(j.buffer) : "") + "}";
+            (full ? ",\"stepMeta\":" + meta + ",\"etaSec\":" + (Math.round(estSec * 10.0) / 10.0) + ",\"held\":" + pairs(j.buffer) : "") + "}";
+    }
+
+    /** A08/A09: 按需拉取某条在途订单的完整合成树元数据（避免污染每帧主快照） */
+    String jobTreeJson(int cpuRaw, int jobId) {
+        if (cpuRaw < 0 || cpuRaw >= MAX_CPUS) return error("无效 CPU");
+        for (Job j : queues[cpuRaw]) {
+            if (j.id == jobId) {
+                return "{\"ok\":true,\"job\":" + json(j, true) + "}";
+            }
+        }
+        return error("订单已完成或不存在");
+    }
+
+    /** A02: 手动清除已完成订单临时置顶 */
+    String clearDone(int seq) {
+        if (seq <= 0) {
+            recentDone.clear();
+            return "{\"ok\":true,\"msg\":\"已清除全部完成提示\"}";
+        }
+        recentDone.removeIf(e -> e.seq == seq);
+        return "{\"ok\":true,\"msg\":\"已清除该条完成提示\"}";
     }
 
     String json(boolean full) {

@@ -119,7 +119,7 @@ public final class Desktop {
                     synchronized(Desktop.class){
                         result=dispatch(cmd,args);
                         if(!Set.of("getSnapshot","exportBase64","copyText","saveNow").contains(cmd)
-                            && !(cmd.equals("craft")&&args.s(0).startsWith("plan")))trySave();
+                            && !(cmd.equals("craft")&&(args.s(0).startsWith("plan")||args.s(0).startsWith("maxCraft")||args.s(0).startsWith("jobTree")||args.s(0).equals("nodeAdv"))))trySave();
                         if(unsaved)x.getResponseHeaders().set("X-Save-Failed","1");
                     }
                     send(x,200,"text/plain;charset=utf-8",result.getBytes(UTF_8));
