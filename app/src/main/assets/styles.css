@@ -535,9 +535,12 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 
 /* Terminal Toast Strip — positioned cleanly below HUD header */
 .toast-layer {
-  position: fixed; bottom: 68px; left: 50%; transform: translateX(-50%);
+  position: fixed; bottom: 132px; left: 50%; transform: translateX(-50%);
   z-index: 60; pointer-events: none; width: 92%; max-width: 420px;
   display: flex; flex-direction: column-reverse; align-items: center; gap: 5px;
+}
+#app.has-brush .toast-layer {
+  bottom: 138px;
 }
 .toast-pill {
   width: fit-content; max-width: 100%; padding: 7px 12px;
@@ -996,7 +999,8 @@ select.search-input { min-height: 40px; }
     top: 4px; bottom: 4px; left: 0; right: auto; width: 3px; height: auto;
   }
   .nav-dot { top: 8px; right: 10px; }
-  .toast-layer { bottom: 18px; left: calc(50% + 34px); }
+  .toast-layer { bottom: 86px; left: calc(50% + 34px); }
+  #app.has-brush .toast-layer { bottom: 96px; }
 
   /* Centered wide workstation modal in landscape */
   .sheet-scrim { align-items: center; padding: 10px; }
@@ -2300,9 +2304,10 @@ html.is-qt .hud-actions {
     background: var(--surface-2);
   }
   .toast-layer {
-    bottom: 24px;
+    bottom: 88px;
     left: calc(50% + 39px);
   }
+  #app.has-brush .toast-layer { bottom: 98px; }
 }
 
 /* =====================================================================
@@ -2908,4 +2913,68 @@ html.is-qt .hud-actions {
   color: #ffffff;
   border-color: #0e7490;
   font-size: 9px;
+}
+.power-cell.clickable {
+  cursor: pointer;
+  border-radius: 4px;
+  padding: 2px 5px;
+  margin: -2px -5px;
+  transition: background 0.12s ease;
+}
+.power-cell.clickable:hover {
+  background: var(--surface-3);
+}
+.power-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+@media (min-width: 720px) {
+  .power-kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.power-kpi {
+  padding: 8px 10px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.power-kpi.ok { border-left-color: var(--ok); }
+.power-kpi.err { border-left-color: var(--err); }
+.power-kpi.info { border-left-color: #22d3ee; }
+.power-kpi b { font-size: 14px; font-weight: 900; color: var(--fg); }
+.power-kpi small { font-size: 10px; color: var(--muted); }
+.bat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-left: 3px solid #38bdf8;
+  border-radius: 4px;
+}
+.bat-card.low { border-left-color: var(--err); }
+.bat-card.full { border-left-color: var(--ok); }
+.power-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.power-row:hover { background: var(--surface-2); }
+.power-row-main { flex: 1; min-width: 0; }
+.power-row-name { font-size: 12px; font-weight: 800; display: flex; align-items: center; gap: 5px; }
+.power-row-val { text-align: right; flex-shrink: 0; font-size: 11px; font-weight: 800; }
+.sheet[data-kind="power"] { max-width: min(92vw, 820px); width: min(92vw, 820px); }
+#app.has-brush .tut-coach { bottom: 138px; }
+@media (orientation: landscape) and (min-width: 640px) {
+  #app.has-brush .tut-coach { bottom: 92px; }
 }

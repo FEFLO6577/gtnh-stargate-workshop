@@ -89,10 +89,18 @@ public final class SimulationEngine {
         else this.machineStock.put(key, Math.min(MACHINE_CAP, next));
     }
     public double euSupply = 0.0d;
+    public double euCapacity = 0.0d;
     public double euDemand = 0.0d;
+    public double euNet = 0.0d;
     public double euScale = 1.0d;
     public double euBuffer = 0.0d;
     public double euBufferCap = 0.0d;
+    public double euStorage = 0.0d;
+    public double euStorageCap = 0.0d;
+    public double euNodeBuf = 0.0d;
+    public double euNodeCap = 0.0d;
+    public int euStorCount = 0;
+    public double euEtaSec = -1.0d;
     public double euAmpsSupply = 0.0d;
     public double euAmpsDemand = 0.0d;
     public double steamSupply = 0.0d;
@@ -174,6 +182,9 @@ public final class SimulationEngine {
         public double euFlow = 0.0d;
         public double steamFlow = 0.0d;
         public double progress = 0.0d;
+        public double localEu = 0.0d;
+        public double localEuCap = 0.0d;
+        public int batLvl = 0;
     }
 
     public static final class QuestDef {
@@ -480,8 +491,10 @@ public final class SimulationEngine {
     public void resetNewGame() {
         synchronized (this.lock) {
             lastOfflineSeconds = lastOfflineItemsGained = 0;
-            euDemand = euSupply = steamDemand = steamSupply = 0;
-            euBuffer = euBufferCap = euAmpsSupply = euAmpsDemand = 0;
+            euDemand = euSupply = euCapacity = euNet = steamDemand = steamSupply = 0;
+            euBuffer = euBufferCap = euStorage = euStorageCap = euNodeBuf = euNodeCap = euAmpsSupply = euAmpsDemand = 0;
+            euStorCount = 0;
+            euEtaSec = -1.0d;
             euScale = steamScale = 1;
             Arrays.fill(this.stock, 0.0d);
             Arrays.fill(this.totalProduced, 0.0d);
@@ -817,10 +830,75 @@ public final class SimulationEngine {
         }
     }
 
+    public static boolean isStorageMachine(MachineDef m) {
+        return "battery_buffer".equals(m.id) || "lsc".equals(m.id) || "mega_capacitor".equals(m.id);
+    }
+
+    public static String batteryItemForTier(int tier) {
+        if (tier <= 2) return "bat_lv";
+        if (tier == 3) return "bat_mv";
+        if (tier == 4) return "bat_hv";
+        if (tier == 5) return "bat_ev";
+        if (tier == 6) return "bat_iv";
+        if (tier == 7) return "bat_luv";
+        if (tier == 8) return "bat_zpm";
+        if (tier == 9) return "bat_uv";
+        if (tier == 10) return "bat_uhv";
+        if (tier == 11) return "bat_uev";
+        if (tier <= 13) return "bat_uiv";
+        return "bat_max";
+    }
+
+    private static final int[] BAT_UPGRADE_STEP = {0, 1, 3, 5, 7};
+    private static final int[] BAT_TOTAL_REFUND = {0, 1, 4, 9, 16};
+    private static final double[] BAT_SLOT_TICKS = {100.0, 400.0, 1200.0, 3600.0, 12000.0};
+    private static final double[] STOR_BAT_MULT = {1.0, 4.0, 10.0, 24.0, 60.0};
+
+    public double computeStorageNodeCap(PlacedNode n) {
+        MachineDef m = machines[n.machineIdx];
+        if (!isStorageMachine(m) || n.voltageTier < 2) return 0.0d;
+        double v = tierVoltages[Math.min(n.voltageTier, tierVoltages.length - 1)];
+        double base = "mega_capacitor".equals(m.id) ? 2000000.0d : ("lsc".equals(m.id) ? 200000.0d : 10000.0d);
+        int bl = Math.max(0, Math.min(4, n.batLvl));
+        return v * base * Math.max(1, n.stackCount) * STOR_BAT_MULT[bl];
+    }
+
+    public double computeNodeBatteryCap(PlacedNode n) {
+        MachineDef m = machines[n.machineIdx];
+        if (n.voltageTier < 2 || isStorageMachine(m)) return 0.0d;
+        double v = tierVoltages[Math.min(n.voltageTier, tierVoltages.length - 1)];
+        int bl = Math.max(0, Math.min(4, n.batLvl));
+        return Math.max(1000.0d, v * Math.max(1, n.stackCount) * BAT_SLOT_TICKS[bl]);
+    }
+
     public double computeEuBufferCap() {
-        if (currentTier < 2) return 0.0d;
-        double v = tierVoltages[Math.min(currentTier, tierVoltages.length - 1)];
-        return Math.max(1000.0d, v * 600.0d * (1.0d + astralArray * 2.0d));
+        double storCap = 0.0d;
+        for (PlacedNode n : nodes) {
+            if (n.enabled && isStorageMachine(machines[n.machineIdx])) {
+                storCap += computeStorageNodeCap(n);
+            }
+        }
+        double baseCap = currentTier >= 2
+            ? Math.max(1000.0d, tierVoltages[Math.min(currentTier, tierVoltages.length - 1)] * 400.0d * (1.0d + astralArray * 2.0d))
+            : 0.0d;
+        return storCap + baseCap;
+    }
+
+    private String upgradeNodeBattery(PlacedNode n) {
+        if (n == null) return err("机器不存在");
+        if (n.voltageTier < 2) return err("蒸汽时代节点无需电池箱，升至 LV 后可加装");
+        if (n.batLvl >= 4) return err("电池箱已升至满级 (16 槽)");
+        int nextLvl = n.batLvl + 1;
+        String batId = batteryItemForTier(n.voltageTier);
+        Integer batIdx = itemMap.get(batId);
+        if (batIdx == null) return err("未知电池类型：" + batId);
+        int need = BAT_UPGRADE_STEP[nextLvl];
+        if (stock[batIdx] + 1e-6 < need) return err("需要 " + need + " 个对应电压电池 (" + batId + ")");
+        stock[batIdx] = Math.max(0.0, stock[batIdx] - need);
+        n.batLvl = nextLvl;
+        n.localEuCap = computeNodeBatteryCap(n);
+        int slots = BAT_TOTAL_REFUND[nextLvl];
+        return ok("节点电池箱已升至 " + slots + " 槽缓存", n.id);
     }
 
     // Rotate by feed rather than by recipe, so alternate wash recipes do not
@@ -935,6 +1013,7 @@ public final class SimulationEngine {
                     n.maintenance = 1000;
                     return ok("维护检修完成，效率恢复 100%", value);
                 }
+                case "battery": return upgradeNodeBattery(findNode(value));
                 case "hatch": {
                     PlacedNode n = findNode(value);
                     if (n == null || !machines[n.machineIdx].isMulti) return err("仅多方块可升级总线/仓口");
@@ -1121,15 +1200,37 @@ public final class SimulationEngine {
                 int c = Integer.compare(nb.priority, na.priority);
                 return c != 0 ? c : Integer.compare(na.id, nb.id);
             });
+            double ticksStep = 20.0 * dt;
+            double preStorCap = 0.0d;
+            double preNodeCap = 0.0d;
+            double preNodeBuf = 0.0d;
+            int storCount = 0;
             for (int j = 0; j < size; j++) {
                 PlacedNode n = nodes.get(j);
+                MachineDef m = machines[n.machineIdx];
                 n.cyclesPerSec = n.euFlow = n.steamFlow = 0.0;
                 n.bottleneckItem = -1;
+                if (isStorageMachine(m)) {
+                    n.localEuCap = 0.0d;
+                    n.localEu = 0.0d;
+                    if (n.enabled && n.voltageTier >= 2) {
+                        preStorCap += computeStorageNodeCap(n);
+                        storCount += n.stackCount;
+                        n.status = ST_RUNNING;
+                    } else {
+                        n.status = n.enabled ? ST_IDLE : ST_PAUSED;
+                    }
+                    continue;
+                }
+                n.localEuCap = computeNodeBatteryCap(n);
+                if (n.localEu > n.localEuCap) n.localEu = n.localEuCap;
+                if (n.localEu < 0.0) n.localEu = 0.0;
+                preNodeCap += n.localEuCap;
+                preNodeBuf += n.localEu;
                 if (!n.enabled) { n.status = ST_PAUSED; continue; }
                 CraftingCPU.Step step = cpuSteps[j] = n.cpu ? processor.activeFor(n) : null;
                 if (n.cpu && step == null) { n.status = ST_IDLE; continue; }
                 if (!n.cpu && (n.recipeIdx < 0 || n.recipeIdx >= recipes.length)) { n.status = ST_IDLE; continue; }
-                MachineDef m = machines[n.machineIdx];
                 RecipeDef r = work[j] = n.cpu ? step.r : n.oreAuto ? autoOre(n,m,dt) : recipes[n.recipeIdx];
                 if(r==null){n.status=ST_IDLE;continue;}
                 if (r.coilReq > coilTier) {
@@ -1200,19 +1301,33 @@ public final class SimulationEngine {
                 steamDemandSum += steamNeed[j];
                 euDemandSum += euNeed[j];
             }
-            // Do not reserve a turbine's full steam flow for an unloaded grid.
+            double baseGridCap = currentTier >= 2
+                ? Math.max(1000.0d, tierVoltages[Math.min(currentTier, tierVoltages.length - 1)] * 400.0d * (1.0d + astralArray * 2.0d))
+                : 0.0d;
+            euStorageCap = preStorCap + baseGridCap;
+            euStorCount = storCount;
+            if (euStorage > euStorageCap) euStorage = euStorageCap;
+            if (euStorage < 0.0) euStorage = 0.0;
+            euNodeCap = preNodeCap;
+            // Free battery headroom so generators keep running to fill battery buffers / LSCs!
+            double freeHeadroomEu = Math.max(0.0, (euStorageCap - euStorage) + (preNodeCap - preNodeBuf));
+            double chargeHeadroomRate = ticksStep > 0 ? freeHeadroomEu / ticksStep : 0.0;
+
+            // Rated installed capacity (always visible so players understand real power potential!)
             double turbineCapacity = 0, otherCapacity = 0;
             for (int j = 0; j < size; j++) {
                 if (materialSteam[j]) turbineCapacity += generation[j];
                 else otherCapacity += generation[j];
             }
-            double turbineLoad = turbineCapacity > 0 ? Math.min(1,Math.max(0,euDemandSum-otherCapacity)/turbineCapacity) : 0;
+            euCapacity = turbineCapacity + otherCapacity;
+            double desiredOutput = euDemandSum + chargeHeadroomRate;
+            double turbineLoad = turbineCapacity > 0 ? Math.min(1, Math.max(0, desiredOutput - otherCapacity) / turbineCapacity) : 0;
             for (int j = 0; j < size; j++) if (generation[j] > 0 && materialSteam[j]) {
-                steamDemandSum -= steamNeed[j] * (1-turbineLoad);
+                steamDemandSum -= steamNeed[j] * (1 - turbineLoad);
                 steamNeed[j] *= turbineLoad;
                 rates[j] *= turbineLoad;
                 generation[j] *= turbineLoad;
-                if (turbineLoad == 0) nodes.get(j).status = ST_IDLE;
+                if (turbineLoad <= 1e-6) nodes.get(j).status = ST_IDLE;
             }
             steamDemand = Math.max(0,steamDemandSum);
             steamSupply = Math.min(stock[steamItem] / dt, Math.max(steamSupplySum, steamDemand));
@@ -1221,27 +1336,95 @@ public final class SimulationEngine {
                 euSupplySum += generation[j] * (steamNeed[j] > 0 ? steamScale : 1);
             euDemand = euDemandSum;
             euSupply = euSupplySum;
-            // Energy buffer smoothing (20 Minecraft ticks per second).
-            euBufferCap = computeEuBufferCap();
-            if (euBuffer > euBufferCap) euBuffer = euBufferCap;
-            double ticksStep = 20.0 * dt;
+            euNet = euSupply - euDemand;
             double refVolt = currentTier >= 2 ? Math.max(1.0, tierVoltages[Math.min(currentTier, tierVoltages.length - 1)]) : 32.0;
             euAmpsSupply = euSupply / refVolt;
             euAmpsDemand = euDemand / refVolt;
-            if (euDemand <= 0) {
+
+            // Three-tier battery model:
+            //   1) Generators charge local node buffers, surplus enters public storage (Battery Buffer / LSC / Mega Cap)
+            //   2) Consumers draw from local node buffers first on deficit, then public storage
+            //   3) Only when both local + public storage are exhausted does euScale drop below 1.0
+            double deltaEu = euNet * ticksStep;
+            if (deltaEu >= 0.0) {
                 euScale = 1.0;
-                if (euSupply > 0 && euBufferCap > 0) euBuffer = Math.min(euBufferCap, euBuffer + euSupply * ticksStep);
-            } else if (euSupply >= euDemand) {
-                euScale = 1.0;
-                if (euBufferCap > 0) euBuffer = Math.min(euBufferCap, euBuffer + (euSupply - euDemand) * ticksStep);
+                double rem = deltaEu;
+                // First top up generators' & consumers' local node battery buffers
+                if (rem > 0.0 && preNodeCap > preNodeBuf) {
+                    double nodeNeed = preNodeCap - preNodeBuf;
+                    double toNodes = Math.min(rem, nodeNeed);
+                    double fillFrac = nodeNeed > 0 ? toNodes / nodeNeed : 0.0;
+                    for (int j = 0; j < size; j++) {
+                        PlacedNode n = nodes.get(j);
+                        if (n.localEuCap > n.localEu) {
+                            n.localEu = Math.min(n.localEuCap, n.localEu + (n.localEuCap - n.localEu) * fillFrac);
+                        }
+                    }
+                    rem -= toNodes;
+                }
+                // Remainder flows into public Battery Buffers / LSC / Mega Capacitor
+                if (rem > 0.0 && euStorageCap > euStorage) {
+                    euStorage = Math.min(euStorageCap, euStorage + rem);
+                }
             } else {
-                double deficitEu = (euDemand - euSupply) * ticksStep;
-                double draw = Math.min(euBuffer, deficitEu);
-                euBuffer = Math.max(0.0, euBuffer - draw);
-                double effectiveSup = euSupply + (ticksStep > 0 ? draw / ticksStep : 0.0);
-                euScale = Math.min(1.0, effectiveSup / euDemand);
+                double deficitEu = -deltaEu;
+                double drawn = 0.0;
+                // 1) Draw from each consuming node's local battery buffer first
+                double availNodeDraw = 0.0;
+                for (int j = 0; j < size; j++) {
+                    if (euNeed[j] > 0) availNodeDraw += nodes.get(j).localEu;
+                }
+                if (availNodeDraw > 0.0 && deficitEu > 0.0) {
+                    double take = Math.min(deficitEu, availNodeDraw);
+                    double frac = take / availNodeDraw;
+                    for (int j = 0; j < size; j++) {
+                        if (euNeed[j] > 0 && nodes.get(j).localEu > 0) {
+                            nodes.get(j).localEu = Math.max(0.0, nodes.get(j).localEu * (1.0 - frac));
+                        }
+                    }
+                    drawn += take;
+                    deficitEu -= take;
+                }
+                // 2) Draw from public Battery Buffers / LSC / Mega Capacitor
+                if (deficitEu > 0.0 && euStorage > 0.0) {
+                    double take = Math.min(deficitEu, euStorage);
+                    euStorage = Math.max(0.0, euStorage - take);
+                    drawn += take;
+                    deficitEu -= take;
+                }
+                // 3) Emergency draw from remaining generators' / idle nodes' local buffers
+                if (deficitEu > 0.0) {
+                    double otherBuf = 0.0;
+                    for (int j = 0; j < size; j++) otherBuf += nodes.get(j).localEu;
+                    if (otherBuf > 0.0) {
+                        double take = Math.min(deficitEu, otherBuf);
+                        double frac = take / otherBuf;
+                        for (int j = 0; j < size; j++) {
+                            if (nodes.get(j).localEu > 0) nodes.get(j).localEu = Math.max(0.0, nodes.get(j).localEu * (1.0 - frac));
+                        }
+                        drawn += take;
+                        deficitEu -= take;
+                    }
+                }
+                double effectiveSup = euSupply + (ticksStep > 0 ? drawn / ticksStep : 0.0);
+                euScale = euDemand <= 0 ? 1.0 : Math.min(1.0, effectiveSup / euDemand);
             }
-            double load = euSupply <= 0 ? 0 : Math.min(1, euDemand / euSupply);
+
+            // Recompute final aggregate telemetry
+            euNodeBuf = 0.0;
+            for (int j = 0; j < size; j++) euNodeBuf += nodes.get(j).localEu;
+            euBuffer = euStorage + euNodeBuf;
+            euBufferCap = euStorageCap + euNodeCap;
+            if (Math.abs(euNet) < 0.05) {
+                euEtaSec = -1.0;
+            } else if (euNet > 0) {
+                double rem = Math.max(0.0, euBufferCap - euBuffer);
+                euEtaSec = rem > 0 ? rem / (euNet * 20.0) : 0.0;
+            } else {
+                euEtaSec = euBuffer > 0 ? euBuffer / (-euNet * 20.0) : 0.0;
+            }
+
+            double load = euSupply <= 0 ? 0 : Math.min(1, desiredOutput / Math.max(1e-9, euSupply));
             for (int oj = 0; oj < size; oj++) {
                 int j = order[oj];
                 if (rates[j] <= 0) continue;
@@ -1249,10 +1432,10 @@ public final class SimulationEngine {
                 RecipeDef r = work[j];
                 double grid = steamNeed[j] > 0 ? steamScale : 1;
                 if (euNeed[j] > 0) grid = Math.min(grid, euScale);
-                // Co-production (e.g. Dyson photons) must work on an idle grid.
+                // Co-production (e.g. Dyson photons) works even on an idle grid; pure generators scale with load+charge headroom.
                 if (generation[j] > 0 && (r.outItems.length == 0 || materialSteam[j])) {
-                    grid *= load;
-                    if (load == 0) n.status = ST_IDLE;
+                    grid *= Math.max(0.0, Math.min(1.0, load));
+                    if (grid <= 1e-6) n.status = ST_IDLE;
                 }
                 double actual = grid * rates[j];
                 if (n.status == ST_TARGET && grid < 1) n.status = ST_LOW_POWER;
@@ -1487,6 +1670,10 @@ public final class SimulationEngine {
             for (Map.Entry<Integer, Double> old : machineDef.legacyCost.entrySet())
                 stock[old.getKey()] += old.getValue() * placedNodeFindNode.legacyCount;
             refundHatch(placedNodeFindNode, 1);
+            if (placedNodeFindNode.batLvl > 0) {
+                Integer bIdx = itemMap.get(batteryItemForTier(placedNodeFindNode.voltageTier));
+                if (bIdx != null) stock[bIdx] += BAT_TOTAL_REFUND[Math.min(4, placedNodeFindNode.batLvl)];
+            }
             Integer num = this.itemMap.get("parallel_core");
             if (num != null && placedNodeFindNode.parallelCores > 0) {
                 double[] dArr2 = this.stock;
@@ -2068,14 +2255,28 @@ public final class SimulationEngine {
             sb.append(this.storageBonusMult);
             sb.append(",\"euSup\":");
             sb.append(round2(this.euSupply));
+            sb.append(",\"euCap\":");
+            sb.append(round2(this.euCapacity));
             sb.append(",\"euDem\":");
             sb.append(round2(this.euDemand));
+            sb.append(",\"euNet\":");
+            sb.append(round2(this.euNet));
             sb.append(",\"euScale\":");
             sb.append(round3(this.euScale));
             sb.append(",\"euBuf\":");
             sb.append(round2(this.euBuffer));
             sb.append(",\"euBufCap\":");
             sb.append(round2(this.euBufferCap));
+            sb.append(",\"euGridBuf\":");
+            sb.append(round2(this.euStorage));
+            sb.append(",\"euGridCap\":");
+            sb.append(round2(this.euStorageCap));
+            sb.append(",\"euNodeBuf\":");
+            sb.append(round2(this.euNodeBuf));
+            sb.append(",\"euNodeCap\":");
+            sb.append(round2(this.euNodeCap));
+            sb.append(",\"euStorCount\":").append(this.euStorCount);
+            sb.append(",\"euEtaSec\":").append(round2(this.euEtaSec));
             sb.append(",\"euAmpsSup\":");
             sb.append(round2(this.euAmpsSupply));
             sb.append(",\"euAmpsDem\":");
@@ -2214,6 +2415,9 @@ public final class SimulationEngine {
                 sb.append(',').append(placedNode.oreAuto?1:0);
                 sb.append(",\"").append(MiniJson.escape(String.join(",",placedNode.pullBlock))).append('"');
                 sb.append(",\"").append(MiniJson.escape(placedNode.oreStage)).append('"').append(',').append(placedNode.oreKeep);
+                sb.append(',').append(round2(placedNode.localEu));
+                sb.append(',').append(round2(placedNode.localEuCap));
+                sb.append(',').append(placedNode.batLvl);
                 sb.append(']');
             }
             sb.append("],\"machStock\":{");
@@ -2242,7 +2446,7 @@ public final class SimulationEngine {
         synchronized (this.lock) {
             this.lastSaveEpochMs = System.currentTimeMillis();
             StringBuilder sb = new StringBuilder(8192);
-            sb.append("{\"v\":6,\"paused\":").append(paused).append(",\"euBuf\":").append(round2(euBuffer)).append(",\"ts\":");
+            sb.append("{\"v\":6,\"paused\":").append(paused).append(",\"euBuf\":").append(round2(euBuffer)).append(",\"euGrid\":").append(round2(euStorage)).append(",\"ts\":");
             sb.append(this.lastSaveEpochMs);
             sb.append(",\"play\":");
             sb.append(round2(this.playSeconds));
@@ -2393,6 +2597,8 @@ public final class SimulationEngine {
                 sb.append(",\"mnt\":").append(placedNode.maintenance);
                 sb.append(",\"hatch\":").append(placedNode.hatchTier);
                 sb.append(",\"plock\":").append(placedNode.patternLock);
+                if (placedNode.batLvl > 0) sb.append(",\"blv\":").append(placedNode.batLvl);
+                if (placedNode.localEu > 0.5) sb.append(",\"leb\":").append(round2(placedNode.localEu));
                 sb.append(",\"oreAuto\":").append(placedNode.oreAuto);
                 sb.append(",\"oreStage\":\"").append(MiniJson.escape(placedNode.oreStage)).append('"');
                 sb.append(",\"oreKeep\":").append(placedNode.oreKeep);
@@ -2432,7 +2638,10 @@ public final class SimulationEngine {
                     lastOfflineSeconds = lastOfflineItemsGained = 0;
                     euDemand = euSupply = steamDemand = steamSupply = 0;
                     euBuffer = Math.max(0.0d, MiniJson.asDouble(mapAsMap.get("euBuf"), 0.0d));
-                    euBufferCap = euAmpsSupply = euAmpsDemand = 0;
+                    euStorage = Math.max(0.0d, MiniJson.asDouble(mapAsMap.get("euGrid"), euBuffer));
+                    euBufferCap = euStorageCap = euNodeBuf = euNodeCap = euAmpsSupply = euAmpsDemand = euCapacity = euNet = 0;
+                    euStorCount = 0;
+                    euEtaSec = -1.0d;
                     euScale = steamScale = 1;
                     Arrays.fill(zoneSize, DEFAULT_GRID);
                     Arrays.fill(waterTuned,false);
@@ -2586,6 +2795,10 @@ public final class SimulationEngine {
                             int ht=MiniJson.asInt(mapAsMap2.get("hatch"),0);
                             placedNode.hatchTier=m.isMulti?Math.max(0,Math.min(2,ht)):0;
                             placedNode.patternLock=MiniJson.asBool(mapAsMap2.get("plock"),false);
+                            placedNode.batLvl = Math.max(0, Math.min(4, MiniJson.asInt(mapAsMap2.get("blv"), 0)));
+                            placedNode.localEu = Math.max(0.0d, MiniJson.asDouble(mapAsMap2.get("leb"), 0.0d));
+                            placedNode.localEuCap = computeNodeBatteryCap(placedNode);
+                            if (placedNode.localEu > placedNode.localEuCap) placedNode.localEu = placedNode.localEuCap;
                             placedNode.cpu = placedNode.orderItem<0 && MiniJson.asBool(mapAsMap2.get("cpu"),false);
                             placedNode.oreStage=MiniJson.asStr(mapAsMap2.get("oreStage"),"");
                             boolean oreAllowed=false;

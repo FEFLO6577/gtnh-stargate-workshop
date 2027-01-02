@@ -207,6 +207,56 @@ window.GTSprites = (() => {
         p(11, 7, 2, 1, shade(col, 85));
         break;
       }
+      case 'battery': {
+        // Authentic GTNH tiered battery cell (metallic caps + charge bar)
+        p(4, 2, 8, 2, '#475569'); p(6, 1, 4, 2, '#cbd5e1');
+        p(3, 4, 10, 10, '#1e293b'); p(4, 5, 8, 8, '#334155');
+        p(4, 5, 8, 2, lo); p(4, 8, 8, 4, mid); p(5, 8, 4, 3, hi);
+        p(5, 6, 6, 1, '#94a3b8'); p(6, 10, 1, 1, '#ffffff');
+        p(3, 13, 10, 1, '#0f172a');
+        break;
+      }
+      case 'energy_crystal': {
+        // Red glowing GTNH energy crystal gem
+        p(7, 1, 2, 14, out); p(5, 3, 6, 10, out); p(4, 5, 8, 6, out);
+        p(6, 3, 4, 10, lo); p(5, 5, 6, 6, mid); p(6, 4, 3, 6, hi);
+        p(7, 4, 2, 3, '#fee2e2'); p(6, 6, 1, 2, '#ffffff');
+        break;
+      }
+      case 'lapotron': {
+        // Iconic blue Lapotron Crystal with gold/dark facets
+        p(6, 1, 4, 14, '#1e3a8a'); p(4, 3, 8, 10, '#1e3a8a'); p(3, 5, 10, 6, '#1e3a8a');
+        p(5, 3, 6, 10, lo); p(4, 5, 8, 6, mid); p(5, 4, 4, 6, hi);
+        p(6, 3, 2, 2, '#dbeafe'); p(7, 5, 2, 5, '#60a5fa');
+        p(4, 7, 1, 2, '#facc15'); p(11, 7, 1, 2, '#facc15');
+        break;
+      }
+      case 'energy_orb': {
+        // Glowing Lapotronic Energy Orb sphere
+        p(5, 2, 6, 12, out); p(3, 4, 10, 8, out); p(2, 5, 12, 6, out);
+        p(4, 4, 8, 8, lo); p(3, 5, 10, 6, mid); p(5, 3, 6, 2, mid);
+        p(5, 4, 4, 4, hi); p(6, 4, 2, 2, '#ffffff');
+        p(7, 7, 3, 3, shade(col, 80)); p(4, 10, 6, 2, out);
+        break;
+      }
+      case 'capacitor': {
+        // High-voltage rectangular capacitor bank unit
+        p(2, 2, 12, 12, '#0f172a'); p(3, 3, 10, 10, '#334155');
+        p(4, 4, 8, 8, '#1e293b'); p(4, 4, 8, 2, '#94a3b8');
+        p(4, 7, 8, 4, mid); p(5, 7, 6, 2, hi); p(5, 11, 6, 1, lo);
+        p(7, 6, 2, 5, '#ffffff'); p(6, 8, 4, 1, '#ffffff');
+        break;
+      }
+      case 'energy_core': {
+        // Endgame zero-point / hyperspace energy matrix core
+        p(2, 2, 12, 12, '#0f172a'); p(3, 3, 10, 10, out);
+        p(4, 4, 8, 8, lo); p(5, 5, 6, 6, mid); p(6, 6, 4, 4, hi);
+        p(7, 7, 2, 2, '#ffffff');
+        p(2, 2, 3, 1, '#fef08a'); p(11, 2, 3, 1, '#fef08a');
+        p(2, 13, 3, 1, '#fef08a'); p(11, 13, 3, 1, '#fef08a');
+        p(1, 7, 2, 2, hi); p(13, 7, 2, 2, hi);
+        break;
+      }
       case 'cell': {
         p(4, 1, 8, 14, '#1e293b'); p(5, 2, 6, 12, '#94a3b8'); p(6, 2, 4, 2, '#e2e8f0');
         p(5, 5, 6, 8, lo); p(6, 5, 4, 7, mid); p(6, 6, 2, 5, hi);
@@ -248,6 +298,31 @@ window.GTSprites = (() => {
         const oc = active ? ov[2] : ov[0];
         const or = active ? ov[3] : ov[1];
         ctx.drawImage(machineAtlas, oc * cell, or * cell, cell, cell, bx, by, bw, bh);
+      } else if (machine.sprite === 'battery_buf') {
+        // Custom GTNH Battery Buffer 4x faceplate overlay
+        const pad2 = bw * 0.2;
+        ctx.fillStyle = '#181a1f';
+        ctx.fillRect(bx + pad2, by + pad2, bw - pad2 * 2, bh - pad2 * 2);
+        const cells = [[0, 0], [1, 0], [0, 1], [1, 1]];
+        for (const [cx0, cy0] of cells) {
+          const sx = bx + pad2 + 2 + cx0 * ((bw - pad2 * 2 - 6) / 2 + 2);
+          const sy = by + pad2 + 2 + cy0 * ((bh - pad2 * 2 - 6) / 2 + 2);
+          const sw = (bw - pad2 * 2 - 6) / 2;
+          const sh = (bh - pad2 * 2 - 6) / 2;
+          ctx.fillStyle = active ? '#32c37a' : '#38bdf8';
+          ctx.fillRect(sx, sy, sw, sh);
+          ctx.fillStyle = '#141517';
+          ctx.fillRect(sx, sy + sh * 0.45, sw, 1);
+        }
+      } else if (machine.sprite === 'gas_turbine') {
+        const turb = atlasMeta.overlays.turbine;
+        if (turb) {
+          const oc = active ? turb[2] : turb[0];
+          const or = active ? turb[3] : turb[1];
+          ctx.drawImage(machineAtlas, oc * cell, or * cell, cell, cell, bx, by, bw, bh);
+          ctx.fillStyle = active ? 'rgba(34,211,238,0.32)' : 'rgba(56,189,248,0.16)';
+          ctx.fillRect(bx + 2, by + 2, bw - 4, bh * 0.28);
+        }
       }
       // Subtle active indicator hairline (matches Endfield safety-yellow palette)
       if (active) {
@@ -498,6 +573,50 @@ window.GTSprites = (() => {
       } else {
         isoBox(ctx, cx, cy - baseH * 0.48, rx * 0.68, ry * 0.68, baseH * 0.5, shade(gc, 20), gc, shade(gc, -30));
       }
+    } else if (sp === 'lsc' || sp === 'mega_cap') {
+      // Iconic Lapotronic Supercapacitor (LSC) & Endgame Zero-Point Capacitor Bank
+      const isMega = sp === 'mega_cap';
+      const frame = isMega ? '#3f3f46' : '#374151';
+      const coreCol = isMega ? (active ? '#e879f9' : '#9333ea') : (active ? '#38bdf8' : '#2563eb');
+      const accent = isMega ? '#fde047' : '#60a5fa';
+      isoBox(ctx, cx, cy, rx * 1.0, ry * 1.0, baseH * 0.28, shade(frame, 25), frame, shade(frame, -22));
+      isoBox(ctx, cx, cy - baseH * 0.28, rx * 0.84, ry * 0.84, baseH * 0.92,
+        isMega ? `rgba(232,121,249,${0.55 * glow})` : `rgba(56,189,248,${0.55 * glow})`,
+        isMega ? `rgba(147,51,234,${0.72 * glow})` : `rgba(37,99,235,${0.72 * glow})`,
+        isMega ? `rgba(88,28,135,${0.82 * glow})` : `rgba(29,78,216,${0.82 * glow})`);
+      // Horizontal capacitor bands
+      for (let i = 1; i <= 3; i++) {
+        const by = cy - baseH * (0.28 + i * 0.22);
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(cx - rx * 0.84, by);
+        ctx.lineTo(cx, by + ry * 0.84);
+        ctx.lineTo(cx + rx * 0.84, by);
+        ctx.stroke();
+      }
+      isoBox(ctx, cx, cy - baseH * 1.2, rx * 0.92, ry * 0.92, baseH * 0.2, shade(frame, 36), frame, shade(frame, -18));
+      // Glowing top charge core
+      ctx.fillStyle = coreCol;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - baseH * 1.4, rx * 0.42, ry * 0.42, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - baseH * 1.4, rx * 0.16, ry * 0.16, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (sp === 'solar_array') {
+      isoBox(ctx, cx, cy, rx * 1.0, ry * 1.0, baseH * 0.32, '#475569', '#334155', '#1e293b');
+      // 2x2 angled photovoltaic solar panels
+      isoBox(ctx, cx, cy - baseH * 0.32, rx * 0.92, ry * 0.92, baseH * 0.18, '#1d4ed8', '#1e40af', '#1e3a8a');
+      ctx.strokeStyle = '#93c5fd';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(cx - rx * 0.45, cy - baseH * 0.5 - ry * 0.45);
+      ctx.lineTo(cx + rx * 0.45, cy - baseH * 0.5 + ry * 0.45);
+      ctx.moveTo(cx + rx * 0.45, cy - baseH * 0.5 - ry * 0.45);
+      ctx.lineTo(cx - rx * 0.45, cy - baseH * 0.5 + ry * 0.45);
+      ctx.stroke();
     } else if (sp === 'plasma_turbine') {
       // Wide horizontal turbine housing with cooling fins & real turbine faceplate
       isoBox(ctx, cx, cy, rx * 1.08, ry * 0.9, baseH * 0.85, '#475569', '#334155', '#1e293b');

@@ -108,6 +108,46 @@
     }
     return Math.max(0, mx);
   }
+  function isStorageMach(m) {
+    return !!m && (m.id === 'battery_buffer' || m.id === 'lsc' || m.id === 'mega_capacitor');
+  }
+  function batteryItemForTier(tier) {
+    if (tier <= 2) return 'bat_lv';
+    if (tier === 3) return 'bat_mv';
+    if (tier === 4) return 'bat_hv';
+    if (tier === 5) return 'bat_ev';
+    if (tier === 6) return 'bat_iv';
+    if (tier === 7) return 'bat_luv';
+    if (tier === 8) return 'bat_zpm';
+    if (tier === 9) return 'bat_uv';
+    if (tier === 10) return 'bat_uhv';
+    if (tier === 11) return 'bat_uev';
+    if (tier <= 13) return 'bat_uiv';
+    return 'bat_max';
+  }
+  const BAT_UPGRADE_STEP = [0, 1, 3, 5, 7];
+  const BAT_SLOT_LABELS = ['内置电容 (5s)', '1 槽电池箱 (20s)', '4 槽电池箱 (60s)', '9 槽电池箱 (180s)', '16 槽电池箱 (600s)'];
+  const STOR_SLOT_LABELS = ['基础容量 (1×)', '1 槽电容核心 (4×)', '4 槽电容核心 (10×)', '9 槽电容核心 (24×)', '16 槽电容核心 (60×)'];
+  function fmtEu(v) {
+    const n = Number(v) || 0;
+    const abs = Math.abs(n);
+    const sign = n < 0 ? '-' : '';
+    if (abs >= 1e18) return sign + (abs / 1e18).toFixed(2) + ' E';
+    if (abs >= 1e15) return sign + (abs / 1e15).toFixed(2) + ' P';
+    if (abs >= 1e12) return sign + (abs / 1e12).toFixed(2) + ' T';
+    if (abs >= 1e9) return sign + (abs / 1e9).toFixed(2) + ' G';
+    if (abs >= 1e6) return sign + (abs / 1e6).toFixed(2) + ' M';
+    if (abs >= 1e3) return sign + (abs / 1e3).toFixed(abs >= 1e4 ? 0 : 1) + ' k';
+    return sign + Math.round(abs);
+  }
+  function fmtEta(sec) {
+    if (!Number.isFinite(sec) || sec < 0) return '平衡';
+    if (sec < 1) return '瞬时';
+    if (sec < 60) return `${Math.ceil(sec)}s`;
+    if (sec < 3600) return `${Math.floor(sec / 60)}m${Math.floor(sec % 60)}s`;
+    if (sec < 86400) return `${(sec / 3600).toFixed(1)}h`;
+    return `${(sec / 86400).toFixed(1)}d`;
+  }
   function totalMachStockSummary() {
     const ms = snap?.machStock || {};
     let kinds = 0, total = 0;
@@ -415,7 +455,7 @@
     ];
     mockState = {
       tier: 0, coil: 0, bee: 0, crop: 1, gf: 0, eoh: [1,1,1,0], storMult: 1,
-      euSup: 0, euDem: 0, euScale: 1, euBuf: 0, euBufCap: 0, euAmpsSup: 0, euAmpsDem: 0, numCpus: 4,
+      euSup: 0, euCap: 0, euDem: 0, euNet: 0, euScale: 1, euBuf: 0, euBufCap: 0, euGridBuf: 0, euGridCap: 0, euNodeBuf: 0, euNodeCap: 0, euStorCount: 0, euEtaSec: -1, euAmpsSup: 0, euAmpsDem: 0, numCpus: 4,
       stSup: 240, stDem: 64, stScale: 1,
       playSec: 120, tickUs: 18.4, sg: false, tut: false, paused: false, offSec: 0, offGain: 0,
       zSz: [12,12,12,12], wTuned: [0,0,0,0,0,0,0,0], qDone: new Array(catalog.quests.length).fill(0),
@@ -597,6 +637,21 @@
       if (action === 'maintain' && n) {
         n[24] = 1000;
         return { ok: true, msg: '维护检修完成，效率恢复 100%', id: nid };
+      }
+      if (action === 'battery' && n) {
+        if (n[6] < 2) return { ok: false, msg: '蒸汽时代节点无需电池箱，升至 LV 后可加装' };
+        const curLvl = n[34] || 0;
+        if (curLvl >= 4) return { ok: false, msg: '电池箱已升至满级 (16 槽)' };
+        const nextLvl = curLvl + 1;
+        const batId = batteryItemForTier(n[6]);
+        const need = BAT_UPGRADE_STEP[nextLvl];
+        const it = catalog.itemById[batId];
+        const row = it ? mockState.items.find(x => x[0] === it.idx) : null;
+        if (!row || row[1] + 1e-6 < need) return { ok: false, msg: `需要 ${need} 个 ${it ? it.name : batId}` };
+        row[1] = Math.max(0, row[1] - need);
+        n[34] = nextLvl;
+        n[33] = Math.max(1000, (catalog.tiers[n[6]]?.eu || 32) * (n[8] || 1) * [100, 400, 1200, 3600, 12000][nextLvl]);
+        return { ok: true, msg: `节点电池箱已升至 ${[0, 1, 4, 9, 16][nextLvl]} 槽缓存`, id: nid };
       }
       if (action === 'hatch' && n) {
         if ((n[25] || 0) >= 2) return { ok: false, msg: '仓口已达最高等级' };
@@ -816,6 +871,7 @@
       vTier: arr[6], pCores: arr[7], stack: arr[8], en: arr[9] === 1,
       status: arr[10], bItem: arr[11], cps: arr[12], euFlow: arr[13], ws: arr[14] === 1, prog: arr[15], order: arr[16] ?? -1, target: arr[17] || 0, steam: arr[18] || 0, batch: arr[19] === 1, cpu: arr[20] === 1, limit:arr[21]||0, mode:arr[22]||0,
       pri: arr[23] ?? 1, mnt: arr[24] ?? 1000, hatch: arr[25] || 0, plock: arr[26] === 1,
+      localEu: arr[32] || 0, localEuCap: arr[33] || 0, batLvl: arr[34] || 0,
     };
   }
 
@@ -867,6 +923,7 @@
       renderBuildSheet(true);
     }
     if (sheetKind === 'upgrade' && refreshUpgrade) refreshUpgrade();
+    if (sheetKind === 'power') updatePowerSheetInPlace();
     if(sheetKind==='stockRequest')refreshRequests();
     if(sheetKind==='ore')document.querySelectorAll('[data-ore-stock]').forEach(el=>{
       const v=String(fmt(stockOf(+el.dataset.oreStock)));
@@ -1274,13 +1331,27 @@
       pBtn.innerHTML = ic(wantIcon, 13);
     }
 
-    const euPct = snap.euDem <= 0 ? 0 : Math.min(100, (snap.euDem / Math.max(1, snap.euSup)) * 100);
-    const bufPct = snap.euBufCap > 0 ? Math.min(100, (snap.euBuf / snap.euBufCap) * 100) : -1;
-    const ampTxt = snap.euAmpsDem > 0.05 ? ` · ${fmt(snap.euAmpsDem)}A` : '';
-    document.getElementById('hudEuText').textContent = `${fmt(snap.euSup)}/${fmt(snap.euDem)} EU/t${ampTxt}${bufPct >= 0 ? ' · 电容' + Math.round(bufPct) + '%' : ''}`;
+    const euSup = Number(snap.euSup) || 0;
+    const euCap = Number(snap.euCap) || euSup;
+    const euDem = Number(snap.euDem) || 0;
+    const euNet = typeof snap.euNet === 'number' ? snap.euNet : (euSup - euDem);
+    const euBuf = Number(snap.euBuf) || 0;
+    const euBufCap = Number(snap.euBufCap) || 0;
+    const euPct = euBufCap > 0 ? Math.min(100, (euBuf / euBufCap) * 100) : (euDem <= 0 ? 0 : Math.min(100, (euDem / Math.max(1, euSup)) * 100));
+    const etaTxt = snap.euEtaSec >= 0 ? (euNet >= 0 ? (euPct >= 99.5 ? '已满' : `满 ${fmtEta(snap.euEtaSec)}`) : `余 ${fmtEta(snap.euEtaSec)}`) : '';
+    const netTxt = Math.abs(euNet) >= 0.5 ? ` ${euNet > 0 ? '+' : ''}${fmtEu(euNet)}/t` : '';
+    const capTxt = euCap > euSup + 0.5 ? ` · 装机${fmtEu(euCap)}` : '';
+    const bufTxt = euBufCap > 0 ? ` · ${Math.round(euPct)}%${etaTxt ? '(' + etaTxt + ')' : ''}` : '';
+    const powerBtn = document.getElementById('hudPowerBtn');
+    if (powerBtn) {
+      powerBtn.title = `输出 ${fmtEu(euSup)} EU/t · 装机 ${fmtEu(euCap)} EU/t · 需求 ${fmtEu(euDem)} EU/t\n储能 ${fmtEu(euBuf)} / ${fmtEu(euBufCap)} EU（公共 ${fmtEu(snap.euGridBuf || 0)} + 节点电池箱 ${fmtEu(snap.euNodeBuf || 0)}）\n点击查看电网详情`;
+    }
+    document.getElementById('hudEuText').textContent = `${fmtEu(euSup)}/${fmtEu(euDem)} EU/t${netTxt}${bufTxt}${capTxt}`;
     const euFill = document.getElementById('hudEuFill');
-    euFill.style.width = `${snap.euDem > snap.euSup ? 100 : euPct}%`;
-    euFill.style.background = snap.euScale < 0.98 ? 'var(--err)' : (euPct > 85 ? 'var(--warn)' : 'var(--ok)');
+    euFill.style.width = `${euBufCap > 0 ? euPct : (euDem > euSup ? 100 : euPct)}%`;
+    euFill.style.background = snap.euScale < 0.98
+      ? 'var(--err)'
+      : (euNet < -0.5 ? 'var(--warn)' : (euBufCap > 0 || euSup > 0 ? 'var(--ok)' : 'var(--line-strong)'));
 
     const stPct = snap.stDem <= 0 ? 0 : Math.min(100, (snap.stDem / Math.max(1, snap.stSup)) * 100);
     document.getElementById('hudStText').textContent = `${fmt(snap.stSup)}/${fmt(snap.stDem)} L/s`;
@@ -1354,6 +1425,8 @@
     const banner = document.getElementById('brushBanner');
     const quick = document.getElementById('gridQuickBuild');
     const modeTag = document.getElementById('brushModeTag');
+    const activeBrush = !!(brushMachineId || movingNodeId);
+    document.getElementById('app')?.classList.toggle('has-brush', activeBrush);
     if (brushMachineId) {
       const m = catalog.machineById[brushMachineId];
       const held = machStockOf(brushMachineId, brushTier);
@@ -1381,6 +1454,7 @@
     build: 'BUILD // CATALOG',
     buildQty: 'BUILD // BATCH ORDER',
     stack: 'STACK // BULK EXPAND',
+    power: 'GRID // POWER & STORAGE',
     node: 'UNIT // INSPECTOR',
     item: 'ITEM // INDEX',
     save: 'DATA // ARCHIVE',
@@ -1441,6 +1515,136 @@
     if (bodyEl) { delete bodyEl.dataset.nodeKey; delete bodyEl.dataset.nodeStructKey; delete bodyEl.dataset.alertKey; }
     scrimEl.classList.add('hidden');
     if (tutActive) renderTutorial();
+  }
+
+  /* ---------- Power Grid & Storage Overview Sheet ---------- */
+  function openPowerSheet() {
+    openSheet('电网与储能总览', 'power', true);
+    const body = document.getElementById('sheetBody');
+    const tmp = document.createElement('div');
+    tmp.innerHTML = `
+      <div class="power-kpi-grid">
+        <div class="power-kpi ok"><small class="mono">装机能力 / 实发</small><b class="mono tnum" id="pwCapVal">—</b><small id="pwSupSub">—</small></div>
+        <div class="power-kpi"><small class="mono">全厂实时耗电</small><b class="mono tnum" id="pwDemVal">—</b><small id="pwAmpSub">—</small></div>
+        <div class="power-kpi info" id="pwNetCard"><small class="mono">电网净充放电</small><b class="mono tnum" id="pwNetVal">—</b><small id="pwEtaSub">—</small></div>
+        <div class="power-kpi info"><small class="mono">总储能 / 容量</small><b class="mono tnum" id="pwBufVal">—</b><small id="pwBufPct">—</small></div>
+      </div>
+
+      <div class="card" style="gap:7px;">
+        <div class="micro-code mono">ENERGY STORAGE BREAKDOWN // 三层储能架构</div>
+        <div>
+          <div class="card-row"><span class="sub">公共储能库（电池箱 / LSC / 超维电容库）</span><span class="mono tnum" id="pwGridTxt" style="font-size:11px;font-weight:800;"></span></div>
+          <div class="bar-track" style="height:6px;margin-top:3px;"><div id="pwGridFill" class="bar-fill" style="background:#38bdf8;"></div></div>
+        </div>
+        <div>
+          <div class="card-row"><span class="sub">各节点本地电池箱缓存汇总</span><span class="mono tnum" id="pwNodeTxt" style="font-size:11px;font-weight:800;"></span></div>
+          <div class="bar-track" style="height:6px;margin-top:3px;"><div id="pwNodeFill" class="bar-fill" style="background:var(--ok);"></div></div>
+        </div>
+        <div class="grid-3">
+          <button type="button" class="btn sm primary" id="pwBuildBatBtn">建造电池箱</button>
+          <button type="button" class="btn sm" id="pwBuildLscBtn">建造电容库 (LSC)</button>
+          <button type="button" class="btn sm" id="pwBuildGenBtn">建造发电设备</button>
+        </div>
+      </div>
+
+      <div class="sub" id="pwExplain">发电余量先充满各节点本地电池箱，再注入公共储能库；缺电时先放本地电池箱，再放公共储能库，避免全厂瞬间掉电。</div>
+      <div id="pwListBox" class="stack-list"></div>
+    `;
+    const frag = document.createDocumentFragment();
+    while (tmp.firstChild) frag.appendChild(tmp.firstChild);
+    body.replaceChildren(frag);
+    body.querySelector('#pwBuildBatBtn').onclick = () => { resetBuild(); buildQuery = '电池箱'; openBuildSheet(); };
+    body.querySelector('#pwBuildLscBtn').onclick = () => { resetBuild(); buildQuery = '电容库'; openBuildSheet(); };
+    body.querySelector('#pwBuildGenBtn').onclick = () => { resetBuild(); build.cat = 'power'; openBuildSheet(); };
+    updatePowerSheetInPlace(true);
+    revealSheet();
+  }
+
+  let __lastPowerListKey = '';
+  function updatePowerSheetInPlace(force = false) {
+    if (!snap || sheetKind !== 'power') return;
+    const setTxt = (id, txt) => { const el = document.getElementById(id); if (el && el.textContent !== txt) el.textContent = txt; };
+    const euSup = Number(snap.euSup) || 0;
+    const euCap = Number(snap.euCap) || euSup;
+    const euDem = Number(snap.euDem) || 0;
+    const euNet = typeof snap.euNet === 'number' ? snap.euNet : (euSup - euDem);
+    const euBuf = Number(snap.euBuf) || 0;
+    const euBufCap = Number(snap.euBufCap) || 0;
+    const gBuf = Number(snap.euGridBuf) || 0;
+    const gCap = Number(snap.euGridCap) || 0;
+    const nBuf = Number(snap.euNodeBuf) || 0;
+    const nCap = Number(snap.euNodeCap) || 0;
+    const bufPct = euBufCap > 0 ? Math.min(100, (euBuf / euBufCap) * 100) : 0;
+    const gPct = gCap > 0 ? Math.min(100, (gBuf / gCap) * 100) : 0;
+    const nPct = nCap > 0 ? Math.min(100, (nBuf / nCap) * 100) : 0;
+
+    setTxt('pwCapVal', `${fmtEu(euCap)} EU/t`);
+    setTxt('pwSupSub', `当前实发 ${fmtEu(euSup)} EU/t`);
+    setTxt('pwDemVal', `${fmtEu(euDem)} EU/t`);
+    setTxt('pwAmpSub', `${fmt(snap.euAmpsDem || 0)} A · 供电效率 ${Math.round((snap.euScale || 1) * 100)}%`);
+    setTxt('pwNetVal', `${euNet >= 0 ? '+' : ''}${fmtEu(euNet)} EU/t`);
+    const netCard = document.getElementById('pwNetCard');
+    if (netCard) netCard.className = `power-kpi ${euNet < -0.5 ? 'err' : (euNet > 0.5 ? 'ok' : 'info')}`;
+    const etaStr = snap.euEtaSec >= 0 ? (euNet >= 0 ? (bufPct >= 99.5 ? '已满' : `预计 ${fmtEta(snap.euEtaSec)} 充满`) : `预计 ${fmtEta(snap.euEtaSec)} 耗尽`) : '供需平衡';
+    setTxt('pwEtaSub', etaStr);
+    setTxt('pwBufVal', `${fmtEu(euBuf)} EU`);
+    setTxt('pwBufPct', `总容量 ${fmtEu(euBufCap)} EU (${Math.round(bufPct)}%)`);
+    setTxt('pwGridTxt', `${fmtEu(gBuf)} / ${fmtEu(gCap)} EU (${Math.round(gPct)}%) · ${snap.euStorCount || 0} 台`);
+    setTxt('pwNodeTxt', `${fmtEu(nBuf)} / ${fmtEu(nCap)} EU (${Math.round(nPct)}%)`);
+    const gf = document.getElementById('pwGridFill'); if (gf) gf.style.width = `${gPct}%`;
+    const nf = document.getElementById('pwNodeFill'); if (nf) nf.style.width = `${nPct}%`;
+
+    const allNodes = [...nodesById.values()];
+    const storNodes = allNodes.filter(n => isStorageMach(catalog.machines[n.mIdx]));
+    const genNodes = allNodes.filter(n => !isStorageMach(catalog.machines[n.mIdx]) && n.euFlow > 0.1).sort((a, b) => b.euFlow - a.euFlow);
+    const loadNodes = allNodes.filter(n => !isStorageMach(catalog.machines[n.mIdx]) && n.vTier >= 2 && (n.euFlow < -0.1 || n.status === 4)).sort((a, b) => a.euFlow - b.euFlow);
+    const listKey = [storNodes.map(n => `${n.id}:${n.stack}:${n.batLvl}`).join(','), genNodes.map(n => `${n.id}:${Math.round(n.euFlow)}:${Math.round(n.localEu)}`).join(','), loadNodes.map(n => `${n.id}:${Math.round(n.euFlow)}:${n.status}:${Math.round(n.localEu)}`).join(',')].join('|');
+    if (!force && listKey === __lastPowerListKey) return;
+    __lastPowerListKey = listKey;
+
+    const listBox = document.getElementById('pwListBox');
+    if (!listBox) return;
+    const renderGroup = (title, arr, fn) => arr.length ? `<div class="micro-code mono" style="padding-top:4px;">${title} (${arr.length})</div>${arr.map(fn).join('')}` : '';
+    const html =
+      renderGroup('STORAGE // 公共储能建筑', storNodes, n => {
+        const m = catalog.machines[n.mIdx];
+        const tObj = catalog.tiers[n.vTier];
+        return `<div class="power-row" data-pw-node="${n.id}">
+          <div class="power-row-main">
+            <div class="power-row-name"><span class="tier-chip" style="color:${tObj?.color};">${tObj?.code}</span><span>${esc(m.name)} #${n.id}</span><span class="tag mono">×${n.stack}</span></div>
+            <div class="sub">${STOR_SLOT_LABELS[n.batLvl] || STOR_SLOT_LABELS[0]} · ${ZONE_NAMES[n.zone]}</div>
+          </div>
+          <div class="power-row-val mono" style="color:#38bdf8;">并网中</div>
+        </div>`;
+      }) +
+      renderGroup('GENERATORS // 发电机组', genNodes, n => {
+        const m = catalog.machines[n.mIdx];
+        const tObj = catalog.tiers[n.vTier];
+        const pct = n.localEuCap > 0 ? Math.round((n.localEu / n.localEuCap) * 100) : 0;
+        return `<div class="power-row" data-pw-node="${n.id}">
+          <div class="power-row-main">
+            <div class="power-row-name"><span class="tier-chip" style="color:${tObj?.color};">${tObj?.code}</span><span>${esc(m.name)} #${n.id}</span>${n.stack > 1 ? `<span class="tag mono">×${n.stack}</span>` : ''}</div>
+            <div class="sub">节点缓存 ${fmtEu(n.localEu)}/${fmtEu(n.localEuCap)} EU (${pct}%)</div>
+          </div>
+          <div class="power-row-val mono" style="color:var(--ok);">+${fmtEu(n.euFlow)} EU/t</div>
+        </div>`;
+      }) +
+      renderGroup('CONSUMERS // 耗电与欠压节点', loadNodes, n => {
+        const m = catalog.machines[n.mIdx];
+        const tObj = catalog.tiers[n.vTier];
+        const pct = n.localEuCap > 0 ? Math.round((n.localEu / n.localEuCap) * 100) : 0;
+        return `<div class="power-row" data-pw-node="${n.id}">
+          <div class="power-row-main">
+            <div class="power-row-name"><span class="tier-chip" style="color:${tObj?.color};">${tObj?.code}</span><span>${esc(m.name)} #${n.id}</span>${n.status === 4 ? '<span class="tag warn">欠压</span>' : ''}</div>
+            <div class="sub">本地电池箱 ${fmtEu(n.localEu)}/${fmtEu(n.localEuCap)} EU (${pct}%) · ${BAT_SLOT_LABELS[n.batLvl] || ''}</div>
+          </div>
+          <div class="power-row-val mono" style="color:${n.status === 4 ? 'var(--err)' : 'var(--fg)'};">${fmtEu(n.euFlow)} EU/t</div>
+        </div>`;
+      }) || '<div class="sub" style="padding:10px 0;">当前尚未部署 LV 及以上电力节点。建造蒸汽涡轮/燃气轮机与电池箱后即可在此总览全厂电网。</div>';
+    listBox.innerHTML = html;
+    listBox.querySelectorAll('[data-pw-node]').forEach(el => {
+      el.onclick = () => openNodeSheet(Number(el.dataset.pwNode));
+    });
   }
 
   /* ---------- Build Picker Sheet ---------- */
@@ -2100,7 +2304,10 @@
     const upOk = canUp ? (snap.tier > n.vTier && !upCanCraft) : false;
     const repOkSig = catalog.machines.filter(c => c.replaces === m.id)
       .map(c => canAffordMap(Object.fromEntries(Object.entries(c.cost).map(([id, q]) => [id, q * n.stack]))) ? 1 : 0).join('');
-    return [n.id, n.mIdx, n.vTier, n.oreAuto, n.cpu ? 1 : 0, n.stack > 1 ? 1 : 0, confirmRemoveNodeId === n.id ? 1 : 0, canUp ? 1 : 0, upCanCraft ? 1 : 0, upOk ? 1 : 0, repOkSig].join('/');
+    const batId = n.vTier >= 2 ? batteryItemForTier(n.vTier) : '';
+    const batNeed = (n.vTier >= 2 && n.batLvl < 4) ? BAT_UPGRADE_STEP[n.batLvl + 1] : 0;
+    const batCanUp = batNeed > 0 && stockOf(catalog.itemById[batId]?.idx) >= batNeed;
+    return [n.id, n.mIdx, n.vTier, n.oreAuto, n.cpu ? 1 : 0, n.stack > 1 ? 1 : 0, n.batLvl || 0, batCanUp ? 1 : 0, confirmRemoveNodeId === n.id ? 1 : 0, canUp ? 1 : 0, upCanCraft ? 1 : 0, upOk ? 1 : 0, repOkSig].join('/');
   }
 
   function updateNodeSheetInPlace(n) {
@@ -2149,6 +2356,19 @@
     if (plBtn) {
       plBtn.className = `btn ${n.plock ? 'warn' : ''}`;
       plBtn.textContent = n.plock ? '样板锁：仅手选配方（点此解锁）' : '样板锁：全兼容自动（点此锁定）';
+    }
+    if (n.vTier >= 2 && !isStorageMach(m)) {
+      const cap = Math.max(1, n.localEuCap || 0);
+      const cur = Math.max(0, n.localEu || 0);
+      const pct = Math.min(100, (cur / cap) * 100);
+      setTxt('liveBatVal', `${fmtEu(cur)} / ${fmtEu(cap)} EU (${Math.round(pct)}%)`);
+      const bf = document.getElementById('liveBatFill');
+      if (bf) {
+        bf.style.width = `${pct}%`;
+        bf.style.background = pct < 20 ? 'var(--err)' : (pct >= 99 ? 'var(--ok)' : '#38bdf8');
+      }
+      const bc = document.getElementById('liveBatCard');
+      if (bc) bc.className = `bat-card${pct < 20 ? ' low' : (pct >= 99 ? ' full' : '')}`;
     }
     setTxt('livePriLabel', `PRIORITY // ${PRI_LABELS[n.pri]}优先级（稀缺资源与电力先供给高优）`);
     body.querySelectorAll('[data-set-pri]').forEach(btn => {
@@ -2441,6 +2661,33 @@
           </div>
           <div class="sub" id="liveHatchDesc">当前结构：${HATCH_LABELS[n.hatch] || HATCH_LABELS[0]}（升级材料拆除时返还）</div>
           <select id="parallelCap" class="search-input" aria-label="并行上限">${[0,1,4,16].map(v=>`<option value="${v}" ${n.limit===v?'selected':''}>并行上限 · ${v||'全部'}${v?' 路':''}</option>`).join('')}</select>`:''}
+        ${n.vTier >= 2 ? (() => {
+          const isStor = isStorageMach(m);
+          const batId = batteryItemForTier(n.vTier);
+          const batIt = catalog.itemById[batId];
+          const nextLvl = (n.batLvl || 0) + 1;
+          const need = nextLvl <= 4 ? BAT_UPGRADE_STEP[nextLvl] : 0;
+          const haveBat = batIt ? stockOf(batIt.idx) : 0;
+          const canBatUp = need > 0 && haveBat >= need;
+          const cap = Math.max(0, n.localEuCap || 0);
+          const cur = Math.max(0, n.localEu || 0);
+          const pct = cap > 0 ? Math.min(100, (cur / cap) * 100) : 0;
+          const lbl = isStor ? (STOR_SLOT_LABELS[n.batLvl || 0] || '') : (BAT_SLOT_LABELS[n.batLvl || 0] || '');
+          return `<div class="bat-card${!isStor && pct < 20 ? ' low' : (!isStor && pct >= 99 ? ' full' : '')}" id="liveBatCard">
+            <div class="card-row">
+              <span class="micro-code mono">${isStor ? 'STORAGE BANK // 公共电容核心' : 'LOCAL BATTERY // 节点电池箱缓存'}</span>
+              <span class="mono tnum" style="font-size:11px;font-weight:800;" id="liveBatVal">${isStor ? lbl : `${fmtEu(cur)} / ${fmtEu(cap)} EU (${Math.round(pct)}%)`}</span>
+            </div>
+            ${isStor ? `<div class="sub">当前已并入全厂公共储能库，升级槽位可大幅提升电容库容量（拆机返还全部电池）。</div>`
+              : `<div class="bar-track" style="height:5px;"><div id="liveBatFill" class="bar-fill" style="width:${pct}%;background:${pct < 20 ? 'var(--err)' : (pct >= 99 ? 'var(--ok)' : '#38bdf8')};"></div></div>
+                 <div class="sub">当前：${lbl} · 断电/断燃料时自动放电维持本机满速（拆机返还全部电池）</div>`}
+            ${need > 0 ? `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+              <span class="sub tnum" style="flex:1;min-width:140px;">升级需 ${esc(batIt ? batIt.name : batId)} ×${need}（现有 ${fmt(haveBat)}）</span>
+              ${!canBatUp ? `<button type="button" id="batAeBtn" class="btn sm btn-ae-miss">AE 补电池</button>` : ''}
+              <button type="button" id="batUpBtn" class="btn sm ${canBatUp ? 'primary' : ''}" ${canBatUp ? '' : 'disabled'}>升级电池箱</button>
+            </div>` : '<div class="sub" style="color:var(--ok);font-weight:700;">已升至最高 16 槽缓存</div>'}
+          </div>`;
+        })() : ''}
         ${canUpgrade?(() => {
           const upMap = Object.fromEntries(Object.entries(upgradeCostMap(m, n.vTier + 1)).map(([k, v]) => [k, v * n.stack]));
           const upOk = snap.tier > n.vTier && canAffordMap(upMap);
@@ -2507,6 +2754,14 @@
     if(n.oreAuto)body.querySelector('#linkCpu').disabled=true;
     body.querySelector('#linkCpu').onclick=()=>change('link');
     body.querySelector('#cpuJobs').onclick=()=>terminal();
+    const batUpBtn = body.querySelector('#batUpBtn');
+    if (batUpBtn) batUpBtn.onclick = () => change('battery');
+    const batAeBtn = body.querySelector('#batAeBtn');
+    if (batAeBtn) batAeBtn.onclick = () => {
+      const batId = batteryItemForTier(n.vTier);
+      const need = BAT_UPGRADE_STEP[Math.min(4, (n.batLvl || 0) + 1)];
+      openMissingCraftSheet({ [batId]: need }, `电池箱升级 · ${m.name}`, null);
+    };
     const raise=body.querySelector('#raiseTier');
     if(raise)raise.onclick=()=>{
       raise.textContent='再次点击确认升压至 '+next.code;
@@ -4680,6 +4935,11 @@
     document.getElementById('centerBtn').onclick = () => GTGrid.centerView(snap ? snap.zSz[currentZone] : 12);
     document.getElementById('helpBtn').onclick = () => openManualSheet('basic');
     document.getElementById('pauseBtn').onclick = () => { bridgeCall('togglePause'); pollSnapshot(); };
+    const hudPowerBtn = document.getElementById('hudPowerBtn');
+    if (hudPowerBtn) {
+      hudPowerBtn.onclick = () => openPowerSheet();
+      hudPowerBtn.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPowerSheet(); } };
+    }
     document.getElementById('themeBtn').onclick = () => { themeLight = !themeLight; applyTheme(); renderHUD(); };
     const ORIENT_CYCLE = ['auto', 'landscape', 'portrait'];
     const ORIENT_LABEL = { auto: '自动', landscape: '横屏', portrait: '竖屏' };
