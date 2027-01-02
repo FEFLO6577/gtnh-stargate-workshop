@@ -18,8 +18,10 @@ Copy-Item "$EngineBuild/game.ico" "$out/engine"
 New-Item -ItemType Directory "$out/saves"|Out-Null
 Copy-Item desktop/Qt.txt "$out/README.txt"
 $site=Join-Path (Split-Path (Split-Path $Python)) 'Lib/site-packages'
+New-Item -ItemType Directory "$out/licenses" -Force|Out-Null
 foreach($pkg in (Get-ChildItem $site -Directory -Filter '*.dist-info')){
- if(Test-Path "$pkg/licenses"){Copy-Item "$pkg/licenses" "$out/licenses/$($pkg.Name)" -Recurse -Force}
+ $lic=Join-Path $pkg.FullName 'licenses'
+ if(Test-Path $lic){Copy-Item $lic "$out/licenses/$($pkg.Name)" -Recurse -Force}
 }
 Write-Output $out
 
