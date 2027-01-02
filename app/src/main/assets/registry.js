@@ -265,8 +265,8 @@ window.GTNei = (() => {
     const bm = isBookmarked(it.id);
     return {
       name: it.name,
-      sub: `${it.formula || it.id} · ${tObj?.code || ''}${it.fluid ? ' · 流体' : ''}`,
-      stock: `ME 库存 ${ctx.fmt(st)}${it.fluid ? ' L' : ''} · 净流 ${net >= 0 ? '+' : ''}${ctx.fmt(net)}/s`,
+      sub: `${it.formula || it.id} · ${tObj?.code || ''}${it.fluid ? ' · 流体 (1B=1000mB)' : ''}`,
+      stock: `ME 库存 ${ctx.fmtAeQty ? ctx.fmtAeQty(it, st) : (ctx.fmt(st) + (it.fluid ? ' mB' : ''))} · 净流 ${net >= 0 ? '+' : ''}${ctx.fmtAeQty ? ctx.fmtAeQty(it, net) : ctx.fmt(net)}/s`,
       counts: `配方 ${prodN} · 用途 ${useN}${bm ? ' · ★ 书签' : ''}`,
       hint: '左键/R 配方 · 右键/U 用途 · A 书签',
     };
@@ -415,7 +415,7 @@ window.GTNei = (() => {
       const it = catalog.itemById[id];
       const ic = window.GTSprites ? window.GTSprites.getItemIconUrl(it, catalog.tiers[it.tier]?.color) : '';
       const hl = id === focusItemId ? ' focus' : '';
-      return `<button type="button" class="rc-slot nei-rec-slot${hl}" data-nei-item="${ctx.esc(id)}" aria-label="${ctx.esc(it.name)} × ${ctx.fmt(qty)}">
+      return `<button type="button" class="rc-slot nei-rec-slot${hl}" data-nei-item="${ctx.esc(id)}" aria-label="${ctx.esc(it.name)} × ${ctx.fmt(qty)}${it.fluid ? ' mB' : ''}">
         ${ic ? `<img src="${ic}" alt="">` : ''}<b>${ctx.fmt(qty)}</b>
       </button>`;
     }).join('') || '<span class="rc-slot empty">—</span>';
@@ -426,7 +426,7 @@ window.GTNei = (() => {
       const bps = r.outChance?.[id];
       const chTxt = bps && bps < 10000 ? `${(bps / 100).toFixed(bps % 100 === 0 ? 0 : 1)}%` : '';
       const hl = id === focusItemId ? ' focus' : '';
-      return `<button type="button" class="rc-slot nei-rec-slot ${chTxt ? 'chance' : 'out'}${hl}" data-nei-item="${ctx.esc(id)}" aria-label="${ctx.esc(it.name)} × ${ctx.fmt(qty)}${chTxt ? ' (' + chTxt + ')' : ''}">
+      return `<button type="button" class="rc-slot nei-rec-slot ${chTxt ? 'chance' : 'out'}${hl}" data-nei-item="${ctx.esc(id)}" aria-label="${ctx.esc(it.name)} × ${ctx.fmt(qty)}${it.fluid ? ' mB' : ''}${chTxt ? ' (' + chTxt + ')' : ''}">
         ${ic ? `<img src="${ic}" alt="">` : ''}<b>${ctx.fmt(qty)}</b>${chTxt ? `<em>${chTxt}</em>` : ''}
       </button>`;
     }).join('') || `<span class="rc-slot out"><b>${r.eu < 0 ? '+' + ctx.fmt(-r.eu) : '蒸汽'}</b></span>`;
@@ -459,7 +459,7 @@ window.GTNei = (() => {
     return `<div class="ef-rec nei-rec-card ${isUses ? 'is-use' : ''}">
       <div class="card-row">
         <span class="ef-rec-title">${r.circuit != null ? `<span class="tag mono">C${r.circuit}</span> ` : ''}${ctx.esc(r.name)}</span>
-        <span class="tier-chip" style="color:${rt?.color || '#fff'};">${r.steam > 0 && r.tier < 2 ? '蒸汽 ' + r.steam + 'L/s' : (rt?.code || '')}${r.eu > 0 ? ' · ' + ctx.fmt(r.eu) + 'EU/t' : ''}</span>
+        <span class="tier-chip" style="color:${rt?.color || '#fff'};">${r.steam > 0 && r.tier < 2 ? '蒸汽 ' + r.steam + ' mB/s' : (rt?.code || '')}${r.eu > 0 ? ' · ' + ctx.fmt(r.eu) + 'EU/t' : ''}</span>
       </div>
       <div class="ef-rec-flow">
         <div class="ef-rec-slots">${inSlots}</div>
@@ -622,7 +622,7 @@ window.GTNei = (() => {
               ${ic ? `<img src="${ic}" alt="">` : ''}
               <div style="min-width:0;text-align:left;">
                 <div class="nei-bm-cname">${ctx.esc(it.name)}</div>
-                <div class="sub mono tnum" data-nei-stock="${it.idx}">库存 ${ctx.fmt(st)}${it.fluid ? ' L' : ''}</div>
+                <div class="sub mono tnum" data-nei-stock="${it.idx}">库存 ${ctx.fmtAeQty ? ctx.fmtAeQty(it, st) : (ctx.fmt(st) + (it.fluid ? ' mB' : ''))}</div>
               </div>
             </button>
             <div class="nei-bm-acts">
@@ -722,10 +722,10 @@ window.GTNei = (() => {
             <b>${ctx.esc(it.name)}</b>
             <span class="tier-chip" style="color:${tObj.color};">${tObj.code}</span>
             ${it.formula ? `<span class="tag mono">${ctx.esc(it.formula)}</span>` : ''}
-            ${it.fluid ? '<span class="tag" style="color:#0e7490;border-color:#22d3ee;">流体</span>' : ''}
+            ${it.fluid ? '<span class="tag" style="color:#0e7490;border-color:#22d3ee;">流体 mB/B</span>' : ''}
           </div>
           <div class="sub mono tnum">
-            <span data-nei-stock-line="${it.idx}">ME 库存 ${ctx.fmt(st)}${it.fluid ? ' L' : ''} · 净流 ${net >= 0 ? '+' : ''}${ctx.fmt(net)}/s</span>
+            <span data-nei-stock-line="${it.idx}">ME 库存 ${ctx.fmtAeQty ? ctx.fmtAeQty(it, st) : (ctx.fmt(st) + (it.fluid ? ' mB' : ''))}${it.fluid ? ` (${ctx.fmt(st)} mB)` : ''} · 净流 ${net >= 0 ? '+' : ''}${ctx.fmtAeQty ? ctx.fmtAeQty(it, net) : ctx.fmt(net)}/s</span>
           </div>
         </div>
         <div class="nei-detail-acts">
@@ -796,8 +796,11 @@ window.GTNei = (() => {
 
     rootEl.querySelectorAll('[data-nei-stock]').forEach(el => {
       const idx = Number(el.dataset.neiStock);
+      const it = ctx.catalog.items[idx];
       const st = ctx.getStock(idx);
-      const txt = el.classList.contains('nei-slot-qty') ? (st >= 1 ? ctx.fmt(st) : '') : ctx.fmt(st);
+      const txt = el.classList.contains('nei-slot-qty')
+        ? (st >= 1 ? (it?.fluid && st >= 1000 && ctx.fmtB ? ctx.fmtB(st) + 'B' : ctx.fmt(st)) : '')
+        : (el.closest('.nei-bm-main') ? `库存 ${ctx.fmtAeQty ? ctx.fmtAeQty(it, st) : (ctx.fmt(st) + (it?.fluid ? ' mB' : ''))}` : ctx.fmt(st));
       if (el.textContent !== txt) el.textContent = txt;
     });
     rootEl.querySelectorAll('[data-nei-stock-line]').forEach(el => {
@@ -806,7 +809,7 @@ window.GTNei = (() => {
       if (!it) return;
       const st = ctx.getStock(idx);
       const net = ctx.getNet(idx);
-      const txt = `ME 库存 ${ctx.fmt(st)}${it.fluid ? ' L' : ''} · 净流 ${net >= 0 ? '+' : ''}${ctx.fmt(net)}/s`;
+      const txt = `ME 库存 ${ctx.fmtAeQty ? ctx.fmtAeQty(it, st) : (ctx.fmt(st) + (it.fluid ? ' mB' : ''))}${it.fluid ? ` (${ctx.fmt(st)} mB)` : ''} · 净流 ${net >= 0 ? '+' : ''}${ctx.fmtAeQty ? ctx.fmtAeQty(it, net) : ctx.fmt(net)}/s`;
       if (el.textContent !== txt) el.textContent = txt;
     });
   }

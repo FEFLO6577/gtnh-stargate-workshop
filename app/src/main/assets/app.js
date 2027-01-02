@@ -334,25 +334,26 @@
     const itemsHtml = pinHudCollapsed || !valid.length ? '' : valid.map(id => {
       const it = catalog.itemById[id];
       const row = itemStateByIdx.get(it.idx);
-      const st = row ? row[1] : 0;
+      const st = stockOf(it.idx);
+      const cached = cacheOf(it.idx);
       const net = row ? row[2] : 0;
       const prod = row ? row[3] : 0;
       const cons = row ? row[4] : 0;
       const vf = row ? row[6] === 1 : false;
       const tc = catalog.tiers[it.tier]?.color || 'var(--accent)';
       const netCls = net < -1e-4 ? 'err' : (net > 1e-4 ? 'ok' : 'flat');
-      const netStr = `${net > 1e-4 ? '+' : ''}${fmtRate(net)}/s`;
-      return `<div class="pin-row ${netCls}" style="--material:${tc}" data-pin-open="${esc(id)}" title="点击查看 ${esc(it.name)} 详情与配方">
+      const netStr = `${net > 1e-4 ? '+' : ''}${it.fluid ? (Math.abs(net) < 1e-4 ? '0 B' : fmtBucketVal(net) + ' B') : fmtRate(net)}/s`;
+      return `<div class="pin-row ${netCls}" style="--material:${tc}" data-pin-open="${esc(id)}" title="点击查看 ${esc(it.name)} 详情与配方${cached >= 0.01 ? '（含 AE2 缓存锁定 ' + fmtAeQty(it, cached) + '）' : ''}">
         <img class="pin-icon" src="${GTSprites.getItemIconUrl(it, tc)}" alt="" />
         <div class="pin-main">
           <div class="pin-name-line">
             <span class="pin-name">${esc(it.name)}</span>
             ${vf ? '<span class="pin-void mono">V</span>' : ''}
-            <span class="pin-stock mono tnum">${fmt(st)}${it.fluid ? 'L' : ''}</span>
+            <span class="pin-stock mono tnum">${fmtAeQty(it, st)}</span>
           </div>
           <div class="pin-io mono tnum">
-            <span class="pin-i" title="产入 (Input)"><b>I</b>:${fmtRate(prod)}</span>
-            <span class="pin-o" title="消耗 (Output)"><b>O</b>:${fmtRate(cons)}</span>
+            <span class="pin-i" title="产入 (Input)"><b>I</b>:${it.fluid ? (Math.abs(prod) < 1e-4 ? '0' : fmtBucketVal(prod) + 'B') : fmtRate(prod)}</span>
+            <span class="pin-o" title="消耗 (Output)"><b>O</b>:${it.fluid ? (Math.abs(cons) < 1e-4 ? '0' : fmtBucketVal(cons) + 'B') : fmtRate(cons)}</span>
             <span class="pin-net ${netCls}" title="净流速">${netStr}</span>
           </div>
         </div>
@@ -479,7 +480,7 @@
     const starters = { bronze: 48, iron: 96, copper: 24, tin: 12, coal: 40, coke: 48, wood: 40, water: 2000, steam: 2400, steel: 24, sticky_resin: 16 };
     for (const [id, v] of Object.entries(starters)) {
       const it = catalog.itemById[id];
-      if (it) items.push([it.idx, v, id === 'iron' ? 2 : (id === 'steam' ? 180 : 0), id === 'iron' ? 2 : 0, 0, v, id === 'water' || id === 'steam' ? 1 : 0, it.fluid ? 100000 : 5000]);
+      if (it) items.push([it.idx, v, id === 'iron' ? 2 : (id === 'steam' ? 180 : 0), id === 'iron' ? 2 : 0, 0, v, id === 'water' || id === 'steam' ? 1 : 0, it.fluid ? 200000 : 5000]);
     }
     const mkNode = (id, z, x, y, mId, rId, vt) => [
       id, z, x, y, catalog.machineById[mId].idx, catalog.recipeById[rId].idx, vt, 0, 1, 1, 1, -1, 0.5, 0, 1, 0.4, -1, 0, 0, 0, 0, 0, 0, 1, 1000, 0, 0
@@ -508,7 +509,7 @@
     if (!it) return;
     const row = mockState.items.find(x => x[0] === it.idx);
     if (row) { row[1] += qty; row[5] += qty; }
-    else mockState.items.push([it.idx, qty, 0, 0, 0, qty, 0, it.fluid ? 100000 : 5000]);
+    else mockState.items.push([it.idx, qty, 0, 0, 0, qty, 0, it.fluid ? 200000 : 5000]);
   }
 
   function mockBuyCost(cost, count) {
@@ -686,7 +687,7 @@
         const [ci, cq] = mockState.aeCache.splice(idx, 1)[0];
         const row = mockState.items.find(x => x[0] === ci);
         if (row) row[1] += cq;
-        mockState.aeCacheUsed = mockState.aeCache.reduce((s, x) => s + x[1], 0);
+        mockState.aeCacheUsed = mockState.aeCache.reduce((s, x) => s + x[1] * (catalog.items[x[0]]?.fluid ? 0.001 : 1), 0);
         return { ok: true, msg: `已释放 ${it.name} 回 ME` };
       }
       if (action === 'dualhatch' && n) {
@@ -830,6 +831,24 @@
     if (abs < 1e12) return s + (abs / 1e9).toFixed(abs < 1e10 ? 2 : 1).replace(/\.0+$/, '') + 'G';
     if (abs < 1e15) return s + (abs / 1e12).toFixed(1).replace(/\.0+$/, '') + 'T';
     return s + abs.toExponential(2).replace('+', '');
+  }
+  function fmtBucketVal(mb) {
+    const b = (Number(mb) || 0) / 1000;
+    if (!Number.isFinite(b) || Math.abs(b) < 1e-6) return '0';
+    const abs = Math.abs(b);
+    const s = b < 0 ? '-' : '';
+    if (abs >= 1000) return fmt(b);
+    if (abs >= 100) return s + abs.toFixed(abs === Math.floor(abs) ? 0 : 1).replace(/\.0$/, '');
+    if (abs >= 1) return s + abs.toFixed(2).replace(/\.?0+$/, '');
+    return s + abs.toFixed(3).replace(/\.?0+$/, '');
+  }
+  function fmtAeQty(it, qty) {
+    if (it && it.fluid) return fmtBucketVal(qty) + ' B';
+    return fmt(qty);
+  }
+  function fmtQtyMb(it, qty) {
+    if (it && it.fluid) return fmt(qty) + ' mB';
+    return fmt(qty);
   }
 
   function fmtDur(sec) {
@@ -1077,13 +1096,17 @@
       const used = snap?.aeCacheUsed || 0;
       const pct = Math.min(100, (used / Math.max(1, cap)) * 100);
       const nextLbl = AE_CACHE_LABELS[lvl + 1];
-      const entries = [...aeCacheByIdx.entries()].sort((a, b) => b[1] - a[1]);
+      const entries = [...aeCacheByIdx.entries()].sort((a, b) => {
+        const wa = (catalog.items[a[0]]?.fluid ? 0.001 : 1) * a[1];
+        const wb = (catalog.items[b[0]]?.fluid ? 0.001 : 1) * b[1];
+        return wb - wa;
+      });
       body.innerHTML = `<div class="card">
         <div class="card-row">
           <div>
             <div class="micro-code mono">AE2 CRAFT STORAGE // ${AE_CACHE_LABELS[lvl] || '4k'}</div>
             <div class="card-title tnum">已锁定 ${fmt(used)} / ${fmt(cap)} B（${pct.toFixed(1)}%）</div>
-            <div class="sub">补料成品与待建材料锁存于独立合成缓存池（固体 1 件=1B，流体 1000L=1B），常驻普通机器绝不可偷料；建造/堆叠/升级优先消耗缓存。</div>
+            <div class="sub">补料成品与待建材料锁存于独立合成缓存池（固体 1 件 = 1 B，流体 1000 mB = 1 B，AE 优先按 B 显示与计算），常驻普通机器绝不可偷料；建造/堆叠/升级优先消耗缓存。</div>
           </div>
           ${nextLbl ? `<button type="button" id="cacheUpBtn" class="btn sm primary">升至 ${nextLbl}</button>` : '<span class="tag ok mono">MAX</span>'}
         </div>
@@ -1104,7 +1127,7 @@
               <img class="item-icon sm" src="${GTSprites.getItemIconUrl(it, tc)}" alt="" />
               <span>${esc(it.name)}</span>
             </button>
-            <b class="mono tnum" style="color:#38bdf8;">锁 ${fmt(cq)}${it.fluid ? 'L' : ''}</b>
+            <b class="mono tnum" style="color:#38bdf8;" title="${it.fluid ? fmt(cq) + ' mB' : fmt(cq) + ' 件'}">锁 ${fmtAeQty(it, cq)}</b>
             <button type="button" class="btn sm" data-cache-rel="${it.id}">释放</button>
           </div>`;
         }).join('') : '<div class="sub" style="text-align:center;padding:12px;">当前合成缓存为空。点击「AE 补料」后，已就绪与刚产出的物资会自动锁入此处受保护。</div>'}
@@ -1357,7 +1380,7 @@
           const it = catalog.items[itemIdx];
           if (it) {
             aeDoneCards.unshift({ seq, cpu, id, itemIdx, qty, at: now });
-            toast(`AE2 合成完成：${it.name} × ${fmt(qty)}`, 'ok');
+            toast(`AE2 合成完成：${it.name} ${it.fluid ? fmtAeQty(it, qty) : '× ' + fmt(qty)}`, 'ok');
           }
         }
       }
@@ -1377,7 +1400,7 @@
     const cacheCap = snap.aeCacheCap || AE_CACHE_CAPS[cacheLvl] || 4096;
     const cacheUsed = snap.aeCacheUsed || 0;
     const cachePct = Math.min(100, (cacheUsed / Math.max(1, cacheCap)) * 100);
-    if (!byCpu.size && !aeDoneCards.length && !pendingAeBuilds.length && cacheUsed < 0.5) {
+    if (!byCpu.size && !aeDoneCards.length && !pendingAeBuilds.length && cacheUsed < 0.001 && !aeCacheByIdx.size) {
       if (!hud.classList.contains('hidden')) {
         hud.classList.add('hidden');
         hud.innerHTML = '';
@@ -1440,7 +1463,7 @@
         <div class="ae-hud-top">
           <span class="ae-hud-cpu mono">C${c + 1}</span>
           ${it ? `<img class="ae-hud-ic" src="${GTSprites.getItemIconUrl(it, tc)}" alt="" />` : ''}
-          <span class="ae-hud-name">${esc(it ? it.name : j.item)} ×${fmt(j.qty)}</span>
+          <span class="ae-hud-name">${esc(it ? it.name : j.item)} ${it?.fluid ? fmtAeQty(it, j.qty) : '×' + fmt(j.qty)}</span>
           ${workers > 1 ? `<span class="ae-hud-par mono">${workers}机</span>` : ''}
           <span class="ae-hud-pct mono tnum">${pct}%</span>
         </div>
@@ -1458,7 +1481,7 @@
       return `<div class="ae-hud-done">
         <span class="ae-hud-check">✓</span>
         ${it ? `<img class="ae-hud-ic" src="${GTSprites.getItemIconUrl(it, tc)}" alt="" />` : ''}
-        <span class="ae-hud-name">完成 · ${esc(it ? it.name : d.itemIdx)} ×${fmt(d.qty)}</span>
+        <span class="ae-hud-name">完成 · ${esc(it ? it.name : d.itemIdx)} ${it?.fluid ? fmtAeQty(it, d.qty) : '×' + fmt(d.qty)}</span>
         <span class="ae-hud-cpu mono">C${d.cpu + 1}</span>
       </div>`;
     }).join('');
@@ -1466,7 +1489,7 @@
     const fullHtml = `
       <div class="ae-hud-head mono">
         <span>AE2 合成监控</span>
-        <b>${byCpu.size ? `进行中 ${jobs.length}` : (pendingAeBuilds.length ? `待放 ${pendingAeBuilds.length}` : (cacheUsed >= 0.5 ? `缓存 ${aeCacheByIdx.size} 种` : '已完成'))}</b>
+        <b>${byCpu.size ? `进行中 ${jobs.length}` : (pendingAeBuilds.length ? `待放 ${pendingAeBuilds.length}` : ((cacheUsed >= 0.001 || aeCacheByIdx.size) ? `缓存 ${aeCacheByIdx.size} 种` : '已完成'))}</b>
       </div>
       ${cacheHtml}${buildsHtml}${doneHtml}${activeHtml}
     `;
@@ -1532,7 +1555,7 @@
       : (euNet < -0.5 ? 'var(--warn)' : (euBufCap > 0 || euSup > 0 ? 'var(--ok)' : 'var(--line-strong)'));
 
     const stPct = snap.stDem <= 0 ? 0 : Math.min(100, (snap.stDem / Math.max(1, snap.stSup)) * 100);
-    document.getElementById('hudStText').textContent = `${fmt(snap.stSup)}/${fmt(snap.stDem)} L/s`;
+    document.getElementById('hudStText').textContent = `${fmt(snap.stSup)}/${fmt(snap.stDem)} mB/s`;
     const stFill = document.getElementById('hudStFill');
     stFill.style.width = `${snap.stDem > snap.stSup ? 100 : stPct}%`;
     stFill.style.background = snap.stScale < 0.98 ? 'var(--warn)' : 'var(--accent-ink)';
@@ -1641,6 +1664,13 @@
     cpu: 'AE2 // CRAFTING TERMINAL',
     jobs: 'AE2 // CPU QUEUE',
     missing: 'AE2 // AUTO-CRAFT PARTS',
+    ae_cache: 'AE2 // CRAFT STORAGE',
+    upgrade: 'SYS // UPGRADE COST',
+    program: 'UNIT // CIRCUIT PATTERN',
+    order: 'UNIT // STOCK ORDER',
+    patterns: 'AE2 // PATTERN MANAGER',
+    ore: 'UNIT // ORE ROTATION',
+    stockRequest: 'AE2 // STOCK REQUESTS',
     registry: 'GTNH 2.9.2 // INDEX',
   };
   let sheetOpenedAt = 0;
@@ -2403,7 +2433,7 @@
     if (n.order < 0) return '连续生产';
     const it = catalog.items[n.order];
     const qty = n.batch ? Math.ceil(n.target) : n.target;
-    return `${n.batch ? (qty ? '订单剩余' : '订单完成') : '补货至'} · ${it.name} × ${fmt(qty)}${it.fluid?' L':''}`;
+    return `${n.batch ? (qty ? '订单剩余' : '订单完成') : '补货至'} · ${it.name} ${it.fluid ? fmtQtyMb(it, qty) : '× ' + fmt(qty)}`;
   }
 
   function matchesPattern(r,circuit,slots) {
@@ -2604,7 +2634,7 @@
   }
 
   function rateLabel(n) {
-    return `${fmt(n.cps)} 次/秒 · ${fmt(n.euFlow)} EU/t · ${fmt(n.steam)} L/s`;
+    return `${fmt(n.cps)} 次/秒 · ${fmt(n.euFlow)} EU/t · ${fmt(n.steam)} mB/s`;
   }
 
   const oreLabels={ore:'矿石研磨',raw:'粗矿研磨',fine:'精磨',process:'矿物处理'};
@@ -2769,7 +2799,7 @@
       return `<button data-set-rec="${rec.id}" class="rec-btn ef-rec ${cur ? 'active' : ''}">
         <div class="card-row">
           <span class="ef-rec-title">${rec.circuit!=null?`<span class="tag mono">C${rec.circuit}</span> `:''}${esc(rec.name)}${cur?' <span class="ef-run-tag">当前进行中 ▸▸▸</span>':''}</span>
-          <span class="tier-chip" style="color:${rt.color};">${n.vTier < 2 && rec.steam > 0 ? '蒸汽 ' + rec.steam + ' L/s' : rt.code}${rec.eu > 0 && !(n.vTier < 2 && rec.steam > 0) ? ' · ' + fmt(rec.eu) + 'EU/t' : ''}</span>
+          <span class="tier-chip" style="color:${rt.color};">${n.vTier < 2 && rec.steam > 0 ? '蒸汽 ' + rec.steam + ' mB/s' : rt.code}${rec.eu > 0 && !(n.vTier < 2 && rec.steam > 0) ? ' · ' + fmt(rec.eu) + 'EU/t' : ''}</span>
         </div>
         <div class="ef-rec-flow">
           <div class="ef-rec-slots">${inIcons}</div>
@@ -3114,7 +3144,7 @@
       const it=catalog.itemById[r.item];
       if(!it)return '';
       return `<button class="btn" data-request-id="${esc(it.id)}" style="text-align:left;width:100%;height:auto;white-space:normal">
-        ${esc(it.name)} · ${fmt(stockOf(it.idx))} / ${fmt(r.target)}${it.fluid?' L':''} · 在途 ${fmt(r.incoming)}
+        ${esc(it.name)} · ${fmtAeQty(it, stockOf(it.idx))} / ${fmtAeQty(it, r.target)} · 在途 ${fmtAeQty(it, r.incoming)}
         <br>并行 ${r.limit} · ${esc(r.status)}</button>`;
     }).join('')||'<div class="sub">暂未设置库存请求</div>';
     if(box._rows!==rows){box.innerHTML=rows;box._rows=rows;}
@@ -3124,11 +3154,11 @@
     openSheet('ME · 库存请求','stockRequest');
     const body=document.getElementById('sheetBody');
     body.innerHTML=`<div class="card">
-      <div class="sub">低于目标自动补差额，计入所有 CPU 在途产物。每个请求仅用一个空闲 CPU，并行数限制同时工作的机组数。</div>
+      <div class="sub">低于目标自动补差额，计入所有 CPU 在途产物与 AE2 缓存。流体优先按 <b>B</b> 设置与显示（1 B = 1000 mB）。</div>
       <input id="reqSearch" type="search" class="search-input" placeholder="搜索物品、ID 或化学式">
       <select id="reqItem" class="search-input" aria-label="请求物品"></select>
       <div class="grid-2">
-        <label>目标库存<input id="reqTarget" class="search-input" type="number" min="1" max="100000000"></label>
+        <label><span id="reqTargetLbl">目标库存</span><input id="reqTarget" class="search-input" type="number" step="any" min="0.001" max="100000000"></label>
         <label>并行机组 1–64<input id="reqLimit" class="search-input" type="number" min="1" max="64"></label>
       </div>
       <div class="sub">修改目标或停止会取消本次自动订单并返还余料。仅改并行数可继续生产。</div>
@@ -3136,8 +3166,16 @@
       </div><div class="stack-list" id="requestRows"></div>`;
     const el=id=>body.querySelector('#'+id),pick=el('reqItem');
     function sync(){
+      const it=catalog.itemById[pick.value];
+      const isFluid=!!it?.fluid;
+      const lbl=el('reqTargetLbl');
+      if(lbl)lbl.textContent=isFluid?'目标库存 (B)':'目标库存 (件)';
+      const inp=el('reqTarget');
+      inp.min=isFluid?'0.001':'1';
+      inp.max=isFluid?'2000000':'100000000';
+      inp.step=isFluid?'any':'1';
       const rule=snap.requests?.find(r=>r.item===pick.value);
-      el('reqTarget').value=rule?.target??64;
+      inp.value=rule?(isFluid?Number((rule.target/1000).toFixed(3)):rule.target):(isFluid?64:64);
       el('reqLimit').value=rule?.limit??1;
       el('reqStop').disabled=!rule;
       el('reqApply').disabled=!pick.value;
@@ -3145,14 +3183,19 @@
     function filter(id){
       const words=el('reqSearch').value.trim().toLowerCase().split(/\s+/);
       const items=catalog.items.filter(it=>words.every(k=>[it.name,it.id,it.formula].join(' ').toLowerCase().includes(k)));
-      pick.replaceChildren(...items.map(it=>new Option(it.name+' · '+it.id+(it.fluid?' (L)':''),it.id)));
+      pick.replaceChildren(...items.map(it=>new Option(it.name+' · '+it.id+(it.fluid?' (B, 1B=1000mB)':''),it.id)));
       if(id)pick.value=id;
       sync();
     }
     function apply(stop){
-      const target=stop?0:el('reqTarget').valueAsNumber,limit=stop?1:el('reqLimit').valueAsNumber;
-      if(!pick.value||!Number.isInteger(target)||(!stop&&target<1)||target>100000000||!Number.isInteger(limit)||limit<1||limit>64)
-        return toast('请输入有效目标和 1–64 的整数并行数','err');
+      const it=catalog.itemById[pick.value];
+      const isFluid=!!it?.fluid;
+      const raw=el('reqTarget').valueAsNumber;
+      const target=stop?0:(isFluid?Math.round(raw*1000):raw);
+      const limit=stop?1:el('reqLimit').valueAsNumber;
+      const maxT=isFluid?2000000000:100000000;
+      if(!pick.value||!Number.isFinite(raw)||(!stop&&(!Number.isInteger(target)||target<1||target>maxT))||!Number.isInteger(limit)||limit<1||limit>64)
+        return toast(isFluid?'请输入 0.001–2,000,000 B 的有效目标和 1–64 并行数':'请输入有效目标和 1–64 的整数并行数','err');
       const result=bridgeCall('craft','restock:'+limit,pick.value,target);
       toast(result.msg,result.ok?'ok':'err');
       if(result.ok){pollSnapshot();sync();refreshRequests();}
@@ -3175,7 +3218,8 @@
     sheetItemId = itemId;
     openSheet(`${it.name}  ${it.formula}`, 'item', true);
     const row = itemStateByIdx.get(it.idx);
-    const st = row ? row[1] : 0, net = row ? row[2] : 0, vf = row ? row[6] === 1 : false;
+    const cached = cacheOf(it.idx);
+    const st = stockOf(it.idx), net = row ? row[2] : 0, vf = row ? row[6] === 1 : false;
 
     const deployedByMach = new Map();
     for (const n of nodesById.values()) {
@@ -3250,8 +3294,8 @@
           <div style="display:flex;align-items:center;gap:8px;">
             <img class="item-icon" src="${GTSprites.getItemIconUrl(it, tc)}" alt="" />
             <div>
-              <div class="card-title tnum">库存 ${fmt(st)}${it.fluid ? ' L' : ''}</div>
-              <div class="sub tnum" style="color:${net < 0 ? 'var(--err)' : 'var(--ok)'};">净流速 ${net >= 0 ? '+' : ''}${fmt(net)}/s</div>
+              <div class="card-title tnum">库存 ${it.fluid ? `${fmtAeQty(it, st)} (${fmt(st)} mB)` : fmt(st)}${cached >= 0.01 ? ` <span class="tag mono ae-lock-tag" title="已锁入 AE2 合成缓存，防普通机器消耗">锁 ${fmtAeQty(it, cached)}</span>` : ''}</div>
+              <div class="sub tnum" style="color:${net < 0 ? 'var(--err)' : 'var(--ok)'};">净流速 ${net >= 0 ? '+' : ''}${fmtAeQty(it, net)}/s</div>
             </div>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
@@ -3279,7 +3323,7 @@
       ${itemId==='steel'?'<div class="sub">ME 扩容消耗钢锭，详见特殊升级。</div>':''}
     `;
 
-    if(catalog.recipes.some(r=>r.out[itemId])){
+    if(catalog.recipes.some(r=>r.out[itemId] !== undefined && !(r.eu < 0 || r.steam < 0))){
       const btn=document.createElement('button');
       btn.className='btn primary';btn.textContent='ME 自动合成 · '+it.name;
       btn.onclick=()=>terminal(it);
@@ -3489,7 +3533,7 @@
       list.dataset.ids=ids;
       list.innerHTML=jobs.map(j=>`<div class="card">
         <div class="card-row">
-          <b><span class="tag mono active">CPU #${(j.cpu||0)+1}</span> #${j.id} · ${esc(catalog.items[j.item].name)} × ${fmt(j.qty)}</b>
+          <b><span class="tag mono active">CPU #${(j.cpu||0)+1}</span> #${j.id} · ${esc(catalog.items[j.item].name)} ${catalog.items[j.item]?.fluid ? fmtAeQty(catalog.items[j.item], j.qty) : '× ' + fmt(j.qty)}</b>
           <span class="sub mono tnum" id="jpct${j.cpu||0}_${j.id}">0%</span>
         </div>
         <div class="bar-track" style="height:4px;"><div class="bar-fill" id="jbar${j.cpu||0}_${j.id}" style="width:0%;"></div></div>
@@ -3564,15 +3608,15 @@
           ${ins ? `<div class="ae-tree-children">${ins}</div>` : ''}
         </div>`;
       } else if (miss > 0) {
-        children = `<div class="ae-branch"><div class="ae-tree-node miss" data-part="${idx}"><span>缺</span><small>${fmt(miss)}</small></div></div>`;
+        children = `<div class="ae-branch"><div class="ae-tree-node miss" data-part="${idx}"><span>缺</span><small>${fmtAeQty(it, miss)}</small></div></div>`;
       } else if (held > 0) {
-        children = `<div class="ae-branch"><div class="ae-tree-node stock" data-part="${idx}"><span>↓</span><small>${fmt(Math.min(held, qty))}</small></div></div>`;
+        children = `<div class="ae-branch"><div class="ae-tree-node stock" data-part="${idx}"><span>↓</span><small>${fmtAeQty(it, Math.min(held, qty))}</small></div></div>`;
       }
       return `<div class="ae-tree-col">
-        <button class="ae-tree-node item ${miss > 0 ? 'is-miss' : ''}" data-part="${idx}" title="${esc(it.name)} × ${fmt(qty)}">
+        <button class="ae-tree-node item ${miss > 0 ? 'is-miss' : ''}" data-part="${idx}" title="${esc(it.name)} ${it.fluid ? fmtAeQty(it, qty) + ' (' + fmt(qty) + ' mB)' : '× ' + fmt(qty)}">
           <img src="${GTSprites.getItemIconUrl(it, tc)}" alt="">
           <span>${esc(it.name)}</span>
-          <small>× ${fmt(qty)}${it.fluid?" L":""} · ${esc(catalog.tiers[it.tier]?.code||"")}</small>
+          <small>${it.fluid ? fmtAeQty(it, qty) : '× ' + fmt(qty)} · ${esc(catalog.tiers[it.tier]?.code||"")}</small>
         </button>
         ${children}
       </div>`;
@@ -3648,7 +3692,10 @@
 
     const rowMeta = (id, missQty, info, on) => {
       const missText = info?.missing?.length
-        ? '缺：' + info.missing.slice(0, 3).map(([i, q]) => `${catalog.items[i]?.name || i}×${fmt(q)}`).join('、') + (info.missing.length > 3 ? ' 等' : '')
+        ? '缺：' + info.missing.slice(0, 3).map(([i, q]) => {
+          const mi = catalog.items[i];
+          return `${mi?.name || i}${mi?.fluid ? ' ' + fmtAeQty(mi, q) : '×' + fmt(q)}`;
+        }).join('、') + (info.missing.length > 3 ? ' 等' : '')
         : '';
       return {
         cls: !on ? 'off' : (info?.ok ? 'ok' : 'err'),
@@ -3683,7 +3730,7 @@
             <span class="miss-name">${esc(it.name)}</span>
             <span class="tag ${meta.tagCls} mono tnum" data-miss-tag="${esc(id)}">${meta.tagTxt}</span>
           </div>
-          <div class="sub tnum">${isChain ? `前置补量 <b>${fmt(missQty)}</b>` : `现有 ${fmt(have)} / 需要 ${fmt(need)} · <b>补 ${fmt(missQty)}</b>`}${it.fluid ? ' L' : ''}</div>
+          <div class="sub tnum">${isChain ? `前置补量 <b>${fmtAeQty(it, missQty)}</b>` : `现有 ${fmtAeQty(it, have)} / 需要 ${fmtAeQty(it, need)} · <b>补 ${fmtAeQty(it, missQty)}</b>`}${it.fluid ? ` (${fmt(missQty)} mB)` : ''}</div>
           <div class="sub" data-miss-status="${esc(id)}" style="color:${meta.statusColor};">${esc(meta.statusLine)}</div>
         </div>
         <div class="miss-acts">
@@ -3754,7 +3801,10 @@
       box.classList.remove('hidden');
       const txt = body.querySelector('#missChainText');
       if (txt) {
-        txt.textContent = `缺少前置：${prereqs.slice(0, 4).map(x => `${catalog.itemById[x.id]?.name || x.id}×${fmt(x.qty)}`).join('、')}${prereqs.length > 4 ? '…' : ''}（${craftable.length} 项可自动串联）`;
+        txt.textContent = `缺少前置：${prereqs.slice(0, 4).map(x => {
+          const pi = catalog.itemById[x.id];
+          return `${pi?.name || x.id}${pi?.fluid ? ' ' + fmtAeQty(pi, x.qty) : '×' + fmt(x.qty)}`;
+        }).join('、')}${prereqs.length > 4 ? '…' : ''}（${craftable.length} 项可自动串联）`;
       }
       const btn = body.querySelector('#missChainBtn');
       if (btn) {
@@ -3880,7 +3930,7 @@
           <button class="ae-mini-btn" id="queue" title="查看全队列">队列 ${allJobs.length}</button>
         </div>
         <div class="ae-cpu-list" id="aeCpuList">${cpuCardsHtml()}</div>
-        <div class="ae-rail-note">${numCpus} 个独立 CPU 可并发执行，同配方多机自动协作分担；最高可升至 16 核 / 512x 并行。</div>
+        <div class="ae-rail-note">${numCpus} 个独立 CPU 可并发执行，同配方多机自动协作分担；最高可升至 64 核 / 16384x 并行 / 16G 合成缓存。流体按 B 下单（1 B = 1000 mB）。</div>
       </aside>
       <section class="ae-main">
         <div class="ae-topbar">
@@ -3950,20 +4000,46 @@
       el('submitJob').disabled=el('submitDirect').disabled=true;
       const query=el('patternQuery').value.trim().toLowerCase();
       select.innerHTML=catalog.items.filter(x=>products.has(x.id)&&(x.name+x.id).toLowerCase().includes(query))
-        .map(x=>`<option value="${x.id}">${esc(x.name)} · ${x.fluid?'L':'件'}</option>`).join('');
+        .map(x=>`<option value="${x.id}">${esc(x.name)} · ${x.fluid?'B (1000mB)':'件'}</option>`).join('');
       el('preview').disabled=!select.value;
     };
-    el('patternQuery').oninput=()=>{filter();select.onchange();};filter();
+    const syncQtyUnit=()=>{
+      const curIt=catalog.itemById[select.value];
+      const inp=el('count');
+      if(!inp)return;
+      if(curIt?.fluid){
+        inp.step='any';
+        inp.min='0.001';
+        inp.max='2000000';
+        inp.title='流体按 B 计算（1 B = 1000 mB，可输入如 0.4）';
+        inp.setAttribute('aria-label','追加数量 (B)');
+      }else{
+        inp.step='1';
+        inp.min='1';
+        inp.max='100000000';
+        inp.title='固体按件数输入';
+        inp.setAttribute('aria-label','追加数量 (件)');
+      }
+    };
+    el('patternQuery').oninput=()=>{filter();syncQtyUnit();select.onchange();};filter();
     if(it&&products.has(it.id))select.value=it.id;
+    syncQtyUnit();
     if(initialQty && Number.isFinite(Number(initialQty)) && Number(initialQty) >= 1) {
-      el('count').value = String(Math.max(1, Math.ceil(Number(initialQty))));
+      const selIt=catalog.itemById[select.value];
+      if(selIt?.fluid){
+        el('count').value=String(Number((Number(initialQty)/1000).toFixed(3)));
+      }else{
+        el('count').value=String(Math.max(1, Math.ceil(Number(initialQty))));
+      }
     }
     select.onchange=el('count').oninput=()=>{
+      syncQtyUnit();
       el('aeStats').textContent='';
       el('aePlanTitle').textContent='合成计划 · CPU #'+(aeSelectedCpu+1);
       lastResult=null;
       el('submitJob').disabled=el('submitDirect').disabled=true;
-      dest.innerHTML='<div class="ae-empty">参数已变更，请重新点击「预览追加生产」。</div>';
+      const curIt=catalog.itemById[select.value];
+      dest.innerHTML=`<div class="ae-empty">参数已变更，请重新点击「预览追加生产」。${curIt?.fluid?'<br>提示：当前为流体，数量单位为 <b>B</b>（1 B = 1000 mB）。':''}</div>`;
     };
 
     function renderPlan(){
@@ -4001,23 +4077,26 @@
         });
         stepAgg.forEach((v,idx)=>{
           const obj=catalog.items[idx];
-          cells.push({kind:'craft',idx,name:obj.name,color:catalog.tiers[obj.tier]?.color,obj,line1:`合成数量: ${fmt(v.qty)}`,line2:`轮数: ${fmt(v.rounds)}${v.chance?' (含概率)':''}`});
+          cells.push({kind:'craft',idx,name:obj.name,color:catalog.tiers[obj.tier]?.color,obj,line1:`合成数量: ${fmtAeQty(obj,v.qty)}`,line2:`轮数: ${fmt(v.rounds)}${v.chance?' (含概率)':''}`});
         });
         p.held.forEach(([idx,qty])=>{
           const obj=catalog.items[idx];
           const cur=Math.max(qty,stockOf(idx));
           const pct=cur>0?Math.min(100,(qty/cur)*100):100;
           const pctTxt=pct<0.01?'<0.01%':pct.toFixed(pct%1===0?0:1)+'%';
-          cells.push({kind:'held',idx,name:obj.name,color:catalog.tiers[obj.tier]?.color,obj,line1:`可用数量: ${fmt(cur)}`,line2:`使用: ${pctTxt}`});
+          cells.push({kind:'held',idx,name:obj.name,color:catalog.tiers[obj.tier]?.color,obj,line1:`可用数量: ${fmtAeQty(obj,cur)}`,line2:`使用: ${pctTxt}`});
         });
         r.missing.forEach(([idx,qty])=>{
           const obj=catalog.items[idx];
-          cells.push({kind:'miss',idx,name:obj.name,color:catalog.tiers[obj.tier]?.color,obj,line1:`缺料: ${fmt(qty)}`,line2:'点击查上游'});
+          cells.push({kind:'miss',idx,name:obj.name,color:catalog.tiers[obj.tier]?.color,obj,line1:`缺料: ${fmtAeQty(obj,qty)}`,line2:'点击查上游'});
         });
         if(sortAsc) cells.sort((a,b)=>a.name.localeCompare(b.name,'zh'));
         else cells.sort((a,b)=>b.name.localeCompare(a.name,'zh'));
 
-        const pairs=arr=>arr.map(([id,q])=>`<button class="btn sm" data-part="${id}">${esc(catalog.items[id].name)} × ${fmt(q)}</button>`).join(' ');
+        const pairs=arr=>arr.map(([id,q])=>{
+          const pi=catalog.items[id];
+          return `<button class="btn sm" data-part="${id}">${esc(pi.name)} ${pi.fluid?fmtAeQty(pi,q):'× '+fmt(q)}</button>`;
+        }).join(' ');
         dest.innerHTML=`
           ${r.ok?'':`<div class="card alert-err" style="margin-bottom:6px;">${r.loop?'检测到循环依赖':'缺料或未接入可用机器'} · 点击查看生产途径 ${pairs(r.missing)}</div>`}
           <div class="ae-grid">
@@ -4047,8 +4126,13 @@
 
     function plan(submit,track=true){
       if(!hasNative)return toast('自动合成需要 Android 模拟引擎','err');
-      const qty=Number(el('count').value);
-      if(!Number.isInteger(qty)||qty<1||qty>1e8)return toast('请输入 1 至 1 亿的整数','err');
+      const curIt=catalog.itemById[select.value];
+      const isFluid=!!curIt?.fluid;
+      const raw=Number(el('count').value);
+      const qty=isFluid?Math.round(raw*1000):raw;
+      const maxQ=isFluid?2000000000:1e8;
+      if(!Number.isFinite(raw)||!Number.isInteger(qty)||qty<1||qty>maxQ)
+        return toast(isFluid?'流体请输入 0.001 至 2,000,000 B（精确到 0.001 B）':'请输入 1 至 1 亿的整数','err');
       const result=bridgeCall('craft',(submit?'submit':'plan')+':'+aeSelectedCpu,select.value,qty);
       if(submit&&result.ok){
         pollSnapshot();
@@ -4105,7 +4189,7 @@
       : list.map(it => {
       const row = itemStateByIdx.get(it.idx);
       const cached = cacheOf(it.idx);
-      const st = (row ? row[1] : 0) + cached, net = row ? row[2] : 0, prod = row ? row[3] : 0, cons = row ? row[4] : 0, vf = row ? row[6] === 1 : false, cap = row ? row[7] : (it.fluid ? 100000 : 5000);
+      const st = (row ? row[1] : 0) + cached, net = row ? row[2] : 0, prod = row ? row[3] : 0, cons = row ? row[4] : 0, vf = row ? row[6] === 1 : false, cap = row ? row[7] : (it.fluid ? 200000 : 5000);
       const pct = Math.min(100, (st / Math.max(1, cap)) * 100);
       const totalFlow = Math.max(1e-6, prod + cons);
       const prodPct = prod > 0 ? Math.min(100, (prod / totalFlow) * 100) : 0;
@@ -4114,7 +4198,7 @@
       const pinned = isPinned(it.id);
       const rowCls = (net < -1e-4 ? 'short' : (vf ? 'voiding' : '')) + (pinned ? ' pinned' : '');
       return `<div class="me-row ef-brief ${rowCls}" style="--material:${tc}" data-open-item="${it.id}">
-        <div class="stock-top mono"><span>${esc(catalog.tiers[it.tier]?.code)}</span><b>${net>0?'+':''}${fmt(net)}/s</b></div>
+        <div class="stock-top mono"><span>${esc(catalog.tiers[it.tier]?.code)}</span><b>${net>0?'+':''}${fmtAeQty(it,net)}/s</b></div>
         <button type="button" class="pin-btn ${pinned ? 'active' : ''}" data-pin-toggle="${it.id}" title="${pinned ? '取消收藏（移出工厂左上角）' : '收藏到工厂左上角监控 I/O'}" aria-label="${pinned ? '取消收藏' : '收藏'} ${esc(it.name)}">${pinned ? '★' : '☆'}</button>
         <div class="ef-brief-left">
           <img class="item-icon" src="${GTSprites.getItemIconUrl(it, tc)}" alt="" />
@@ -4123,9 +4207,9 @@
               <span class="ef-brief-name">${esc(it.name)}</span>
               <span class="sub mono" style="font-size:9.5px;">${esc(it.formula)}</span>
               ${vf ? '<span class="tag warn mono">VOID</span>' : ''}
-              ${cached >= 0.5 ? `<span class="tag mono ae-lock-tag" title="已锁入 AE2 合成缓存，防普通机器消耗">锁 ${fmt(cached)}</span>` : ''}
+              ${cached >= 0.01 ? `<span class="tag mono ae-lock-tag" title="已锁入 AE2 合成缓存，防普通机器消耗">锁 ${fmtAeQty(it, cached)}</span>` : ''}
             </div>
-            <div class="sub mono tnum" style="font-size:10px;"><span class="storage-label">仓储 </span>${fmt(st)}${it.fluid ? 'L' : ''} · ${pct.toFixed(0)}%</div>
+            <div class="sub mono tnum" style="font-size:10px;"><span class="storage-label">仓储 </span>${fmtAeQty(it, st)} · ${pct.toFixed(0)}%</div>
           </div>
         </div>
         <div class="ef-brief-meter" title="产耗对比">
@@ -4136,8 +4220,8 @@
           <div class="bar-track" style="height:2px;"><div class="bar-fill" style="width:${pct}%;background:${pct > 95 ? 'var(--warn)' : 'var(--accent-ink)'};"></div></div>
         </div>
         <div class="ef-brief-rates mono tnum">
-          <div style="color:${prod > 0 ? 'var(--accent-ink)' : 'var(--muted)'};">产 ${fmt(prod)}/s</div>
-          <div style="color:${net < -1e-4 ? 'var(--err)' : 'var(--muted)'};">耗 ${fmt(cons)}/s</div>
+          <div style="color:${prod > 0 ? 'var(--accent-ink)' : 'var(--muted)'};">产 ${fmtAeQty(it, prod)}/s</div>
+          <div style="color:${net < -1e-4 ? 'var(--err)' : 'var(--muted)'};">耗 ${fmtAeQty(it, cons)}/s</div>
         </div>
       </div>`;
     }).join('');
@@ -4196,7 +4280,7 @@
           </div>
           <div style="display:flex;flex-direction:column;gap:4px;">
             <div class="card-title tnum">合成缓存 · ${AE_CACHE_LABELS[aeCacheLvl] || '4k'} (${fmt(aeCacheUsed)}/${fmt(aeCacheCap)} B)</div>
-            <div class="sub">防抢料隔离仓（流体 1000L=1B），最高 UIV 16G。</div>
+            <div class="sub">防抢料隔离仓（流体 1000 mB = 1 B），最高 UIV 16G。</div>
             <div class="bar-track" style="height:4px;"><div class="bar-fill" style="width:${aeCachePct}%;background:${aeCachePct >= 90 ? 'var(--warn)' : '#38bdf8'};"></div></div>
             <div style="display:flex;gap:4px;">
               <button type="button" id="openCacheSheetBtn" class="btn sm" style="flex:1;">查看/释放</button>
@@ -4221,7 +4305,7 @@
         <div>
           <div class="micro-code mono" style="display:flex;align-items:center;gap:4px;">${ic('drop', 10)} SYS-02 // WATERLINE</div>
           <div class="card-title">1-8 级超纯水线调谐</div>
-          <div class="sub">每级累计产出 400L 后可校准参数，对应等级产出 x3</div>
+          <div class="sub">每级累计产出 400 mB 后可校准参数，对应等级产出 x3</div>
         </div>
         <div class="grid-4">
           ${[0,1,2,3,4,5,6,7].map(i => {
@@ -4336,7 +4420,7 @@
         for (const [id,qty] of Object.entries(cost)) {
           const it = catalog.itemById[id], have = stockOf(it.idx);
           const el=body.querySelector(`[data-have="${id}"]`);
-          el.textContent = `现有 ${fmt(have)} / 需要 ${fmt(qty)}${it.fluid?' L':''} · ${have<qty?'缺 '+fmt(qty-have):'足够'}`;
+          el.textContent = `现有 ${fmtQtyMb(it, have)} / 需要 ${fmtQtyMb(it, qty)} · ${have<qty?'缺 '+fmtQtyMb(it, qty-have):'足够'}`;
           el.style.color = have < qty ? 'var(--err)' : 'var(--ok)';
         }
         const ok = canAffordMap(cost);
@@ -4766,18 +4850,19 @@
     }
   }
 
-  /* ---------- Player Field Manual (Concise Mechanics Guide) ---------- */
+  /* ---------- Player Field Manual (Comprehensive Mechanics Guide) ---------- */
   const MANUAL_TABS = [
-    ['basic', '操作'],
-    ['power', '电力'],
-    ['ae', '自动合成'],
-    ['multi', '多方块'],
-    ['spec', '进阶'],
+    ['basic', '操作库存'],
+    ['power', '电力储能'],
+    ['ae', 'AE2 流体'],
+    ['multi', '蒸汽多方块'],
+    ['nei', 'NEI 图鉴'],
+    ['spec', '进阶终局'],
   ];
 
   function openManualSheet(tab) {
     if (tab) manualTab = tab;
-    openSheet('机制速查', 'manual');
+    openSheet('机制速查手册', 'manual');
     renderManualSheet();
   }
 
@@ -4788,8 +4873,8 @@
         ${MANUAL_TABS.map(([k, lbl]) => `<button data-mtab="${k}" class="chip ${manualTab === k ? 'active' : ''}">${lbl}</button>`).join('')}
       </div>
       <div class="card-row" style="padding:2px 0;">
-        <span class="sub">随玩随查，关掉也不影响进度。</span>
-        <button id="manStartTutBtn" class="btn sm" style="flex-shrink:0;">看一眼开局提示</button>
+        <span class="sub">覆盖最新机制 · 随时查阅不影响产线运行。</span>
+        <button id="manStartTutBtn" class="btn sm" style="flex-shrink:0;">重看新手引导</button>
       </div>
     `;
 
@@ -4797,94 +4882,148 @@
     if (manualTab === 'basic') {
       content = `
         <div class="manual-card">
-          <h4>画布与布局</h4>
+          <h4>画布、建造与机器库存</h4>
           <div class="manual-kv">
             <span class="manual-k">平移缩放</span><span>拖动画布（PC 支持鼠标中键）平移，双指捏合 / 滚轮围绕指针缩放。</span>
-            <span class="manual-k">建造机器</span><span>点左下角「建造机器」挑设备，选址实时显示绿（可放）/红（冲突）预览，确认放置；PC 右键或 Esc 退出。</span>
-            <span class="manual-k">收藏 PIN</span><span>在 ME 仓储或物品详情点 <strong>★</strong>，收藏物品会在工厂左上角常驻显示库存与 I/O。</span>
-            <span class="manual-k">产线定位</span><span>产线监控支持关键词检索，点「定位」可直接跳到对应分区并居中聚焦。</span>
-            <span class="manual-k">搬迁拆除</span><span>点机器打开面板，可搬迁、克隆或拆除（拆除返还材料与仓口升级费）。</span>
-            <span class="manual-k">PC 快捷键</span><span><strong>1–5</strong> 切换页面，<strong>B</strong> 建造，<strong>P</strong> 暂停，<strong>F</strong> 居中，<strong>M</strong> 物流，<strong>G</strong> 折叠收藏，<strong>/</strong> 或 <strong>Ctrl+K</strong> 搜索，<strong>Ctrl+S</strong> 保存。</span>
-            <span class="manual-k">横竖切换</span><span>移动端顶栏旋转按钮在 自动 / 横屏 / 竖屏 之间切换。</span>
+            <span class="manual-k">选址放置</span><span>左下角「建造机器」挑选设备，点击网格锁定落点（绿可放 / 红冲突），确认放置；PC 右键或 Esc 退出。</span>
+            <span class="manual-k">机器库存</span><span>机器作为独立物品存储（<strong>不占 ME 库存</strong>），支持批量制造入库、一键堆叠（上限 ×64）与无损拆出，有库存机器在建造目录自动置顶。</span>
+            <span class="manual-k">PIN 监控</span><span>ME 仓储/物品详情点 <strong>★</strong> 固定实时库存与 I/O；任务书点 <strong>☆ 追踪</strong> 可在工厂左上角看进度并一键领取。</span>
+            <span class="manual-k">产线定位</span><span>产线监控支持关键词检索，点「定位」直达对应分区并居中聚焦。</span>
+            <span class="manual-k">PC 快捷键</span><span><strong>1–6</strong> 切页（4 为 NEI），<strong>B</strong> 建造，<strong>P</strong> 暂停，<strong>F</strong> 居中，<strong>M</strong> 物流，<strong>G</strong> 折叠收藏，<strong>/</strong> 或 <strong>Ctrl+K</strong> 搜索，<strong>Ctrl+S</strong> 保存，<strong>F11</strong> 全屏。</span>
+            <span class="manual-k">TPS 遥测</span><span>顶栏按 MC 标准公式显示实时 <strong>TPS</strong>（目标 20.0，悬停查看 MSPT 耗时）。</span>
+            <span class="manual-k">横竖切换</span><span>移动端顶栏旋转按钮在 自动 / 横屏 / 竖屏 间切换。</span>
           </div>
         </div>
         <div class="manual-card">
-          <h4>车间与贴墙</h4>
+          <h4>车间与贴墙加成 (WS)</h4>
           <ul>
-            <li>四个车间共用同一份 ME 库存，每区可扩建至 20×20。</li>
-            <li>同类机器紧邻摆放激活 <strong>WS</strong>：速度 +15%，能耗 -10%。</li>
-            <li>鸿蒙之眼注入器紧邻鸿蒙之眼时额外提速 45%。</li>
+            <li>四个车间共用同一份 ME 仓储与管网，每区可扩建至 <strong>20×20</strong>。</li>
+            <li>同类机器或多方块紧邻摆放触发 <strong>WS</strong>：速度 +15%，能耗 -10%；鸿蒙之眼注入器紧邻鸿蒙之眼额外提速 45%。</li>
           </ul>
         </div>
         <div class="manual-card">
-          <h4>存档</h4>
-          <p>进度自动本地保存，也可在「任务书 → 存档管理」导出或导入存档码。</p>
+          <h4>存档与跨端迁移</h4>
+          <p>进度本地自动保存（v6 JSON），可在「任务书 → 存档管理」导出/导入 Base64 存档码实现 Android 与 PC 互通。</p>
         </div>
       `;
     } else if (manualTab === 'power') {
       content = `
         <div class="manual-card">
-          <h4>电压与超频</h4>
+          <h4>16 阶电压与超频</h4>
           <p class="mono" style="font-size:10.5px;line-height:1.6;">Steam → ULV(8) → LV(32) → MV(128) → HV(512) → EV(2K) → IV(8K) → LuV(32K) → ZPM(131K) → UV(524K) → UHV(2M) → UEV(8M) → UIV(33M) → UMV(134M) → UXV(536M) → MAX(2.1G EU/t)</p>
           <ul>
-            <li><strong>2/4 超频</strong>：每高一档，耗电 ×4，速度 ×2。</li>
+            <li><strong>2/4 标准超频</strong>：每高一档，耗电 ×4，速度 ×2。</li>
             <li><strong>4/4 无损超频</strong>：每高一档，耗电 ×4，速度 ×4。</li>
-            <li><strong>电容缓冲</strong>：LV 起全厂启用共享电容缓冲，短时缺电会先消耗电容；顶栏显示等值安培数与剩余比例。</li>
+            <li><strong>优先级</strong>：每台机器可设「低 / 普通 / 高」优先级；缺料或缺电时高优优先分配。</li>
           </ul>
         </div>
         <div class="manual-card">
-          <h4>优先级</h4>
-          <p>每台机器可设「低 / 普通 / 高」优先级。缺料或缺电时，高优机器先拿资源。</p>
+          <h4>三层储能与电池箱</h4>
+          <ul>
+            <li><strong>节点本地电池箱</strong>：LV+ 每个节点自带本地缓存，可消耗对应电压电池升至 <strong>1 / 4 / 9 / 16 槽</strong>（最高 600s 缓冲）。</li>
+            <li><strong>公共储能库</strong>：建造标准电池箱、兰波顿电容库 (LSC) 或超维零点能电容库，可升级电容核心槽位大幅扩充全厂蓄电。</li>
+            <li><strong>充放电顺序</strong>：发电富余先充节点本地电池箱再入公共库；缺电时先放本地再放公共。点击顶栏电网条可随时查看装机、净流与续航 ETA。</li>
+            <li><strong>无损退还</strong>：拆机、升压或结构替换时，原电压电池箱中的电池 <strong>100% 退还至 ME</strong>。</li>
+          </ul>
+        </div>
+        <div class="manual-card">
+          <h4>能源仓、双仓升压与无线传电</h4>
+          <ul>
+            <li><strong>双仓升压 (4A)</strong>：LV–UHV 用电多方块安装 2 个同级能源仓（2×2A = 4A），可等效跨 1 级电压运行高阶配方（如 EBF 内置双 LV 仓直接熔炼 MV 铝锭）。</li>
+            <li><strong>供电演进</strong>：LV–UHV 常规能源仓 → EV–IV 接入 AE2 能源 P2P → LuV–UHV 换装激光靶仓（1024A → 65536A）→ <strong>UEV–MAX 无线能源仓</strong>无限直连，无需双仓。</li>
+          </ul>
         </div>
       `;
     } else if (manualTab === 'ae') {
       content = `
         <div class="manual-card">
-          <h4>4-CPU 并发合成</h4>
+          <h4>AE2 64 核并发与防抢料合成缓存</h4>
           <ul>
-            <li>在机器面板点「接入 ME 合成」后，该机器按自动合成调度运行；发电和锅炉建议保持独立。</li>
-            <li>在「ME仓储 → 自动合成」选 CPU #1~#4，填数量预览，右上角可切换<strong>网格视图</strong>与<strong>依赖树视图</strong>。</li>
-            <li>四个 CPU 各自排 16 单，占用不同机器时同步推进；取消任务会退回余料和已制中间品。</li>
+            <li><strong>三大终局升级</strong>（专项升级 SYS-00，全量采用 GTNH 原版 AE2 赛特斯石英 / 福鲁伊克斯 / 处理器 / 合成单元 / 存储组件）：
+              <ul>
+                <li>合成 CPU：初始 <strong>4 核</strong>，最高 <strong>64 核 (UEV)</strong>，每核可排 16 单。</li>
+                <li>AE2 并行：初始 <strong>8x</strong>，最高 <strong>16384x (UEV)</strong>；多台同配方机器自动协作分担。</li>
+                <li>合成缓存：初始 <strong>4k</strong>，最高 <strong>16G (UIV)</strong>；固体 1 件 = 1 B，流体 <strong>1000 mB = 1 B</strong>。</li>
+              </ul>
+            </li>
+            <li><strong>物理隔离防抢料</strong>：AE2 合成成品与待建材料自动锁入独立合成缓存，常驻普通机器<strong>绝不可偷料</strong>；AE 下单优先消耗自由库存，不足时可无缝接力消耗缓存前置产物。</li>
+            <li><strong>右上角实时监控</strong>：显示缓存占用条、各 CPU 进度、完工提示以及「一键放置 / 堆叠 / 入库」快捷入口。</li>
           </ul>
         </div>
         <div class="manual-card">
-          <h4>样板锁与订单</h4>
+          <h4>毫桶 mB 与桶 B 单位规范</h4>
           <ul>
-            <li>打开「样板锁」后，该机器只提供当前手选配方给 ME。</li>
-            <li>单机库存订单分「一次性数量」和「常备补货」，可在「产线 → 订单」查看。</li>
-            <li>带虚线百分比的副产物按期望产出结算，满仓时打开对应物品的<strong>溢流阀</strong>即可。</li>
+            <li>全游戏流体已统一升级为毫桶 <strong>mB</strong>，换算关系为 <strong>1000 mB = 1 B</strong>（原版蒸汽仓 64,000 mB = 64 B）。</li>
+            <li><strong>AE 优先用 B 显示与计算</strong>：ME 仓储、AE2 合成终端、缺料补齐、合成缓存及 ME 库存请求中的流体均优先以 <strong>B</strong> 展示与输入（支持小数，如 <code>0.4</code> = 400 mB）。</li>
+            <li>物品详情页同时显示 <strong>B</strong> 与 <strong>mB</strong> 双单位对照；单机蒸汽/流速遥测使用 <strong>mB/s</strong>。</li>
+          </ul>
+        </div>
+        <div class="manual-card">
+          <h4>补料串联、样板锁与库存请求</h4>
+          <ul>
+            <li>建造、升压、替换或升级缺料时点「AE 补料」，按共享库存一次批量核算；若缺前置可点击「串联补齐前置」。</li>
+            <li>打开机器「样板锁」后，该机器仅向 ME 提供当前手选配方。</li>
+            <li>「ME 仓储 → 库存请求」按目标自动补差额（同时计入在途产物与 AE2 缓存）。</li>
           </ul>
         </div>
       `;
     } else if (manualTab === 'multi') {
       content = `
         <div class="manual-card">
+          <h4>蒸汽多方块与结构替换</h4>
+          <ul>
+            <li><strong>GTNH 原生蒸汽多方块</strong>（磨粉/熔炉/压缩/合金/烤箱/挤压/净化等）：<strong>8x 并行</strong>，沿用轻便青铜结构造价。</li>
+            <li><strong>GTNL 蒸汽巨构</strong>（16 台结构替换巨构）：<strong>64x 并行</strong>，忠实还原青铜结构造价，可在机器面板通过黄条原地无痛替换。</li>
+          </ul>
+        </div>
+        <div class="manual-card">
           <h4>模式、维护与仓口</h4>
           <ul>
             <li><strong>工作模式</strong>：标准（均衡）、高速（160% 速 / 145% 耗 / 75% 并行）、节能（70% 速 / 65% 耗）、富集（85% 速 / 120% 耗 / 135% 副产概率）。</li>
             <li><strong>维护度</strong>：多方块运行会缓慢磨损；低于 60% 速度降至 85%、耗电升至 110%，点「检修」恢复 100%。</li>
-            <li><strong>仓口等级</strong>：Lv.1 加 15% 并行与 5% 速度，Lv.2 加 35% 并行与 12% 速度。</li>
+            <li><strong>仓口等级</strong>：Lv.1 加 15% 并行与 5% 速度，Lv.2 加 35% 并行与 12% 速度（拆机返还）。</li>
             <li><strong>并行上限</strong>：供电紧张时可手动限制单机为 1 / 4 / 16 路。</li>
           </ul>
         </div>
         <div class="manual-card">
-          <h4>电路号与结构替换</h4>
-          <p>蒸馏、裂化、弯板等工艺在「电路与输入槽」调整电路号与原料。机器面板顶部出现黄条时，可直接把旧机器整组升级为更大的多方块。</p>
+          <h4>编程电路与矿物轮换</h4>
+          <p>蒸馏、裂化、弯板等工艺在「电路与输入槽」调整电路号与原料；磨粉/洗矿设备支持开启「矿物轮换」，自动按保底量与黑名单切换矿石配方。</p>
+        </div>
+      `;
+    } else if (manualTab === 'nei') {
+      content = `
+        <div class="manual-card">
+          <h4>独立 NEI 物品与配方浏览器</h4>
+          <div class="manual-kv">
+            <span class="manual-k">快速开启</span><span>点击底栏/侧栏第 4 项「<strong>NEI</strong>」（PC 快捷键 <strong>4</strong>），或在物品详情点「NEI 查表」。</span>
+            <span class="manual-k">查配方 / 用途</span><span><strong>左键 / R</strong> 查看合成配方，<strong>右键 / U</strong> 查看用途与机器建造消耗。</span>
+            <span class="manual-k">书签与历史</span><span>悬停或详情按 <strong>A</strong> 收藏常用物品书签，按 <strong>Backspace</strong> 回退浏览历史。</span>
+            <span class="manual-k">高级搜索</span><span>支持物品名、化学式、ID 与 <strong>@模组名</strong>（如 <code>@GTNL</code> / <code>@TST</code>）组合过滤。</span>
+            <span class="manual-k">一键联动</span><span>配方卡片内可直接定位已建机器、免费消耗库存部署，或缺料时一键唤起 <strong>AE 补齐</strong>。</span>
+          </div>
         </div>
       `;
     } else {
       content = `
         <div class="manual-card">
-          <h4>加热线圈（16 个/阶）</h4>
-          <p>升级电高炉线圈需要凑齐 <strong>16 个对应线圈方块</strong> + 电路：铜镍(1800K) → 铁铬铝(2700K) → 镍铬(4500K) → 硅岩合金(7200K) → 超维度永恒(13500K)。建电高炉、裂化与热解炉同样需要 16 个线圈方块。</p>
+          <h4>14 阶加热线圈（16 块/阶）</h4>
+          <p>电高炉线圈覆盖完整 GTNH 14 阶（<strong>1800K 铜镍 → 14400K 永恒线圈</strong>，最高 ×4.5 速度），每阶需 16 个对应线圈方块 + 电路。建电高炉、裂化与热解炉同样需要 16 个线圈方块。</p>
         </div>
         <div class="manual-card">
-          <h4>其他成长线</h4>
+          <h4>水泵与流体比例对齐</h4>
           <ul>
-            <li><strong>超纯水 (G1–G8)</strong>：每级产出 400L 后可调谐，产出 ×3。</li>
-            <li><strong>养蜂与杂交</strong>：养蜂基因 Lv.5，杂交基因 31/31/31。</li>
-            <li><strong>神之锻炉 / 鸿蒙之眼</strong>：提升锻炉速度与终局宇宙物质产量。</li>
-            <li><strong>任务书</strong>：按依赖树横向展开，点节点查看目标与奖励，绿点代表有可领奖励。</li>
+            <li><strong>高阶抽水</strong>：基础水泵提升至 1600 mB/s，并新增 <strong>LV (4 B/s) / HV (32 B/s) / IV (256 B/s)</strong> 三阶抽水配方。</li>
+            <li><strong>原版热力与化工计量</strong>：锅炉水汽比严格对齐 <strong>1:160</strong>，蒸汽涡轮对齐 <strong>2:1 EU</strong> 与 <strong>160:1</strong> 冷凝水，氨 / 硝酸 / 氢氟酸与电解水均已对齐 GTNH 化学计量。</li>
+          </ul>
+        </div>
+        <div class="manual-card">
+          <h4>成长线与星门终局</h4>
+          <ul>
+            <li><strong>超纯水 (G1–G8)</strong>：每级产出 <strong>400 mB</strong> 后可调谐，产出 ×3。</li>
+            <li><strong>养蜂与杂交</strong>：养蜂基因 Lv.5，CropsNH 杂交基因 31/31/31。</li>
+            <li><strong>神之锻炉 / 鸿蒙之眼</strong>：提升神炉速度与终局宇宙物质产量。</li>
+            <li><strong>任务书</strong>：共 12 章节 <strong>112 项任务</strong>，结合原版 BetterQuesting 扩写，绿点代表有可领补给。</li>
+            <li><strong>星门总装提示</strong>：满配 <code>stargate_bay</code> 含 10 颗 <code>bat_max</code>（硬核 262,144× 电池递推），终局全链路自动合成建议先升级至 <strong>1G–16G</strong> AE2 合成缓存。</li>
           </ul>
         </div>
       `;
@@ -4901,26 +5040,36 @@
     };
   }
 
-  /* ---------- Gentle 4-Tip Soft Onboarding ---------- */
+  /* ---------- Gentle 6-Step Onboarding ---------- */
   const TUT_STEPS = [
     {
-      title: '先看看开局产线',
-      body: '主工业区已经跑起蒸汽产线了，点任意机器可以改配方、调优先级或搬迁。',
+      title: '1/6 · 开局蒸汽与贴墙联动',
+      body: '主工业区已运行蒸汽产线（锅炉按原版 1:160 产汽）。点击任意机器可改配方、调优先级或搬迁，同类机器紧邻触发 <b>WS</b> 提速省电。',
       cta: '下一条',
     },
     {
-      title: '想扩建时点左下角',
-      body: '「建造机器」里按电压和用途筛选；多方块还能切换模式、升级仓口和检修。',
+      title: '2/6 · 独立机器库存与批量建造',
+      body: '点左下角「建造机器」支持批量制造入库、一键堆叠（上限 ×64）与无损拆出。机器单独保存、<b>不占 ME 库存</b>，有库存会自动置顶。',
       cta: '下一条',
     },
     {
-      title: '自动合成与图鉴',
-      body: '把机器接入 ME 后，去「ME仓储 → 自动合成」用 4 个并发 CPU 下单；「工业图鉴」能查全部图形化配方。',
+      title: '3/6 · 电池箱储能与双仓升压',
+      body: '进入 LV 后点击顶栏电网条可看总览。每台节点自带电池箱并可配公共电池箱 / LSC；用电多方块装<b>双能源仓 (4A)</b>可等效升压 1 级。',
       cta: '下一条',
     },
     {
-      title: '按任务树慢慢推进',
-      body: '「任务书」里点亮黄方块领补给；右上角随时切换横竖屏和查看速查。',
+      title: '4/6 · AE2 防抢料缓存与流体 B 单位',
+      body: '接入 ME 后可在「ME仓储 → 自动合成」并发下单（最高 64 核 / 16384x / 16G 缓存），成品自动锁入缓存防抢料。流体统一为 <b>mB</b>（<b>1000 mB = 1 B</b>），AE 优先按 <b>B</b> 显示与下单。',
+      cta: '下一条',
+    },
+    {
+      title: '5/6 · 独立 NEI 配方浏览器',
+      body: '侧栏第 4 页「NEI」（快捷键 <b>4</b>）支持左键/<b>R</b> 查配方、右键/<b>U</b> 查用途、<b>A</b> 存书签、<b>@模组</b> 筛选，缺料可直接点「AE 补齐」。',
+      cta: '下一条',
+    },
+    {
+      title: '6/6 · 112 项任务书与速查手册',
+      body: '「任务书」已结合原版扩写至 112 项，可点 <b>☆ 追踪</b> 固定到工厂左上角并随时领奖；右上角 <b>?</b> 可随时查阅完整机制与 PC 快捷键。',
       cta: '好，开始玩',
     },
   ];
@@ -5002,6 +5151,8 @@
       catalog,
       esc,
       fmt,
+      fmtB: fmtBucketVal,
+      fmtAeQty,
       getStock: idx => stockOf(idx),
       getNet: idx => { const row = itemStateByIdx.get(idx); return row ? row[2] : 0; },
       getNodes: () => [...nodesById.values()],

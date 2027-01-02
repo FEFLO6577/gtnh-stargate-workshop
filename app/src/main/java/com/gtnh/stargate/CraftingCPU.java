@@ -201,7 +201,10 @@ final class CraftingCPU {
         int budget = 8000;
         boolean loop;
 
-        Plan() { available = s.stock.clone(); }
+        Plan() {
+            available = new double[s.numItems];
+            for (int i = 0; i < s.numItems; i++) available[i] = s.totalAvail(i);
+        }
         Plan(double[] initialStock) { available = initialStock.clone(); }
 
         void need(int item, double qty, boolean root) {
@@ -312,7 +315,8 @@ final class CraftingCPU {
     String request(int cpuRaw, String item, int count, boolean submit) {
         int cpu = cpuRaw < 0 ? pickBestCpu() : clampCpu(cpuRaw);
         Integer idx = s.itemMap.get(item);
-        if (idx == null || count < 1 || count > 100000000 || count > s.getStorageCap(idx)) {
+        long maxCount = (idx != null && s.itemFluid[idx]) ? 2000000000L : 100000000L;
+        if (idx == null || count < 1 || count > maxCount || count > s.getStorageCap(idx)) {
             return error("超出单次下单范围或 ME 容量");
         }
         if (queues[cpu].size() >= MAX_JOBS_PER_CPU) return error("CPU #" + (cpu + 1) + " 队列已满");
@@ -329,14 +333,16 @@ final class CraftingCPU {
         double[] outputs = delivery(j);
         if (ok) {
             for (int i = 0; i < s.numItems; i++) {
-                if (outputs[i] > EPS && s.stock[i] - j.buffer[i] + reserved(i) + outputs[i] > s.getStorageCap(i) + EPS) {
+                double stockTake = Math.min(s.stock[i], j.buffer[i]);
+                if (outputs[i] > EPS && s.stock[i] - stockTake + reserved(i) + outputs[i] > s.getStorageCap(i) + EPS) {
                     return error("成品或副产物仓位不足，请清理库存、减少数量或扩容");
                 }
             }
         }
         if (submit && ok) {
             j.id = nextIds[cpu]++;
-            for (int i = 0; i < s.numItems; i++) s.stock[i] = Math.max(0, s.stock[i] - j.buffer[i]);
+            // 优先扣除自由库存，不足部分无缝接力消耗受保护的 AE2 合成缓存前置产物
+            for (int i = 0; i < s.numItems; i++) s.consumeFreeFirst(i, j.buffer[i]);
             queues[cpu].add(j);
             rebuildIncoming(cpu);
         }
@@ -360,14 +366,19 @@ final class CraftingCPU {
                 int q = MiniJson.asInt(a.get(1), 0);
                 if (q <= 0) continue;
                 long sum = (long) merged.getOrDefault(id, 0) + q;
-                merged.put(id, (int) Math.min(100000000L, sum));
+                Integer itIdx = s.itemMap.get(id);
+                long maxCap = (itIdx != null && s.itemFluid[itIdx]) ? 2000000000L : 100000000L;
+                merged.put(id, (int) Math.min(maxCap, sum));
             }
         } catch (Exception ex) {
             return error("缺料清单格式无效");
         }
         if (merged.isEmpty()) return error("没有需要补齐的缺料");
 
-        double[] pool = s.stock.clone();
+        double[] poolStock = s.stock.clone();
+        double[] poolCache = s.aeCache != null ? s.aeCache.clone() : new double[s.numItems];
+        double[] poolTotal = new double[s.numItems];
+        for (int i = 0; i < s.numItems; i++) poolTotal[i] = poolStock[i] + poolCache[i];
         double[] extraReserved = new double[s.numItems];
         int slotsUsed = queues[cpu].size();
         int okCount = 0;
@@ -383,7 +394,8 @@ final class CraftingCPU {
                     ",\"ok\":false,\"loop\":false,\"steps\":0,\"missing\":[],\"msg\":\"未知物品\"}");
                 continue;
             }
-            if (count > 100000000 || count > s.getStorageCap(idx)) {
+            long maxCount = s.itemFluid[idx] ? 2000000000L : 100000000L;
+            if (count > maxCount || count > s.getStorageCap(idx)) {
                 itemsJson.add("{\"id\":\"" + MiniJson.escape(itemId) + "\",\"qty\":" + count +
                     ",\"ok\":false,\"loop\":false,\"steps\":0,\"missing\":[],\"msg\":\"超出单次下单或 ME 容量\"}");
                 continue;
@@ -393,7 +405,7 @@ final class CraftingCPU {
                     ",\"ok\":false,\"loop\":false,\"steps\":0,\"missing\":[],\"msg\":\"CPU #" + (cpu + 1) + " 队列已满\"}");
                 continue;
             }
-            Plan p = new Plan(pool);
+            Plan p = new Plan(poolTotal);
             try {
                 p.need(idx, count, true);
             } catch (IllegalArgumentException ex) {
@@ -414,7 +426,8 @@ final class CraftingCPU {
                 msg = p.loop ? "检测到循环依赖" : (j.steps.isEmpty() && missing.equals("[]") ? "未接入可用 ME 机器" : "缺上游原料或未接入对应机器");
             } else {
                 for (int i = 0; i < s.numItems; i++) {
-                    if (outputs[i] > EPS && pool[i] - j.buffer[i] + reserved(i) + extraReserved[i] + outputs[i] > s.getStorageCap(i) + EPS) {
+                    double stockTake = Math.min(poolStock[i], j.buffer[i]);
+                    if (outputs[i] > EPS && poolStock[i] - stockTake + reserved(i) + extraReserved[i] + outputs[i] > s.getStorageCap(i) + EPS) {
                         craftable = false;
                         msg = "成品或副产物仓位不足";
                         break;
@@ -423,14 +436,19 @@ final class CraftingCPU {
             }
             if (craftable) {
                 for (int i = 0; i < s.numItems; i++) {
-                    pool[i] = Math.max(0, pool[i] - j.buffer[i]);
+                    double take = j.buffer[i];
+                    double fromFree = Math.min(poolStock[i], take);
+                    poolStock[i] = Math.max(0, poolStock[i] - fromFree);
+                    double rem = take - fromFree;
+                    if (rem > 0) poolCache[i] = Math.max(0, poolCache[i] - rem);
+                    poolTotal[i] = poolStock[i] + poolCache[i];
                     if (outputs[i] > EPS) extraReserved[i] += outputs[i];
                 }
                 slotsUsed++;
                 okCount++;
                 if (submit) {
                     j.id = nextIds[cpu]++;
-                    for (int i = 0; i < s.numItems; i++) s.stock[i] = Math.max(0, s.stock[i] - j.buffer[i]);
+                    for (int i = 0; i < s.numItems; i++) s.consumeFreeFirst(i, j.buffer[i]);
                     queues[cpu].add(j);
                     submitted++;
                     msg = "已加入 CPU #" + (cpu + 1);
@@ -480,7 +498,8 @@ final class CraftingCPU {
 
     String maintain(String id,int target,int limit){
         Integer item=s.itemMap.get(id);
-        if(item==null || target<0 || target>100000000 || target>s.getStorageCap(item)
+        long maxTarget = (item != null && s.itemFluid[item]) ? 2000000000L : 100000000L;
+        if(item==null || target<0 || target>maxTarget || target>s.getStorageCap(item)
                 || limit<1 || limit>64)return error("目标超出仓容或并行数不在 1–64");
         Job job=running(item);
         Rule old=rules.get(item);
@@ -496,8 +515,8 @@ final class CraftingCPU {
         StringJoiner out=new StringJoiner(",","[","]");
         rules.forEach((i,r)->{
             Job job=running(i);
-            String state=job!=null?"CPU #"+(job.cpu+1)+" 补货中":s.stock[i]+EPS>=r.target?"已达标":
-                s.stock[i]+reserved(i)+EPS>=r.target?"等待在途交付":r.status;
+            String state=job!=null?"CPU #"+(job.cpu+1)+" 补货中":s.totalAvail(i)+EPS>=r.target?"已达标":
+                s.totalAvail(i)+reserved(i)+EPS>=r.target?"等待在途交付":r.status;
             out.add("{\"item\":\""+MiniJson.escape(s.itemIds[i])+"\",\"target\":"+r.target+
                 ",\"limit\":"+r.limit+",\"incoming\":"+reserved(i)+",\"status\":\""+MiniJson.escape(state)+"\"}");
         });
@@ -509,7 +528,8 @@ final class CraftingCPU {
             var row=MiniJson.asMap(o);
             int t=MiniJson.asInt(row.get("target"),0),l=MiniJson.asInt(row.get("limit"),0);
             Integer i=s.itemMap.get(MiniJson.asStr(row.get("item"),""));
-            if(i!=null && t>0 && t<=100000000 && l>=1 && l<=64)rules.put(i,new Rule(t,l));
+            long maxTarget = (i != null && s.itemFluid[i]) ? 2000000000L : 100000000L;
+            if(i!=null && t>0 && t<=maxTarget && l>=1 && l<=64)rules.put(i,new Rule(t,l));
         }
     }
 
@@ -523,7 +543,7 @@ final class CraftingCPU {
             int i=items.get(cursor++);
             Rule rule=rules.get(i);
             if(running(i)!=null)continue;
-            int qty=(int)Math.ceil(rule.target-s.stock[i]-reserved(i)-EPS);
+            int qty=(int)Math.ceil(rule.target-s.totalAvail(i)-reserved(i)-EPS);
             if(qty<=0){rule.status="等待检查";continue;}
             int cpu=pickBestCpu();
             if(!queues[cpu].isEmpty()){rule.status="等待空闲 CPU";cursor--;return;}

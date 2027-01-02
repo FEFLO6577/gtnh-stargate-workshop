@@ -1,12 +1,17 @@
-格雷星门工坊 1.17.0 · Windows x64 便携版
+格雷星门工坊 · Windows x64 便携版
 
-完整解压后运行 GTNH-Stargate.exe。请保留同目录的 app 和 runtime。
-使用 Windows 的 Microsoft Edge 或 Google Chrome 独立窗口，无需安装 Java 或 Minecraft。
+完整解压后运行 GTNH-Stargate.exe。请保留同目录的 engine 和 _internal（旧浏览器版为 app 和 runtime）。
 模拟引擎只监听本机回环地址。关闭窗口退出，重新打开前请等待约 3 秒。
 
-鼠标单击选择，拖动画布，滚轮缩放。建造需要确认落点。
-1 至 5 切换主页面，B 打开建造，P 暂停或继续，Esc 关闭面板或取消放置。
+操作与快捷键：
+鼠标单击选择，拖动画布（支持中键），滚轮缩放。建造与搬迁先点击锁定选址，再点击确认。
+1 至 6 切换主页面（4 为 NEI），B 打开建造，P 暂停或继续，F 居中，M 切换物流，G 折叠 PIN 面板，/ 或 Ctrl+K 搜索，Esc 关闭面板或取消放置。
 
-自动存档在 %LOCALAPPDATA%\GTNH-Stargate\save.json，上一份备份是 previous.json。
-更换电脑请先关闭游戏再复制存档，或在任务书的存档管理中导出存档码。
-与手机分开保存。建议先备份双方存档，再手动导入同版本的存档码。
+新机制速览：
+- 流体统一为毫桶 mB（1000 mB = 1 B），AE 界面优先按 B 显示与计算。
+- AE2 可升至 64 核 / 16384x 并行 / 16G 防抢料合成缓存；右上角 ? 可打开 6 页机制速查与 6 步新手引导。
+- LV+ 支持三层储能电池箱与双仓升压（4A），机器独立库存支持批量制造/堆叠/无损拆出。
+
+存档说明：
+Qt 版存档在 EXE 旁边的 saves/save.json（旧独立浏览器版在 %LOCALAPPDATA%\GTNH-Stargate\save.json），上一份备份是 previous.json。
+更换电脑请先关闭游戏再复制存档，或在任务书的存档管理中导出/导入同版本 Base64 存档码。
