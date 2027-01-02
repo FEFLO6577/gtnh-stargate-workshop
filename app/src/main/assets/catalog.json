@@ -6029,6 +6029,134 @@
       "procedural": true,
       "desc": "AE2 1k–16G 存储与合成缓存核心组件",
       "idx": 514
+    },
+    {
+      "id": "diamond_ore",
+      "name": "钻石矿",
+      "cat": "ore",
+      "tier": 0,
+      "fluid": false,
+      "color": "#38bdf8",
+      "formula": "C",
+      "shape": "ore",
+      "procedural": true,
+      "desc": "深层钻石矿脉产出，不可直接熔炼；需经粉碎、洗选与聚爆压缩制成钻石",
+      "idx": 515
+    },
+    {
+      "id": "crushed_diamond",
+      "name": "粉碎钻石矿",
+      "cat": "ore",
+      "tier": 0,
+      "fluid": false,
+      "color": "#38bdf8",
+      "formula": "Cr",
+      "shape": "crushed",
+      "procedural": true,
+      "idx": 516
+    },
+    {
+      "id": "washed_diamond",
+      "name": "洗净钻石矿",
+      "cat": "ore",
+      "tier": 2,
+      "fluid": false,
+      "color": "#38bdf8",
+      "formula": "Pur",
+      "shape": "washed",
+      "procedural": true,
+      "idx": 517
+    },
+    {
+      "id": "diamond_dust",
+      "name": "钻石粉",
+      "cat": "ore",
+      "tier": 2,
+      "fluid": false,
+      "color": "#67e8f9",
+      "formula": "C",
+      "shape": "dust",
+      "procedural": true,
+      "desc": "投入聚爆压缩机配工业TNT即可压制出钻石",
+      "idx": 518
+    },
+    {
+      "id": "coal_dust",
+      "name": "煤粉",
+      "cat": "ore",
+      "tier": 0,
+      "fluid": false,
+      "color": "#374151",
+      "formula": "C",
+      "shape": "dust",
+      "procedural": true,
+      "desc": "煤炭研磨产物，用于压制压缩煤球、提取碳粉及调配工业TNT",
+      "idx": 519
+    },
+    {
+      "id": "carbon_dust",
+      "name": "碳粉",
+      "cat": "ore",
+      "tier": 2,
+      "fluid": false,
+      "color": "#1f2937",
+      "formula": "C",
+      "shape": "dust",
+      "procedural": true,
+      "desc": "高纯碳粉，用于增产 SMD 元件与纳米材料",
+      "idx": 520
+    },
+    {
+      "id": "coal_ball",
+      "name": "压缩煤球",
+      "cat": "part",
+      "tier": 0,
+      "fluid": false,
+      "color": "#334155",
+      "formula": "C₈",
+      "shape": "coal_ball",
+      "procedural": true,
+      "desc": "经典人工造钻中间体：8 个压缩煤球配合工业TNT聚爆可得工业钻石",
+      "idx": 521
+    },
+    {
+      "id": "industrial_tnt",
+      "name": "工业TNT",
+      "cat": "comp",
+      "tier": 2,
+      "fluid": false,
+      "color": "#ef4444",
+      "formula": "TNT",
+      "shape": "tnt",
+      "procedural": true,
+      "desc": "聚爆压缩机核心炸药：可用硫/煤粉/钾碱简易制备，或由甲苯三硝化量产",
+      "idx": 522
+    },
+    {
+      "id": "industrial_diamond",
+      "name": "工业钻石",
+      "cat": "part",
+      "tier": 3,
+      "fluid": false,
+      "color": "#0ea5e9",
+      "formula": "C",
+      "shape": "gem",
+      "procedural": true,
+      "desc": "聚爆压缩机由压缩煤球压制的人造工业钻石，等价压印工程处理器或聚爆提纯为钻石",
+      "idx": 523
+    },
+    {
+      "id": "diamond",
+      "name": "钻石",
+      "cat": "part",
+      "tier": 3,
+      "fluid": false,
+      "color": "#67e8f9",
+      "formula": "C",
+      "shape": "gem",
+      "procedural": true,
+      "desc": "GTNH 核心宝石：能量水晶、AE2 工程处理器与高阶研磨设备关键原料",
+      "idx": 524
     }
   ],
   "machines": [
@@ -12643,6 +12771,69 @@
       },
       "desc": "[GTNH] 8 并行蒸汽多方块洗矿厂，无需电力即可批量清洗粉碎矿石获取净矿副产。",
       "steamOnly": true
+    },
+    {
+      "id": "implosion_compressor",
+      "name": "聚爆压缩机",
+      "mod": "GTNH",
+      "cat": "process",
+      "kind": "multi",
+      "w": 2,
+      "h": 2,
+      "minTier": 3,
+      "maxTier": 15,
+      "parallelBase": 1,
+      "perfectOC": false,
+      "speedMult": 1.0,
+      "energyDiscount": 1.0,
+      "sprite": "compressor",
+      "cost": {
+        "hull_mv": 1,
+        "circ_mv": 4,
+        "casing_solid_steel": 16,
+        "hatch_maintenance": 1,
+        "hatch_bus": 2,
+        "hatch_muffler": 1,
+        "hatch_energy_mv": 1
+      },
+      "desc": "MV 聚爆压缩机 (Implosion Compressor)。配合工业TNT将钻石粉压制成钻石，或将压缩煤球炸成工业钻石。",
+      "metaId": 1120,
+      "registeredMaps": [
+        "gt.recipe.implosioncompressor"
+      ]
+    },
+    {
+      "id": "electric_implosion_compressor",
+      "name": "电动聚爆压缩机",
+      "mod": "GTNH",
+      "cat": "process",
+      "kind": "multi",
+      "w": 3,
+      "h": 3,
+      "minTier": 9,
+      "maxTier": 15,
+      "parallelBase": 4,
+      "perfectOC": true,
+      "speedMult": 2.0,
+      "energyDiscount": 0.9,
+      "replaces": "implosion_compressor",
+      "sprite": "compressor",
+      "cost": {
+        "hull_uv": 1,
+        "circ_uv": 4,
+        "casing_robust_tungstensteel": 24,
+        "casing_neutronium": 4,
+        "hatch_maintenance": 1,
+        "hatch_bus": 2,
+        "hatch_energy_uv": 2,
+        "hatch_laser_uv": 1
+      },
+      "desc": "UV 电动聚爆压缩机 (EIC)。直接以高能电力取代工业TNT完成聚爆压缩，支持 4 并行完美超频。",
+      "metaId": 12726,
+      "registeredMaps": [
+        "gt.recipe.electricimplosioncompressor",
+        "gt.recipe.implosioncompressor"
+      ]
     }
   ],
   "recipes": [
@@ -19356,7 +19547,7 @@
     },
     {
       "id": "r_fluorite",
-      "name": "供应萤石原料",
+      "name": "供应氟石原料",
       "line": "mine",
       "machines": [
         "ore_drill",
@@ -29454,7 +29645,8 @@
         "bat_hv": 2,
         "titanium_plate": 6,
         "redstone": 16,
-        "epoxy": 4
+        "epoxy": 4,
+        "diamond": 2
       },
       "out": {
         "bat_ev": 1
@@ -30792,6 +30984,422 @@
       },
       "out": {
         "ae_storage_cell": 1
+      }
+    },
+    {
+      "id": "r_mine_diamond",
+      "name": "开采钻石矿脉 (钻石/煤炭)",
+      "line": "mine",
+      "machines": [
+        "ore_drill",
+        "void_miner",
+        "gtnl_meteor_miner"
+      ],
+      "tier": 0,
+      "eu": 16,
+      "steam": 30,
+      "dur": 4.5,
+      "in": {},
+      "out": {
+        "diamond_ore": 2,
+        "coal": 4
+      }
+    },
+    {
+      "id": "r_mac_coal",
+      "name": "研磨煤炭粉",
+      "line": "ore",
+      "machines": [
+        "macerator",
+        "industrial_macerator",
+        "tst_macerator",
+        "steam_macerator",
+        "gtnl_steam_crusher",
+        "gt292_31041",
+        "gt292_21038"
+      ],
+      "tier": 0,
+      "eu": 8,
+      "steam": 16,
+      "dur": 1.0,
+      "in": {
+        "coal": 1
+      },
+      "out": {
+        "coal_dust": 1
+      }
+    },
+    {
+      "id": "r_mac_diamond_ore",
+      "name": "粉碎钻石矿",
+      "line": "ore",
+      "machines": [
+        "macerator",
+        "industrial_macerator",
+        "tst_macerator",
+        "steam_macerator",
+        "gtnl_steam_crusher",
+        "gt292_31041",
+        "gt292_21038"
+      ],
+      "tier": 0,
+      "eu": 16,
+      "steam": 20,
+      "dur": 2.0,
+      "in": {
+        "diamond_ore": 1
+      },
+      "out": {
+        "crushed_diamond": 2,
+        "coal_dust": 1,
+        "stone_dust": 1
+      },
+      "outChance": {
+        "coal_dust": 2000,
+        "stone_dust": 5000
+      },
+      "sourceMap": "gt.recipe.macerator"
+    },
+    {
+      "id": "r_wash_diamond",
+      "name": "洗选粉碎钻石矿（含碳粉副产）",
+      "line": "ore",
+      "machines": [
+        "washer",
+        "industrial_washer",
+        "gtnl_steam_washer",
+        "steam_purifier"
+      ],
+      "tier": 0,
+      "eu": 16,
+      "steam": 20,
+      "dur": 2.0,
+      "in": {
+        "crushed_diamond": 1,
+        "water": 1000
+      },
+      "out": {
+        "washed_diamond": 1,
+        "carbon_dust": 1,
+        "stone_dust": 1
+      },
+      "outChance": {
+        "carbon_dust": 3300
+      },
+      "sourceMap": "gt.recipe.orewasher"
+    },
+    {
+      "id": "r_mac_washed_diamond",
+      "name": "研磨洗净钻石矿",
+      "line": "ore",
+      "machines": [
+        "macerator",
+        "industrial_macerator",
+        "tst_macerator",
+        "steam_macerator",
+        "gtnl_steam_crusher",
+        "gt292_31041",
+        "gt292_21038"
+      ],
+      "tier": 0,
+      "eu": 16,
+      "steam": 20,
+      "dur": 1.5,
+      "in": {
+        "washed_diamond": 1
+      },
+      "out": {
+        "diamond_dust": 1,
+        "carbon_dust": 1
+      },
+      "outChance": {
+        "carbon_dust": 2500
+      },
+      "sourceMap": "gt.recipe.macerator"
+    },
+    {
+      "id": "r_mac_diamond",
+      "name": "研磨钻石粉",
+      "line": "ore",
+      "machines": [
+        "macerator",
+        "industrial_macerator",
+        "tst_macerator",
+        "gt292_21038"
+      ],
+      "tier": 2,
+      "eu": 16,
+      "steam": 0,
+      "dur": 2.0,
+      "in": {
+        "diamond": 1
+      },
+      "out": {
+        "diamond_dust": 1
+      },
+      "sourceMap": "gt.recipe.macerator"
+    },
+    {
+      "id": "r_carbon_from_coal",
+      "name": "煤炭粉提纯碳粉",
+      "line": "chem",
+      "machines": [
+        "centrifuge",
+        "electrolyzer",
+        "industrial_centrifuge",
+        "industrial_electrolyzer"
+      ],
+      "tier": 2,
+      "eu": 30,
+      "steam": 0,
+      "dur": 3.0,
+      "in": {
+        "coal_dust": 4
+      },
+      "out": {
+        "carbon_dust": 2
+      },
+      "sourceMap": "gt.recipe.centrifuge"
+    },
+    {
+      "id": "r_coal_ball",
+      "name": "压制压缩煤球",
+      "line": "ore",
+      "machines": [
+        "steam_compressor",
+        "steam_squasher",
+        "assembler",
+        "gt292_21144"
+      ],
+      "tier": 0,
+      "eu": 8,
+      "steam": 16,
+      "dur": 2.0,
+      "in": {
+        "coal_dust": 8,
+        "stone_dust": 1
+      },
+      "out": {
+        "coal_ball": 1
+      },
+      "sourceMap": "gt.recipe.compressor"
+    },
+    {
+      "id": "r_itnt_basic",
+      "name": "制备工业TNT（黑火药简法）",
+      "line": "chem",
+      "machines": [
+        "chem_reactor",
+        "assembler",
+        "lcr",
+        "gtnl_mega_chem"
+      ],
+      "tier": 2,
+      "eu": 30,
+      "steam": 0,
+      "dur": 2.5,
+      "in": {
+        "sulfur": 2,
+        "coal_dust": 2,
+        "potash": 1,
+        "stone_dust": 2
+      },
+      "out": {
+        "industrial_tnt": 4
+      }
+    },
+    {
+      "id": "r_itnt_toluene",
+      "name": "甲苯硝化量产工业TNT",
+      "line": "chem",
+      "machines": [
+        "chem_reactor",
+        "lcr",
+        "gtnl_mega_chem"
+      ],
+      "tier": 3,
+      "eu": 120,
+      "steam": 0,
+      "dur": 2.0,
+      "in": {
+        "toluene": 100,
+        "nitric_acid": 300,
+        "sulfuric_acid": 200
+      },
+      "out": {
+        "industrial_tnt": 8
+      },
+      "sourceMap": "gt.recipe.largechemicalreactor"
+    },
+    {
+      "id": "r_implo_diamond",
+      "name": "聚爆压缩钻石",
+      "line": "ore",
+      "machines": [
+        "implosion_compressor",
+        "electric_implosion_compressor"
+      ],
+      "tier": 3,
+      "eu": 30,
+      "steam": 0,
+      "dur": 1.0,
+      "in": {
+        "diamond_dust": 4,
+        "industrial_tnt": 8
+      },
+      "out": {
+        "diamond": 3
+      },
+      "sourceMap": "gt.recipe.implosioncompressor"
+    },
+    {
+      "id": "r_implo_ind_diamond",
+      "name": "聚爆压缩工业钻石",
+      "line": "ore",
+      "machines": [
+        "implosion_compressor",
+        "electric_implosion_compressor"
+      ],
+      "tier": 3,
+      "eu": 30,
+      "steam": 0,
+      "dur": 1.0,
+      "in": {
+        "coal_ball": 8,
+        "industrial_tnt": 8
+      },
+      "out": {
+        "industrial_diamond": 1
+      },
+      "sourceMap": "gt.recipe.implosioncompressor"
+    },
+    {
+      "id": "r_implo_diamond_from_ind",
+      "name": "聚爆提纯工业钻石",
+      "line": "ore",
+      "machines": [
+        "implosion_compressor",
+        "electric_implosion_compressor"
+      ],
+      "tier": 3,
+      "eu": 30,
+      "steam": 0,
+      "dur": 1.0,
+      "in": {
+        "industrial_diamond": 1,
+        "diamond_dust": 1,
+        "industrial_tnt": 2
+      },
+      "out": {
+        "diamond": 2
+      },
+      "sourceMap": "gt.recipe.implosioncompressor"
+    },
+    {
+      "id": "r_eic_diamond",
+      "name": "电动聚爆钻石（免TNT）",
+      "line": "ore",
+      "machines": [
+        "electric_implosion_compressor"
+      ],
+      "tier": 9,
+      "eu": 491520,
+      "steam": 0,
+      "dur": 0.5,
+      "in": {
+        "diamond_dust": 4
+      },
+      "out": {
+        "diamond": 3
+      },
+      "sourceMap": "gt.recipe.electricimplosioncompressor"
+    },
+    {
+      "id": "r_eic_ind_diamond",
+      "name": "电动聚爆工业钻石（免TNT）",
+      "line": "ore",
+      "machines": [
+        "electric_implosion_compressor"
+      ],
+      "tier": 9,
+      "eu": 491520,
+      "steam": 0,
+      "dur": 0.5,
+      "in": {
+        "coal_ball": 8
+      },
+      "out": {
+        "industrial_diamond": 1
+      },
+      "sourceMap": "gt.recipe.electricimplosioncompressor"
+    },
+    {
+      "id": "r_ae_proc_eng_diamond",
+      "name": "压印 工程处理器（钻石增产）",
+      "line": "circuit",
+      "machines": [
+        "circuit_assembler",
+        "assembler",
+        "pcb_factory",
+        "gtnl_circuit"
+      ],
+      "tier": 3,
+      "eu": 96,
+      "steam": 0,
+      "dur": 2.0,
+      "in": {
+        "diamond": 1,
+        "silicon": 1,
+        "redstone": 1
+      },
+      "out": {
+        "ae_proc_eng": 2
+      }
+    },
+    {
+      "id": "r_ae_proc_eng_ind",
+      "name": "压印 工程处理器（工业钻石）",
+      "line": "circuit",
+      "machines": [
+        "circuit_assembler",
+        "assembler",
+        "pcb_factory",
+        "gtnl_circuit"
+      ],
+      "tier": 3,
+      "eu": 96,
+      "steam": 0,
+      "dur": 2.0,
+      "in": {
+        "industrial_diamond": 1,
+        "silicon": 1,
+        "redstone": 1
+      },
+      "out": {
+        "ae_proc_eng": 2
+      }
+    },
+    {
+      "id": "r_smd_carbon",
+      "name": "碳粉增产 SMD 基础元件与晶圆",
+      "line": "circuit",
+      "machines": [
+        "assembler",
+        "assline"
+      ],
+      "tier": 2,
+      "eu": 30,
+      "steam": 0,
+      "dur": 3.0,
+      "in": {
+        "carbon_dust": 2,
+        "silicon": 2,
+        "copper_foil": 2,
+        "polyethylene": 2
+      },
+      "out": {
+        "smd_basic": 12,
+        "soc_wafer": 4
       }
     }
   ],
@@ -33596,6 +34204,31 @@
         "platinum": 32,
         "iridium": 16,
         "terrasteel": 16
+      }
+    },
+    {
+      "id": "q_mv_implosion",
+      "ch": "ch_mv",
+      "tier": 3,
+      "title": "聚爆压缩与工业钻石",
+      "desc": "在 GTNH 里钻石矿不能直接烧成钻石！搭建 MV 聚爆压缩机，用工业TNT把钻石粉聚爆成钻石，或将压缩煤球炸成工业钻石。日后能量水晶与 AE2 工程处理器增产全靠它，UV 时代还可升级免 TNT 的电动聚爆压缩机。",
+      "tip": "前期可用硫粉+煤粉+钾碱+石粉制备工业TNT；到 HV 切入甲苯三硝化可大幅量产。",
+      "deps": [
+        "q_mv_alu"
+      ],
+      "req": {
+        "diamond": 3,
+        "industrial_diamond": 1,
+        "industrial_tnt": 8
+      },
+      "reqMach": [
+        "implosion_compressor"
+      ],
+      "reqSpec": {},
+      "reward": {
+        "diamond": 16,
+        "industrial_tnt": 32,
+        "carbon_dust": 16
       }
     }
   ]

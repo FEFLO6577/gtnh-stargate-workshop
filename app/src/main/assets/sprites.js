@@ -310,6 +310,30 @@ window.GTSprites = (() => {
         p(3, 8, 2, 4, mid); p(11, 7, 2, 5, lo);
         break;
       }
+      case 'gem': {
+        // Faceted Diamond / Industrial Diamond gemstone
+        p(5, 2, 6, 2, out); p(3, 4, 10, 3, out); p(4, 7, 8, 3, out); p(6, 10, 4, 3, out); p(7, 13, 2, 1, out);
+        p(5, 3, 6, 2, hi); p(4, 4, 8, 3, mid); p(5, 7, 6, 3, mid); p(6, 10, 4, 2, lo); p(7, 12, 2, 1, lo);
+        p(5, 3, 3, 2, '#ffffff'); p(4, 5, 3, 2, hi); p(8, 7, 3, 2, lo); p(7, 5, 2, 2, hi);
+        break;
+      }
+      case 'coal_ball': {
+        // Compressed IC2/GTNH Coal Ball sphere
+        p(5, 2, 6, 12, out); p(3, 4, 10, 8, out); p(2, 5, 12, 6, out);
+        p(4, 3, 8, 10, lo); p(3, 5, 10, 6, lo);
+        p(4, 4, 6, 5, mid); p(5, 4, 3, 2, hi); p(6, 5, 1, 1, '#94a3b8');
+        p(9, 9, 2, 2, '#0f172a');
+        break;
+      }
+      case 'tnt': {
+        // Industrial TNT block with hazard band
+        p(2, 2, 12, 12, '#7f1d1d'); p(3, 3, 10, 10, '#dc2626');
+        p(3, 3, 2, 10, '#b91c1c'); p(7, 3, 2, 10, '#ef4444'); p(11, 3, 2, 10, '#b91c1c');
+        p(2, 6, 12, 4, '#f8fafc'); p(3, 6, 10, 1, '#e2e8f0');
+        p(4, 7, 2, 2, '#0f172a'); p(7, 7, 2, 2, '#0f172a'); p(10, 7, 2, 2, '#0f172a');
+        p(6, 1, 4, 2, '#475569'); p(7, 1, 2, 1, '#facc15');
+        break;
+      }
       case 'fluix': {
         // Glowing purple-blue Fluix crystal
         p(7, 1, 2, 14, '#3b0764'); p(4, 4, 8, 8, '#3b0764'); p(3, 6, 10, 4, '#3b0764');
