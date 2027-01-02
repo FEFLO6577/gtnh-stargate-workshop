@@ -83,6 +83,7 @@
           <div class="grid-float-top">
             <span id="zoneInfoBadge" class="grid-badge mono tnum">24x24 / 6 UNIT</span>
             <button id="flowToggleBtn" class="grid-badge toggle-btn">物流示意: 开</button>
+            <button id="lowPerfBtn" class="grid-badge toggle-btn">低性能: 关</button>
           </div>
           <div id="pinHud" class="pin-hud hidden" aria-label="收藏物品实时监控"></div>
           <div id="gridTooltip" class="grid-tooltip" aria-hidden="true"></div>
@@ -124,6 +125,18 @@
           <div class="ops-head"><strong>产线监控</strong><span id="lineSummary"></span></div>
           <input type="search" id="lineSearch" class="search-input" placeholder="检索产线（#编号、机器、配方、分区，空格组合）" />
           <div id="lineFilters" class="filter-strip"></div>
+          <div id="lineBatchBar" class="line-batch-bar">
+            <button type="button" id="lineFoldBtn" class="chip">按机型折叠</button>
+            <select id="lineZoneSel" class="search-input line-zone-sel" aria-label="批量操作车间">
+              <option value="-1">全部车间</option>
+              <option value="0">主工业区</option>
+              <option value="1">石化铂系</option>
+              <option value="2">魔法生态</option>
+              <option value="3">聚变巨构</option>
+            </select>
+            <button type="button" id="lineBatchOnBtn" class="btn sm">批量启用</button>
+            <button type="button" id="lineBatchOffBtn" class="btn sm danger">批量暂停</button>
+          </div>
           <div id="linesList" class="stack-list"></div>
         </div>
       </section>

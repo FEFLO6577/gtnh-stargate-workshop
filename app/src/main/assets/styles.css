@@ -3026,16 +3026,29 @@ html.is-qt .hud-actions {
 }
 .bat-card.low { border-left-color: var(--err); }
 .bat-card.full { border-left-color: var(--ok); }
+.pw-virt-wrap { display: flex; flex-direction: column; }
+.pw-group-head { height: 26px; display: flex; align-items: center; overflow: hidden; white-space: nowrap; }
+.pw-gen-stat { padding: 4px 0; border-bottom: 1px dashed var(--line); }
+.pw-gen-stat:last-child { border-bottom: 0; }
+.line-batch-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; grid-column: 1 / -1; }
+.line-zone-sel { width: auto; min-width: 108px; height: 30px; padding: 2px 8px; }
+.line-group-card { cursor: pointer; background: var(--surface-2); }
 .power-row {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 6px 8px;
+  height: 60px;
+  box-sizing: border-box;
+  overflow: hidden;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 4px;
   cursor: pointer;
 }
+.power-row .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#linesList .card.line-card { height: 78px; box-sizing: border-box; overflow: hidden; }
+.line-ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .power-row:hover { background: var(--surface-2); }
 .power-row-main { flex: 1; min-width: 0; }
 .power-row-name { font-size: 12px; font-weight: 800; display: flex; align-items: center; gap: 5px; }

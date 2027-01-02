@@ -28,7 +28,12 @@ final class CraftingCPU {
     // Per-tick scheduling state for cooperative multi-machine execution
     private final IdentityHashMap<PlacedNode, Assignment> tickAssignments = new IdentityHashMap<>();
     private final IdentityHashMap<Job, Integer> tickWorkers = new IdentityHashMap<>();
+    private final IdentityHashMap<Step, Integer> tickStepWorkers = new IdentityHashMap<>();
     private final IdentityHashMap<Job, Integer> lastWorkers = new IdentityHashMap<>();
+    // Per-tick work & shared-input reservation so collaborating nodes never double-bill EU
+    private final IdentityHashMap<Step, Double> reserveStepLeft = new IdentityHashMap<>();
+    private final IdentityHashMap<Job, double[]> reserveJobBuf = new IdentityHashMap<>();
+    private final IdentityHashMap<PlacedNode, Double> reservedRounds = new IdentityHashMap<>();
 
     // Recent completion ring buffer so even sub-poll instant crafts notify the HUD
     private final Deque<DoneEvent> recentDone = new ArrayDeque<>();
@@ -153,16 +158,19 @@ final class CraftingCPU {
         return true;
     }
 
-    private static double maxRoundsReady(Job j, Step step) {
-        RecipeDef r = step.r;
+    private static double maxRoundsReady(RecipeDef r, double[] buf) {
         double maxR = Double.POSITIVE_INFINITY;
         for (int k = 0; k < r.inItems.length; k++) {
             double need = r.inQtys[k];
             if (need <= EPS) continue;
-            double avail = j.buffer[r.inItems[k]];
+            double avail = buf[r.inItems[k]];
             maxR = Math.min(maxR, avail / need);
         }
         return Math.max(0.0, maxR);
+    }
+
+    private static double maxRoundsReady(Job j, Step step) {
+        return maxRoundsReady(step.r, j.buffer);
     }
 
     private boolean canRunOn(PlacedNode n, Step step) {
@@ -565,6 +573,37 @@ final class CraftingCPU {
         lastWorkers.clear();
         lastWorkers.putAll(tickWorkers);
         tickWorkers.clear();
+        tickStepWorkers.clear();
+        reserveStepLeft.clear();
+        reserveJobBuf.clear();
+        reservedRounds.clear();
+    }
+
+    /**
+     * Pre-allocates rounds for node n against shared step.left and job.buffer BEFORE
+     * power demand is summed, so collaborating workers never double-bill the final round.
+     */
+    double reserve(PlacedNode n, double requestedRounds) {
+        if (requestedRounds <= EPS) return 0.0;
+        Assignment a = tickAssignments.get(n);
+        if (a == null) return 0.0;
+        Job j = a.job;
+        Step step = a.step;
+        if (step.left <= EPS || !j.steps.contains(step)) return 0.0;
+        double rem = reserveStepLeft.computeIfAbsent(step, st -> st.left);
+        if (rem <= EPS) return 0.0;
+        double[] avail = reserveJobBuf.computeIfAbsent(j, jb -> jb.buffer.clone());
+        RecipeDef r = step.r;
+        double ready = maxRoundsReady(r, avail);
+        double alloc = Math.min(requestedRounds, Math.min(rem, ready));
+        if (alloc <= EPS) return 0.0;
+        reserveStepLeft.put(step, rem - alloc);
+        for (int k = 0; k < r.inItems.length; k++) {
+            int i = r.inItems[k];
+            avail[i] = Math.max(0.0, avail[i] - alloc * r.inQtys[k]);
+        }
+        reservedRounds.put(n, alloc);
+        return alloc;
     }
 
     int activeRecipe(PlacedNode n) {
@@ -572,18 +611,28 @@ final class CraftingCPU {
         return a==null?-1:s.recipeMap.getOrDefault(a.step.r.id,-1);
     }
 
+    private static int effectiveJobCap(Job j) {
+        if (j.workerLimit > 0) return j.workerLimit;
+        double totalLeft = 0.0;
+        for (Step st : j.steps) totalLeft += st.left;
+        return Math.max(2, Math.min(32, j.steps.size() * 4 + (int) Math.min(16, Math.ceil(totalLeft / 64.0))));
+    }
+
+    private static int effectiveStepCap(Step st) {
+        return Math.max(1, (int) Math.min(32, Math.ceil(st.left)));
+    }
+
     private Assignment recordAssign(PlacedNode n, Job j, Step t) {
         Assignment a = new Assignment(j, t);
         tickAssignments.put(n, a);
         tickWorkers.put(j, tickWorkers.getOrDefault(j, 0) + 1);
+        tickStepWorkers.put(t, tickStepWorkers.getOrDefault(t, 0) + 1);
         return a;
     }
 
     /**
      * Assigns an active crafting step to ME-connected node n.
-     * Pass 1: Direct owner of any CPU's head step.
-     * Pass 2: Direct owner of any ready non-head branch (intra-job parallelism).
-     * Pass 3: Cooperative duplicate same-recipe helper (prefers same selected recipe & fewer workers).
+     * Enforces per-job and per-step worker caps so tiny jobs never fan out across hundreds of idle machines.
      */
     Step activeFor(PlacedNode n) {
         if (n == null || !n.cpu || !n.enabled) return null;
@@ -592,9 +641,11 @@ final class CraftingCPU {
         for (int c = 0; c < limit; c++) {
             if (queues[c].isEmpty()) continue;
             Job j = queues[c].get(0);
-            if(j.workerLimit>0 && tickWorkers.getOrDefault(j,0)>=j.workerLimit)continue;
+            if (tickWorkers.getOrDefault(j, 0) >= effectiveJobCap(j)) continue;
             Step head = j.steps.peekFirst();
-            if (head != null && head.node == n && head.left > EPS && maxRoundsReady(j, head) > EPS) {
+            if (head != null && head.node == n && head.left > EPS
+                    && tickStepWorkers.getOrDefault(head, 0) < effectiveStepCap(head)
+                    && maxRoundsReady(j, head) > EPS) {
                 return recordAssign(n, j, head).step;
             }
         }
@@ -602,31 +653,36 @@ final class CraftingCPU {
         for (int c = 0; c < limit; c++) {
             if (queues[c].isEmpty()) continue;
             Job j = queues[c].get(0);
-            if(j.workerLimit>0 && tickWorkers.getOrDefault(j,0)>=j.workerLimit)continue;
+            if (tickWorkers.getOrDefault(j, 0) >= effectiveJobCap(j)) continue;
             for (Step st : j.steps) {
-                if (st.node == n && st.left > EPS && maxRoundsReady(j, st) >= 1.0 - 1e-6 && canRunOn(n, st)) {
+                if (st.node == n && st.left > EPS
+                        && tickStepWorkers.getOrDefault(st, 0) < effectiveStepCap(st)
+                        && maxRoundsReady(j, st) >= 1.0 - 1e-6 && canRunOn(n, st)) {
                     return recordAssign(n, j, st).step;
                 }
             }
         }
-        // Pass 3: idle duplicate machine helps ANY ready step (matching selected recipe first, balancing workers)
+        // Pass 3: idle duplicate machine helps ANY ready step within job/step worker caps
         Job bestJob = null;
         Step bestStep = null;
         int bestScore = Integer.MIN_VALUE;
         for (int c = 0; c < limit; c++) {
             if (queues[c].isEmpty()) continue;
             Job j = queues[c].get(0);
-            if(j.workerLimit>0 && tickWorkers.getOrDefault(j,0)>=j.workerLimit)continue;
-            Step head = j.steps.peekFirst();
             int workers = tickWorkers.getOrDefault(j, 0);
+            if (workers >= effectiveJobCap(j)) continue;
+            Step head = j.steps.peekFirst();
             for (Step st : j.steps) {
                 if (st.left <= EPS || !canRunOn(n, st)) continue;
+                int sw = tickStepWorkers.getOrDefault(st, 0);
+                if (sw >= effectiveStepCap(st)) continue;
                 double ready = maxRoundsReady(j, st);
                 if (ready <= EPS) continue;
                 if (st != head && ready < 1.0 - 1e-6) continue;
                 int score = (n.recipeIdx == st.r.idx ? 1000 : 0)
                     + (st == head ? 200 : 0)
                     - workers * 20
+                    - sw * 10
                     + (st.left > 1.5 ? 10 : 0);
                 if (score > bestScore) {
                     bestScore = score;
@@ -689,12 +745,14 @@ final class CraftingCPU {
     void run(PlacedNode n, double cycles, double dt) {
         Assignment a = tickAssignments.get(n);
         if (a == null) return;
+        Double alloc = reservedRounds.remove(n);
+        if (alloc == null || alloc <= EPS) return;
         Job j = a.job;
         Step step = a.step;
         if (step.left <= EPS || !j.steps.contains(step)) return;
         RecipeDef r = step.r;
         double ready = maxRoundsReady(j, step);
-        double count = Math.min(step.left, Math.min(cycles * dt, ready));
+        double count = Math.min(alloc, Math.min(step.left, Math.min(cycles * dt, ready)));
         if (count <= EPS) return;
         for (int k = 0; k < r.inItems.length; k++) {
             int i = r.inItems[k];
@@ -757,7 +815,11 @@ final class CraftingCPU {
         }
         tickAssignments.clear();
         tickWorkers.clear();
+        tickStepWorkers.clear();
         lastWorkers.clear();
+        reserveStepLeft.clear();
+        reserveJobBuf.clear();
+        reservedRounds.clear();
         recentDone.clear();
     }
 

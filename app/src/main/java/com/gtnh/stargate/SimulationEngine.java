@@ -1533,6 +1533,21 @@ public final class SimulationEngine {
             }
             switch (baseAction) {
                 case "ore": return configureOre(findNode(value),item);
+                case "batchEnable": {
+                    String[] parts = (item == null ? "-1|" : item).split("\\|", -1);
+                    int zFilter = -1;
+                    try { zFilter = Integer.parseInt(parts[0].trim()); } catch (NumberFormatException ignored) { zFilter = -1; }
+                    String mFilter = parts.length > 1 ? parts[1].trim() : "";
+                    boolean targetOn = value != 0;
+                    int changed = 0;
+                    for (PlacedNode n : nodes) {
+                        if (zFilter >= 0 && n.zone != zFilter) continue;
+                        if (!mFilter.isEmpty() && !machines[n.machineIdx].id.equals(mFilter)) continue;
+                        if (n.enabled != targetOn) { n.enabled = targetOn; changed++; }
+                    }
+                    String scope = (zFilter >= 0 ? "车间" + (zFilter + 1) : "全部车间") + (mFilter.isEmpty() ? "" : "·" + mFilter);
+                    return ok(scope + (targetOn ? " 已启用 " : " 已暂停 ") + changed + " 台机器", changed);
+                }
                 case "pending":
                     if(item==null || item.length()>262144)return err("待建列表过大");
                     pendingBuilds=item;
@@ -1866,7 +1881,11 @@ public final class SimulationEngine {
                 if (rates[j] <= 0) continue;
                 PlacedNode n = nodes.get(j);
                 RecipeDef r = work[j];
-                double fraction = n.cpu ? Math.min(1, cpuSteps[j].left / (rates[j] * dt)) : limitBatch(n, r, rates[j] * dt, available, occupied, true) / (rates[j] * dt);
+                double reqRounds = rates[j] * dt;
+                double fraction = n.cpu
+                    ? (reqRounds > 0 ? processor.reserve(n, reqRounds) / reqRounds : 0.0)
+                    : limitBatch(n, r, reqRounds, available, occupied, true) / reqRounds;
+                if (n.cpu && fraction <= 0.0) n.status = ST_IDLE;
                 rates[j] *= fraction;
                 generation[j] *= fraction;
                 euNeed[j] *= fraction;

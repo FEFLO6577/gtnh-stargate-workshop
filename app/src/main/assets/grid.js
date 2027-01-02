@@ -13,6 +13,7 @@ window.GTGrid = (() => {
   let tileSize = 54;
   let camX = 18, camY = 48;
   let showFlows = true;
+  let lowPerf = false;
 
   // Callbacks & data references provided by app.js
   let getState = null;
@@ -101,7 +102,7 @@ window.GTGrid = (() => {
     const rect = canvas.getBoundingClientRect();
     width = Math.max(200, rect.width || 360);
     height = Math.max(200, rect.height || 400);
-    dpr = Math.min(2, window.devicePixelRatio || 1);
+    dpr = lowPerf ? 1 : Math.min(2, window.devicePixelRatio || 1);
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
   }
@@ -192,6 +193,12 @@ window.GTGrid = (() => {
 
   function setShowFlows(v) { showFlows = !!v; }
   function getShowFlows() { return showFlows; }
+  function setLowPerf(v) {
+    lowPerf = !!v;
+    if (lowPerf) showFlows = false;
+    resize();
+  }
+  function getLowPerf() { return lowPerf; }
 
   function screenToTile(sx, sy) {
     return {
@@ -725,5 +732,5 @@ window.GTGrid = (() => {
     }
   }
 
-  return { init, resize, centerView, focusNode, zoomBy, setShowFlows, getShowFlows, draw };
+  return { init, resize, centerView, focusNode, zoomBy, setShowFlows, getShowFlows, setLowPerf, getLowPerf, draw };
 })();

@@ -1045,8 +1045,18 @@
     };
   }
 
+  let __lastPollCostMs = 0;
+  let __lowPerfMode = (() => {
+    try { return localStorage.getItem('gtnh_low_perf') === '1'; } catch { return false; }
+  })();
+  let __pwGroupSimilar = true;
+  let __lineFoldMode = false;
+  const __lineExpandedGroups = new Set();
+
   function pollSnapshot() {
+    const _t0 = performance.now();
     const raw = bridgeCall('getSnapshot');
+    __lastPollCostMs = performance.now() - _t0;
     if (!raw || !raw.items) return;
     snap = raw;
     if(typeof snap.pendingBuilds==='string' && snap.pendingBuilds!==pendingRaw){
@@ -1877,7 +1887,9 @@
       </div>
 
       <div class="sub" id="pwExplain">发电余量先充满各节点本地电池箱，再注入公共储能库；缺电时先放本地电池箱，再放公共储能库，避免全厂瞬间掉电。</div>
-      <div id="pwListBox" class="stack-list"></div>
+      <div class="card" id="pwGenStatsBox" style="gap:6px;display:none;"></div>
+      <div class="filter-strip" id="pwGroupJump"></div>
+      <div id="pwListBox" class="pw-virt-wrap"><div id="pwVirtTop"></div><div id="pwVirtBody" class="stack-list"></div><div id="pwVirtBot"></div></div>
     `;
     const frag = document.createDocumentFragment();
     while (tmp.firstChild) frag.appendChild(tmp.firstChild);
@@ -1885,11 +1897,183 @@
     body.querySelector('#pwBuildBatBtn').onclick = () => { resetBuild(); buildQuery = '电池箱'; openBuildSheet(); };
     body.querySelector('#pwBuildLscBtn').onclick = () => { resetBuild(); buildQuery = '电容库'; openBuildSheet(); };
     body.querySelector('#pwBuildGenBtn').onclick = () => { resetBuild(); build.cat = 'power'; openBuildSheet(); };
+    const listBox = body.querySelector('#pwListBox');
+    listBox.onclick = e => {
+      const row = e.target.closest('[data-pw-node]');
+      if (row) openNodeSheet(Number(row.dataset.pwNode));
+    };
+    const jumpBar = body.querySelector('#pwGroupJump');
+    jumpBar.onclick = e => {
+      const mergeBtn = e.target.closest('[data-pw-merge]');
+      if (mergeBtn) {
+        __pwGroupSimilar = !__pwGroupSimilar;
+        __lastPowerListKey = '';
+        updatePowerSheetInPlace(true);
+        return;
+      }
+      const btn = e.target.closest('[data-pw-jump]');
+      if (!btn || !__pwVirt) return;
+      const targetOff = __pwVirt.groupOffsets[btn.dataset.pwJump];
+      if (typeof targetOff === 'number') {
+        body.scrollTop = Math.max(0, (listBox.offsetTop - body.offsetTop) + targetOff);
+        renderPowerWindow(true);
+      }
+    };
+    if (!body.dataset.pwScrollBound) {
+      body.dataset.pwScrollBound = '1';
+      let pwRaf = 0;
+      body.addEventListener('scroll', () => {
+        if (sheetKind !== 'power' || pwRaf) return;
+        pwRaf = requestAnimationFrame(() => { pwRaf = 0; renderPowerWindow(false); });
+      }, { passive: true });
+    }
+    __pwVirt = null;
+    __lastPowerListKey = '';
     updatePowerSheetInPlace(true);
     revealSheet();
   }
 
   let __lastPowerListKey = '';
+  let __pwVirt = null;
+  const PW_HEAD_H = 26;
+  const PW_ROW_H = 60;
+  const PW_GAP = 6;
+
+  function pwRowFields(row) {
+    const n = row.n;
+    const m = catalog.machines[n.mIdx];
+    const tObj = catalog.tiers[n.vTier];
+    const cnt = row.count || 1;
+    const totalStack = row.totalStack || n.stack || 1;
+    const localEu = row.merged ? row.sumLocalEu : n.localEu;
+    const localCap = row.merged ? row.sumLocalCap : n.localEuCap;
+    const euFlow = row.merged ? row.sumEuFlow : n.euFlow;
+    const pct = localCap > 0 ? Math.round((localEu / localCap) * 100) : 0;
+    if (row.kind === 'stor') {
+      return {
+        tierColor: tObj?.color || '', tierCode: tObj?.code || '',
+        title: row.merged && cnt > 1 ? `${m.name}（合并 ${cnt} 组）` : `${m.name} #${n.id}`,
+        badge: `×${totalStack}`, badgeCls: 'tag mono',
+        sub1: row.merged && cnt > 1 ? `合计堆叠 ×${totalStack} · 点此查看代表节点 #${n.id}` : `${STOR_SLOT_LABELS[n.batLvl] || STOR_SLOT_LABELS[0]} · ${ZONE_NAMES[n.zone]}`,
+        sub2: '', val: '并网中', valColor: '#38bdf8',
+      };
+    }
+    if (row.kind === 'gen') {
+      const rated = row.merged ? row.sumRated : (n.rated || 0);
+      const loadStr = rated > 0 ? ` · 负载 ${Math.round((Math.max(0, euFlow) / rated) * 100)}%` : '';
+      return {
+        tierColor: tObj?.color || '', tierCode: tObj?.code || '',
+        title: row.merged && cnt > 1 ? `${m.name}（${cnt} 组）` : `${m.name} #${n.id}`,
+        badge: totalStack > 1 ? `×${totalStack}` : '', badgeCls: 'tag mono',
+        sub1: `${m.id === 'fission_reactor' ? (FISSION_MODES[n.mode]?.name || '') + ' · ' : ''}${row.merged && cnt > 1 ? `运行 ${row.runCnt || 0} / 异常 ${row.warnCnt || 0}` : machineStatus(n)}${loadStr}`,
+        sub2: `缓存 ${fmtEu(localEu)}/${fmtEu(localCap)} EU (${pct}%)`,
+        val: `+${fmtEu(euFlow)} EU/t`, valColor: 'var(--ok)',
+      };
+    }
+    return {
+      tierColor: tObj?.color || '', tierCode: tObj?.code || '',
+      title: row.merged && cnt > 1 ? `${m.name}（${cnt} 组）` : `${m.name} #${n.id}`,
+      badge: (row.merged ? (row.warnCnt || 0) > 0 : n.status === 4) ? (row.merged && row.warnCnt > 1 ? `欠压×${row.warnCnt}` : '欠压') : '',
+      badgeCls: 'tag warn',
+      sub1: row.merged && cnt > 1 ? `总堆叠 ×${totalStack} · 本地缓存 ${fmtEu(localEu)}/${fmtEu(localCap)} EU (${pct}%)` : `本地电池箱 ${fmtEu(localEu)}/${fmtEu(localCap)} EU (${pct}%) · ${BAT_SLOT_LABELS[n.batLvl] || ''}`,
+      sub2: '', val: `${fmtEu(euFlow)} EU/t`, valColor: ((row.merged ? (row.warnCnt || 0) > 0 : n.status === 4) ? 'var(--err)' : 'var(--fg)'),
+    };
+  }
+
+  function renderPowerWindow(force = false) {
+    if (sheetKind !== 'power' || !__pwVirt) return;
+    const body = document.getElementById('sheetBody');
+    const listBox = document.getElementById('pwListBox');
+    const topEl = document.getElementById('pwVirtTop');
+    const virtBody = document.getElementById('pwVirtBody');
+    const botEl = document.getElementById('pwVirtBot');
+    if (!body || !listBox || !topEl || !virtBody || !botEl) return;
+    const { rows, offsets, totalH } = __pwVirt;
+    if (!rows.length) {
+      topEl.style.height = '0px';
+      botEl.style.height = '0px';
+      const emptyHtml = '<div class="sub" style="padding:10px 0;">当前尚未部署 LV 及以上电力节点。建造蒸汽涡轮/燃气轮机与电池箱后即可在此总览全厂电网。</div>';
+      if (virtBody.dataset.winSig !== 'empty') { virtBody.dataset.winSig = 'empty'; virtBody.innerHTML = emptyHtml; }
+      return;
+    }
+    const listTop = Math.max(0, listBox.offsetTop - body.offsetTop);
+    const viewTop = Math.max(0, body.scrollTop - listTop);
+    const viewH = Math.max(320, body.clientHeight || 600);
+    const viewBot = viewTop + viewH;
+    const overscan = 420;
+    const loY = Math.max(0, viewTop - overscan);
+    const hiY = viewBot + overscan;
+    let lo = 0, hi = rows.length - 1;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (offsets[mid + 1] <= loY) lo = mid + 1; else hi = mid; }
+    const start = lo;
+    hi = rows.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (offsets[mid] < hiY) lo = mid + 1; else hi = mid; }
+    const end = Math.min(rows.length, Math.max(start + 1, lo));
+    const padTop = offsets[start];
+    const padBot = Math.max(0, totalH - offsets[end]);
+    topEl.style.height = `${padTop}px`;
+    botEl.style.height = `${padBot}px`;
+
+    const winSig = `${start}:${end}:` + rows.slice(start, end).map(r => r.kind === 'head' ? `H${r.key}` : `${r.kind[0]}${r.n.id}`).join(',');
+    if (virtBody.dataset.winSig !== winSig) {
+      virtBody.dataset.winSig = winSig;
+      let html = '';
+      for (let i = start; i < end; i++) {
+        const row = rows[i];
+        if (row.kind === 'head') {
+          html += `<div class="micro-code mono pw-group-head">${row.title} (${row.count})</div>`;
+        } else {
+          const f = pwRowFields(row);
+          html += `<div class="power-row" data-pw-node="${row.n.id}">
+            <div class="power-row-main">
+              <div class="power-row-name"><span class="tier-chip" data-pf="tier" style="color:${f.tierColor};">${f.tierCode}</span><span data-pf="title">${esc(f.title)}</span><span data-pf="badge" class="${f.badgeCls}"${f.badge ? '' : ' style="display:none;"'}>${esc(f.badge)}</span></div>
+              <div class="sub" data-pf="sub1">${esc(f.sub1)}</div>
+              <div class="sub" data-pf="sub2"${f.sub2 ? '' : ' style="display:none;"'}>${esc(f.sub2)}</div>
+            </div>
+            <div class="power-row-val mono" data-pf="val" style="color:${f.valColor};">${f.val}</div>
+          </div>`;
+        }
+      }
+      virtBody.innerHTML = html;
+      return;
+    }
+    if (!force) {
+      // Same visible slice -> update only changed text/styles in place
+    }
+    const children = virtBody.children;
+    for (let i = start, ci = 0; i < end && ci < children.length; i++, ci++) {
+      const row = rows[i];
+      if (row.kind === 'head') continue;
+      const el = children[ci];
+      const f = pwRowFields(row);
+      const q = k => el.querySelector(`[data-pf="${k}"]`);
+      const tierEl = q('tier');
+      if (tierEl) { if (tierEl.textContent !== f.tierCode) tierEl.textContent = f.tierCode; if (tierEl.style.color !== f.tierColor) tierEl.style.color = f.tierColor; }
+      const titleEl = q('title');
+      if (titleEl && titleEl.textContent !== f.title) titleEl.textContent = f.title;
+      const badgeEl = q('badge');
+      if (badgeEl) {
+        if (badgeEl.textContent !== f.badge) badgeEl.textContent = f.badge;
+        if (badgeEl.className !== f.badgeCls) badgeEl.className = f.badgeCls;
+        const disp = f.badge ? '' : 'none';
+        if (badgeEl.style.display !== disp) badgeEl.style.display = disp;
+      }
+      const sub1El = q('sub1');
+      if (sub1El && sub1El.textContent !== f.sub1) sub1El.textContent = f.sub1;
+      const sub2El = q('sub2');
+      if (sub2El) {
+        if (sub2El.textContent !== f.sub2) sub2El.textContent = f.sub2;
+        const disp = f.sub2 ? '' : 'none';
+        if (sub2El.style.display !== disp) sub2El.style.display = disp;
+      }
+      const valEl = q('val');
+      if (valEl) {
+        if (valEl.textContent !== f.val) valEl.textContent = f.val;
+        if (valEl.style.color !== f.valColor) valEl.style.color = f.valColor;
+      }
+    }
+  }
+
   function updatePowerSheetInPlace(force = false) {
     if (!snap || sheetKind !== 'power') return;
     const setTxt = (id, txt) => { const el = document.getElementById(id); if (el && el.textContent !== txt) el.textContent = txt; };
@@ -1925,56 +2109,97 @@
 
     const allNodes = [...nodesById.values()];
     const storNodes = allNodes.filter(n => isStorageMach(catalog.machines[n.mIdx]));
-    const genNodes = allNodes.filter(n => !isStorageMach(catalog.machines[n.mIdx]) && (n.euFlow > 0.1 || catalog.recipes[n.rIdx]?.eu<0)).sort((a, b) => b.euFlow - a.euFlow);
+    const genNodes = allNodes.filter(n => !isStorageMach(catalog.machines[n.mIdx]) && (n.euFlow > 0.1 || catalog.recipes[n.rIdx]?.eu < 0)).sort((a, b) => b.euFlow - a.euFlow);
     const loadNodes = allNodes.filter(n => !isStorageMach(catalog.machines[n.mIdx]) && n.vTier >= 2 && (n.euFlow < -0.1 || n.status === 4)).sort((a, b) => a.euFlow - b.euFlow);
-    const listKey = [storNodes.map(n => `${n.id}:${n.stack}:${n.batLvl}`).join(','), genNodes.map(n => `${n.id}:${n.mode}:${n.status}:${Math.round(n.euFlow)}:${Math.round(n.localEu)}`).join(','), loadNodes.map(n => `${n.id}:${Math.round(n.euFlow)}:${n.status}:${Math.round(n.localEu)}`).join(',')].join('|');
+
+    // Generator group & load statistics summary
+    const statsBox = document.getElementById('pwGenStatsBox');
+    if (statsBox) {
+      if (!genNodes.length) {
+        statsBox.style.display = 'none';
+      } else {
+        const gMap = new Map();
+        for (const n of genNodes) {
+          const m = catalog.machines[n.mIdx];
+          const r = catalog.recipes[n.rIdx];
+          const k = `${m.id}|${r ? r.id : ''}`;
+          let g = gMap.get(k);
+          if (!g) { g = { name: m.name, rName: r ? r.name : '未选配方', units: 0, stacks: 0, flow: 0, rated: 0, run: 0, idle: 0, warn: 0 }; gMap.set(k, g); }
+          g.units++; g.stacks += (n.stack || 1); g.flow += Math.max(0, n.euFlow); g.rated += (n.rated || 0);
+          if (n.status === 1) g.run++; else if (n.status >= 2 && n.status <= 6) g.warn++; else g.idle++;
+        }
+        const gArr = [...gMap.values()].sort((a, b) => b.rated - a.rated || b.flow - a.flow);
+        const sHtml = `<div class="micro-code mono">GENERATOR LOAD // 发电机分组与负载统计 (${gArr.length} 类)</div>` +
+          gArr.map(g => {
+            const pct = g.rated > 0 ? Math.min(100, Math.round((g.flow / g.rated) * 100)) : 0;
+            return `<div class="pw-gen-stat">
+              <div class="card-row" style="gap:6px;">
+                <span style="font-size:11.5px;font-weight:800;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(g.name)} <span class="sub">· ${esc(g.rName)}</span></span>
+                <span class="mono tnum" style="font-size:11px;flex-shrink:0;">${fmtEu(g.flow)} / ${fmtEu(g.rated)} EU/t (${pct}%)</span>
+              </div>
+              <div class="bar-track" style="height:4px;margin:2px 0;"><div class="bar-fill" style="width:${pct}%;background:${pct > 90 ? 'var(--warn)' : 'var(--ok)'};"></div></div>
+              <div class="sub mono">${g.units} 组（堆叠 ×${g.stacks}） · 运行 ${g.run} · 待机 ${g.idle}${g.warn ? ` · 异常 ${g.warn}` : ''}</div>
+            </div>`;
+          }).join('');
+        statsBox.style.display = '';
+        if (statsBox.dataset.html !== sHtml) { statsBox.dataset.html = sHtml; statsBox.innerHTML = sHtml; }
+      }
+    }
+
+    const mergeRows = (kind, arr) => {
+      if (!__pwGroupSimilar) return arr.map(n => ({ kind, n, merged: false }));
+      const map = new Map();
+      for (const n of arr) {
+        const key = `${n.mIdx}|${n.vTier}|${n.rIdx}|${kind === 'gen' ? n.mode : 0}`;
+        let g = map.get(key);
+        if (!g) {
+          g = { kind, n, merged: true, count: 0, totalStack: 0, sumEuFlow: 0, sumRated: 0, sumLocalEu: 0, sumLocalCap: 0, runCnt: 0, warnCnt: 0 };
+          map.set(key, g);
+        }
+        g.count++; g.totalStack += (n.stack || 1); g.sumEuFlow += n.euFlow; g.sumRated += (n.rated || 0);
+        g.sumLocalEu += n.localEu; g.sumLocalCap += n.localEuCap;
+        if (n.status === 1) g.runCnt++;
+        if (kind === 'load' ? n.status === 4 : (n.status >= 2 && n.status <= 6)) g.warnCnt++;
+      }
+      return [...map.values()].sort((a, b) => kind === 'gen' ? b.sumEuFlow - a.sumEuFlow : (kind === 'load' ? a.sumEuFlow - b.sumEuFlow : b.totalStack - a.totalStack));
+    };
+
+    const rows = [];
+    const offsets = [0];
+    const groupOffsets = {};
+    const pushGroup = (key, title, arr) => {
+      if (!arr.length) return;
+      const merged = mergeRows(key, arr);
+      groupOffsets[key] = offsets[offsets.length - 1];
+      rows.push({ kind: 'head', key, title, count: __pwGroupSimilar ? `${merged.length}类/${arr.length}组` : arr.length });
+      offsets.push(offsets[offsets.length - 1] + PW_HEAD_H + PW_GAP);
+      for (const r of merged) {
+        rows.push(r);
+        offsets.push(offsets[offsets.length - 1] + PW_ROW_H + PW_GAP);
+      }
+    };
+    pushGroup('stor', 'STORAGE // 公共储能建筑', storNodes);
+    pushGroup('gen', 'GENERATORS // 发电机组', genNodes);
+    pushGroup('load', 'CONSUMERS // 耗电与欠压节点', loadNodes);
+    __pwVirt = { rows, offsets, totalH: offsets[offsets.length - 1], groupOffsets };
+
+    const jumpBar = document.getElementById('pwGroupJump');
+    if (jumpBar) {
+      const jSig = `${__pwGroupSimilar ? 1 : 0}:${storNodes.length}:${genNodes.length}:${loadNodes.length}`;
+      if (jumpBar.dataset.sig !== jSig) {
+        jumpBar.dataset.sig = jSig;
+        jumpBar.innerHTML = [
+          `<button type="button" class="chip ${__pwGroupSimilar ? 'active' : ''}" data-pw-merge="1">合并同类: ${__pwGroupSimilar ? '开' : '关'}</button>`,
+          storNodes.length ? `<button type="button" class="chip" data-pw-jump="stor">储能 ${storNodes.length}</button>` : '',
+          genNodes.length ? `<button type="button" class="chip" data-pw-jump="gen">发电 ${genNodes.length}</button>` : '',
+          loadNodes.length ? `<button type="button" class="chip" data-pw-jump="load">耗电 ${loadNodes.length}</button>` : '',
+        ].join('');
+      }
+    }
+    const listKey = `${__pwGroupSimilar ? 1 : 0}:${storNodes.length}:${genNodes.length}:${loadNodes.length}:${snap.tick || ''}`;
     if (!force && listKey === __lastPowerListKey) return;
     __lastPowerListKey = listKey;
-
-    const listBox = document.getElementById('pwListBox');
-    if (!listBox) return;
-    const renderGroup = (title, arr, fn) => arr.length ? `<div class="micro-code mono" style="padding-top:4px;">${title} (${arr.length})</div>${arr.map(fn).join('')}` : '';
-    const html =
-      renderGroup('STORAGE // 公共储能建筑', storNodes, n => {
-        const m = catalog.machines[n.mIdx];
-        const tObj = catalog.tiers[n.vTier];
-        return `<div class="power-row" data-pw-node="${n.id}">
-          <div class="power-row-main">
-            <div class="power-row-name"><span class="tier-chip" style="color:${tObj?.color};">${tObj?.code}</span><span>${esc(m.name)} #${n.id}</span><span class="tag mono">×${n.stack}</span></div>
-            <div class="sub">${STOR_SLOT_LABELS[n.batLvl] || STOR_SLOT_LABELS[0]} · ${ZONE_NAMES[n.zone]}</div>
-          </div>
-          <div class="power-row-val mono" style="color:#38bdf8;">并网中</div>
-        </div>`;
-      }) +
-      renderGroup('GENERATORS // 发电机组', genNodes, n => {
-        const m = catalog.machines[n.mIdx];
-        const tObj = catalog.tiers[n.vTier];
-        const pct = n.localEuCap > 0 ? Math.round((n.localEu / n.localEuCap) * 100) : 0;
-        return `<div class="power-row" data-pw-node="${n.id}">
-          <div class="power-row-main">
-            <div class="power-row-name"><span class="tier-chip" style="color:${tObj?.color};">${tObj?.code}</span><span>${esc(m.name)} #${n.id}</span>${n.stack > 1 ? `<span class="tag mono">×${n.stack}</span>` : ''}</div>
-            <div class="sub">${m.id==='fission_reactor'?FISSION_MODES[n.mode]?.name+' · ':''}${esc(machineStatus(n))}</div>
-            <div class="sub">节点缓存 ${fmtEu(n.localEu)}/${fmtEu(n.localEuCap)} EU (${pct}%)</div>
-          </div>
-          <div class="power-row-val mono" style="color:var(--ok);">+${fmtEu(n.euFlow)} EU/t</div>
-        </div>`;
-      }) +
-      renderGroup('CONSUMERS // 耗电与欠压节点', loadNodes, n => {
-        const m = catalog.machines[n.mIdx];
-        const tObj = catalog.tiers[n.vTier];
-        const pct = n.localEuCap > 0 ? Math.round((n.localEu / n.localEuCap) * 100) : 0;
-        return `<div class="power-row" data-pw-node="${n.id}">
-          <div class="power-row-main">
-            <div class="power-row-name"><span class="tier-chip" style="color:${tObj?.color};">${tObj?.code}</span><span>${esc(m.name)} #${n.id}</span>${n.status === 4 ? '<span class="tag warn">欠压</span>' : ''}</div>
-            <div class="sub">本地电池箱 ${fmtEu(n.localEu)}/${fmtEu(n.localEuCap)} EU (${pct}%) · ${BAT_SLOT_LABELS[n.batLvl] || ''}</div>
-          </div>
-          <div class="power-row-val mono" style="color:${n.status === 4 ? 'var(--err)' : 'var(--fg)'};">${fmtEu(n.euFlow)} EU/t</div>
-        </div>`;
-      }) || '<div class="sub" style="padding:10px 0;">当前尚未部署 LV 及以上电力节点。建造蒸汽涡轮/燃气轮机与电池箱后即可在此总览全厂电网。</div>';
-    listBox.innerHTML = html;
-    listBox.querySelectorAll('[data-pw-node]').forEach(el => {
-      el.onclick = () => openNodeSheet(Number(el.dataset.pwNode));
-    });
+    renderPowerWindow(force);
   }
 
   /* ---------- Build Picker Sheet ---------- */
@@ -3633,7 +3858,200 @@
     revealSheet();
   }
 
-  /* ---------- TAB 2: Production Lines Overview ---------- */
+  /* ---------- TAB 2: Production Lines Overview (Virtualized) ---------- */
+  let __linesFiltered = [];
+  const LINE_CARD_H = 78;
+
+  function lineCardFields(n) {
+    const m = catalog.machines[n.mIdx];
+    const r = n.activeIdx >= 0 ? catalog.recipes[n.activeIdx] : null;
+    const tObj = catalog.tiers[Math.min(n.vTier, catalog.tiers.length - 1)];
+    const bItem = n.bItem >= 0 ? catalog.items[n.bItem] : null;
+    const stCol = n.status === 1 ? 'var(--ok)' : (n.status >= 2 && n.status <= 6 ? 'var(--warn)' : 'var(--muted)');
+    const borderCol = n.status === 2 || n.status === 5 || n.status === 6 ? 'var(--err)' : (n.status === 3 || n.status === 4 ? 'var(--warn)' : (n.status === 1 ? 'var(--ok)' : 'var(--line)'));
+    const ord = (n.oreAuto || n.cpu || n.order >= 0) ? orderLabel(n) : '';
+    return {
+      m, tObj, stCol, borderCol,
+      title: `${m.name}${n.stack > 1 ? ' x' + n.stack : ''}`,
+      sub: `${r ? r.name : '未选配方'} · ${ZONE_NAMES[n.zone]} (${n.x},${n.y})`,
+      ord,
+      st: machineStatus(n).slice(0, 4),
+      rate: bItem && [2, 3].includes(n.status) ? (n.status === 2 ? '缺 ' : '满 ') + bItem.name : fmt(n.cps) + '/s',
+      me: !!n.cpu,
+    };
+  }
+
+  function renderLinesWindow() {
+    const box = document.getElementById('linesList');
+    if (!box) return;
+    const scroller = box.closest('.scroll-view');
+    if (!scroller) return;
+    if (!box.dataset.lineBound) {
+      box.dataset.lineBound = '1';
+      box.onclick = e => {
+        const gb = e.target.closest('[data-grp-batch]');
+        if (gb) {
+          e.stopPropagation();
+          const [zStr, mId, enStr] = gb.dataset.grpBatch.split('|');
+          const res = bridgeCall('craft', 'batchEnable', `${zStr}|${mId}`, Number(enStr));
+          toast(res.msg, res.ok ? 'ok' : 'err');
+          if (res.ok) pollSnapshot();
+          return;
+        }
+        const gt = e.target.closest('[data-grp-toggle]');
+        if (gt) {
+          e.stopPropagation();
+          const gk = gt.dataset.grpToggle;
+          if (__lineExpandedGroups.has(gk)) __lineExpandedGroups.delete(gk);
+          else __lineExpandedGroups.add(gk);
+          renderLines();
+          return;
+        }
+        const loc = e.target.closest('[data-locate-node]');
+        if (loc) {
+          e.stopPropagation();
+          const n = nodesById.get(parseInt(loc.dataset.locateNode, 10));
+          if (!n) return;
+          currentZone = n.zone;
+          selectedNodeId = n.id;
+          syncZoneTabs();
+          switchTab('grid');
+          GTGrid.focusNode(n, catalog.machines[n.mIdx]);
+          return;
+        }
+        const card = e.target.closest('[data-line-node]');
+        if (card) {
+          const n = nodesById.get(parseInt(card.dataset.lineNode, 10));
+          if (!n) return;
+          currentZone = n.zone;
+          syncZoneTabs();
+          switchTab('grid');
+          GTGrid.focusNode(n, catalog.machines[n.mIdx]);
+          openNodeSheet(n.id);
+        }
+      };
+      let lineRaf = 0;
+      scroller.addEventListener('scroll', () => {
+        if (currentTab !== 'lines' || lineRaf) return;
+        lineRaf = requestAnimationFrame(() => { lineRaf = 0; renderLinesWindow(); });
+      }, { passive: true });
+      window.addEventListener('resize', () => {
+        if (currentTab === 'lines') renderLinesWindow();
+      }, { passive: true });
+    }
+
+    const all = __linesFiltered;
+    if (all.length === 0) {
+      if (box.dataset.winSig !== 'empty') {
+        box.dataset.winSig = 'empty';
+        box.innerHTML = `<div class="card" style="grid-column:1 / -1;"><div class="sub" style="text-align:center;padding:18px;">当前筛选下无机器记录</div></div>`;
+      }
+      return;
+    }
+
+    const cs = getComputedStyle(box);
+    const colsRaw = cs.gridTemplateColumns;
+    const cols = Math.max(1, colsRaw && colsRaw !== 'none' ? colsRaw.split(/\s+/).filter(Boolean).length : 1);
+    const rowGap = parseFloat(cs.rowGap) || 6;
+    const rowStep = LINE_CARD_H + rowGap;
+    const totalRows = Math.ceil(all.length / cols);
+    const listTop = Math.max(0, box.offsetTop - scroller.offsetTop);
+    const viewTop = Math.max(0, scroller.scrollTop - listTop);
+    const viewH = Math.max(360, scroller.clientHeight || 640);
+    const startRow = Math.max(0, Math.floor(viewTop / rowStep) - 2);
+    const endRow = Math.min(totalRows, Math.ceil((viewTop + viewH) / rowStep) + 3);
+    const startIdx = startRow * cols;
+    const endIdx = Math.min(all.length, endRow * cols);
+    const topH = startRow * rowStep;
+    const botH = Math.max(0, (totalRows - endRow) * rowStep);
+
+    const winSig = `${cols}:${startIdx}:${endIdx}:` + all.slice(startIdx, endIdx).map(it => it.__grp ? `G${it.key}:${it.exp ? 1 : 0}` : it.id).join(',');
+    const topSp = box.querySelector('[data-line-sp="top"]');
+    const botSp = box.querySelector('[data-line-sp="bot"]');
+    if (box.dataset.winSig !== winSig || !topSp || !botSp) {
+      box.dataset.winSig = winSig;
+      let html = `<div data-line-sp="top" style="grid-column:1 / -1;height:${topH}px;${topH > 0 ? '' : 'display:none;'}"></div>`;
+      for (let i = startIdx; i < endIdx; i++) {
+        const item = all[i];
+        if (item.__grp) {
+          const m = catalog.machines[item.mIdx];
+          const tObj = catalog.tiers[Math.min(item.maxTier, catalog.tiers.length - 1)];
+          html += `<div class="card line-card line-group-card" data-grp-toggle="${esc(item.key)}" style="padding:8px 10px;border-left:3px solid ${item.warn ? 'var(--warn)' : 'var(--accent)'};">
+            <div class="card-row">
+              <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+                <img class="machine-thumb sm" src="${GTSprites.getMachineThumbUrl(m, tObj.color)}" alt="" />
+                <div style="min-width:0;">
+                  <div class="card-title line-ellipsis" style="font-size:12.5px;">${item.exp ? '▾ ' : '▸ '}${esc(m.name)}（${item.count} 组 · ×${item.stacks}）</div>
+                  <div class="sub line-ellipsis">${ZONE_NAMES[item.zone]} · 运行 ${item.run} · 停用 ${item.off}${item.warn ? ` · 异常 ${item.warn}` : ''}</div>
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
+                <button type="button" class="btn sm" data-grp-batch="${item.zone}|${esc(m.id)}|1">启</button>
+                <button type="button" class="btn sm danger" data-grp-batch="${item.zone}|${esc(m.id)}|0">停</button>
+              </div>
+            </div>
+          </div>`;
+          continue;
+        }
+        const n = item;
+        const f = lineCardFields(n);
+        html += `<div class="card tappable line-card" data-line-node="${n.id}" style="padding:8px 10px;border-left:3px solid ${f.borderCol};">
+          <div class="card-row">
+            <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+              <img class="machine-thumb sm" data-lf-img src="${GTSprites.getMachineThumbUrl(f.m, f.tObj.color)}" alt="" />
+              <div style="min-width:0;">
+                <div style="display:flex;align-items:center;gap:5px;flex-wrap:nowrap;overflow:hidden;">
+                  <span class="card-title line-ellipsis" data-lf-title style="font-size:12.5px;">${esc(f.title)}</span>
+                  <span class="tier-chip" data-lf-tier style="color:${f.tObj.color};flex-shrink:0;">${f.tObj.code}</span>
+                  <span class="tag active mono" data-lf-me style="flex-shrink:0;${f.me ? '' : 'display:none;'}">ME</span>
+                </div>
+                <div class="sub line-ellipsis" data-lf-sub>${esc(f.sub)}</div>
+                <div class="sub line-ellipsis" data-lf-ord style="${f.ord ? '' : 'display:none;'}">${esc(f.ord)}</div>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+              <div style="text-align:right;flex-shrink:0;" class="tnum">
+                <div data-lf-st style="font-size:11px;font-weight:800;color:${f.stCol};">${f.st}</div>
+                <div class="sub mono" data-lf-rate style="font-size:10.5px;">${esc(f.rate)}</div>
+              </div>
+              <button type="button" class="btn sm line-locate-btn" data-locate-node="${n.id}" title="在工厂画布中定位">定位</button>
+            </div>
+          </div>
+        </div>`;
+      }
+      html += `<div data-line-sp="bot" style="grid-column:1 / -1;height:${botH}px;${botH > 0 ? '' : 'display:none;'}"></div>`;
+      box.innerHTML = html;
+      return;
+    }
+
+    topSp.style.height = `${topH}px`;
+    topSp.style.display = topH > 0 ? '' : 'none';
+    botSp.style.height = `${botH}px`;
+    botSp.style.display = botH > 0 ? '' : 'none';
+
+    // Same visible slice -> update only changed fields in place by node ID
+    const children = box.children;
+    for (let i = startIdx, ci = 1; i < endIdx && ci < children.length - 1; i++, ci++) {
+      const item = all[i];
+      if (item.__grp) continue;
+      const n = item;
+      const el = children[ci];
+      const f = lineCardFields(n);
+      if (el.style.borderLeftColor !== f.borderCol) el.style.borderLeftColor = f.borderCol;
+      const tEl = el.querySelector('[data-lf-title]'); if (tEl && tEl.textContent !== f.title) tEl.textContent = f.title;
+      const tierEl = el.querySelector('[data-lf-tier]');
+      if (tierEl) { if (tierEl.textContent !== f.tObj.code) tierEl.textContent = f.tObj.code; if (tierEl.style.color !== f.tObj.color) tierEl.style.color = f.tObj.color; }
+      const meEl = el.querySelector('[data-lf-me]');
+      if (meEl) { const d = f.me ? '' : 'none'; if (meEl.style.display !== d) meEl.style.display = d; }
+      const subEl = el.querySelector('[data-lf-sub]'); if (subEl && subEl.textContent !== f.sub) subEl.textContent = f.sub;
+      const ordEl = el.querySelector('[data-lf-ord]');
+      if (ordEl) { if (ordEl.textContent !== f.ord) ordEl.textContent = f.ord; const d = f.ord ? '' : 'none'; if (ordEl.style.display !== d) ordEl.style.display = d; }
+      const stEl = el.querySelector('[data-lf-st]');
+      if (stEl) { if (stEl.textContent !== f.st) stEl.textContent = f.st; if (stEl.style.color !== f.stCol) stEl.style.color = f.stCol; }
+      const rateEl = el.querySelector('[data-lf-rate]'); if (rateEl && rateEl.textContent !== f.rate) rateEl.textContent = f.rate;
+    }
+  }
+
   function renderLines() {
     if (!snap) return;
     const fBox = document.getElementById('lineFilters');
@@ -3646,88 +4064,73 @@
     fBox.querySelectorAll('[data-lf]').forEach(b => b.classList.toggle('active', b.dataset.lf === lineFilter));
 
     const lq = lineQuery.trim().toLowerCase();
-    const all = [...nodesById.values()].filter(n => {
-      if (lineFilter === 'oreAuto' && !n.oreAuto) return false;
-      if (lineFilter === 'orders' && !(n.cpu || n.order >= 0)) return false;
-      else if (lineFilter === 'alert' && !(n.en && n.status >= 2 && n.status <= 6)) return false;
-      else if (!['all', 'orders', 'alert','oreAuto'].includes(lineFilter)) {
+    let runCnt = 0, warnCnt = 0;
+    const tokens = lq ? lq.split(/\s+/) : null;
+    const all = [];
+    for (const n of nodesById.values()) {
+      if (lineFilter === 'oreAuto' && !n.oreAuto) continue;
+      if (lineFilter === 'orders' && !(n.cpu || n.order >= 0)) continue;
+      else if (lineFilter === 'alert' && !(n.en && n.status >= 2 && n.status <= 6)) continue;
+      else if (!['all', 'orders', 'alert', 'oreAuto'].includes(lineFilter)) {
         const r = n.activeIdx >= 0 ? catalog.recipes[n.activeIdx] : null;
-        if (!r || r.line !== lineFilter) return false;
+        if (!r || r.line !== lineFilter) continue;
       }
-      if (lq) {
+      if (tokens) {
         const m = catalog.machines[n.mIdx];
         const r = n.activeIdx >= 0 ? catalog.recipes[n.activeIdx] : null;
         const outs = r ? Object.keys(r.out).map(id => catalog.itemById[id]?.name || '').join(' ') : '';
         const ins = r ? Object.keys(r.in).map(id => catalog.itemById[id]?.name || '').join(' ') : '';
         const hay = `${m.name} ${m.id} ${ZONE_NAMES[n.zone]} ${r ? r.name : ''} ${outs} ${ins}`.toLowerCase();
-        const feeds=n.oreAuto?catalog.recipes.filter(x=>x.oreStage===n.oreStage && x.machines.includes(m.id) && supports(x,effectiveTierOf(n, m)) && !n.pullBlock.includes(x.oreFeed)).map(x=>catalog.itemById[x.oreFeed]?.name).join(' '):'';
-        const terms=[hay,feeds,n.oreAuto?oreLabels[n.oreStage]:''].join(' ').toLowerCase();
-        if (!lq.split(/\s+/).every(k=>/^#\d+$/.test(k)?Number(k.slice(1))===n.id:terms.includes(k))) return false;
+        const feeds = n.oreAuto ? catalog.recipes.filter(x => x.oreStage === n.oreStage && x.machines.includes(m.id) && supports(x, effectiveTierOf(n, m)) && !n.pullBlock.includes(x.oreFeed)).map(x => catalog.itemById[x.oreFeed]?.name).join(' ') : '';
+        const terms = [hay, feeds, n.oreAuto ? oreLabels[n.oreStage] : ''].join(' ').toLowerCase();
+        if (!tokens.every(k => /^#\d+$/.test(k) ? Number(k.slice(1)) === n.id : terms.includes(k))) continue;
       }
-      return true;
-    });
+      all.push(n);
+      if (n.status === 1) runCnt++;
+      if (n.en && n.status >= 2 && n.status <= 6) warnCnt++;
+    }
+    const foldBtn = document.getElementById('lineFoldBtn');
+    if (foldBtn && !foldBtn.dataset.bound) {
+      foldBtn.dataset.bound = '1';
+      foldBtn.onclick = () => { __lineFoldMode = !__lineFoldMode; foldBtn.classList.toggle('active', __lineFoldMode); renderLines(); };
+      const zSel = document.getElementById('lineZoneSel');
+      const runBatch = on => {
+        const z = zSel ? Number(zSel.value) : -1;
+        const res = bridgeCall('craft', 'batchEnable', `${z}|`, on ? 1 : 0);
+        toast(res.msg, res.ok ? 'ok' : 'err');
+        if (res.ok) pollSnapshot();
+      };
+      const onB = document.getElementById('lineBatchOnBtn');
+      const offB = document.getElementById('lineBatchOffBtn');
+      if (onB) onB.onclick = () => runBatch(true);
+      if (offB) offB.onclick = () => runBatch(false);
+    }
+    if (foldBtn) foldBtn.classList.toggle('active', __lineFoldMode);
 
-    const box = document.getElementById('linesList');
-    const summaryTxt = `共 ${all.length} 台　运行 ${all.filter(n=>n.status===1).length}　异常 ${all.filter(n=>n.en&&n.status>=2&&n.status<=6).length}`;
+    if (__lineFoldMode) {
+      const grpMap = new Map();
+      for (const n of all) {
+        const gk = `${n.zone}|${n.mIdx}`;
+        let g = grpMap.get(gk);
+        if (!g) { g = { __grp: true, key: gk, zone: n.zone, mIdx: n.mIdx, maxTier: n.vTier, count: 0, stacks: 0, run: 0, off: 0, warn: 0, nodes: [], exp: __lineExpandedGroups.has(gk) }; grpMap.set(gk, g); }
+        g.count++; g.stacks += (n.stack || 1); g.maxTier = Math.max(g.maxTier, n.vTier);
+        if (!n.en) g.off++; else if (n.status === 1) g.run++; else if (n.status >= 2 && n.status <= 6) g.warn++;
+        if (g.exp) g.nodes.push(n);
+      }
+      const flat = [];
+      for (const g of grpMap.values()) {
+        flat.push(g);
+        if (g.exp) for (const n of g.nodes) flat.push(n);
+      }
+      __linesFiltered = flat;
+    } else {
+      __linesFiltered = all;
+    }
+
+    const summaryTxt = `共 ${all.length} 台　运行 ${runCnt}　异常 ${warnCnt}`;
     const sumEl = document.getElementById('lineSummary');
     if (sumEl.textContent !== summaryTxt) sumEl.textContent = summaryTxt;
-    const html = all.length === 0
-      ? `<div class="card"><div class="sub" style="text-align:center;padding:18px;">当前筛选下无机器记录</div></div>`
-      : all.map(n => {
-      const m = catalog.machines[n.mIdx];
-      const r = n.activeIdx >= 0 ? catalog.recipes[n.activeIdx] : null;
-      const tObj = catalog.tiers[Math.min(n.vTier, catalog.tiers.length - 1)];
-      const bItem = n.bItem >= 0 ? catalog.items[n.bItem] : null;
-      const stCol = n.status === 1 ? 'var(--ok)' : (n.status >= 2 && n.status <= 6 ? 'var(--warn)' : 'var(--muted)');
-      const borderCol = n.status === 2 || n.status === 5 || n.status === 6 ? 'var(--err)' : (n.status === 3 || n.status === 4 ? 'var(--warn)' : (n.status === 1 ? 'var(--ok)' : 'var(--line)'));
-      return `<div class="card tappable" data-line-node="${n.id}" style="padding:8px 10px;border-left:3px solid ${borderCol};">
-        <div class="card-row">
-          <div style="display:flex;align-items:center;gap:8px;min-width:0;">
-            <img class="machine-thumb sm" src="${GTSprites.getMachineThumbUrl(m, tObj.color)}" alt="" />
-            <div style="min-width:0;">
-              <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
-                <span class="card-title" style="font-size:12.5px;">${esc(m.name)}${n.stack > 1 ? ' x' + n.stack : ''}</span>
-                <span class="tier-chip" style="color:${tObj.color};">${tObj.code}</span>
-                ${n.cpu ? '<span class="tag active mono">ME</span>' : ''}
-              </div>
-              <div class="sub">${r ? esc(r.name) : '未选配方'} · ${ZONE_NAMES[n.zone]} (${n.x},${n.y})</div>
-              ${n.oreAuto||n.cpu||n.order>=0?`<div class="sub">${esc(orderLabel(n))}</div>`:''}
-            </div>
-          </div>
-          <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
-            <div style="text-align:right;flex-shrink:0;" class="tnum">
-              <div style="font-size:11px;font-weight:800;color:${stCol};">${machineStatus(n).slice(0,4)}</div>
-              <div class="sub mono" style="font-size:10.5px;">${bItem && [2,3].includes(n.status) ? (n.status===2?'缺 ':'满 ') + esc(bItem.name) : fmt(n.cps) + '/s'}</div>
-            </div>
-            <button type="button" class="btn sm line-locate-btn" data-locate-node="${n.id}" title="在工厂画布中定位">定位</button>
-          </div>
-        </div>
-      </div>`;
-    }).join('');
-    if (box.dataset.lastHtml === html) return;
-    box.dataset.lastHtml = html;
-    box.innerHTML = html;
-
-    box.querySelectorAll('[data-locate-node]').forEach(btn => btn.onclick = e => {
-      e.stopPropagation();
-      const n = nodesById.get(parseInt(btn.dataset.locateNode, 10));
-      if (!n) return;
-      currentZone = n.zone;
-      selectedNodeId = n.id;
-      syncZoneTabs();
-      switchTab('grid');
-      GTGrid.focusNode(n, catalog.machines[n.mIdx]);
-    });
-    box.querySelectorAll('[data-line-node]').forEach(el => el.onclick = e => {
-      if (e.target.closest('[data-locate-node]')) return;
-      const n = nodesById.get(parseInt(el.dataset.lineNode, 10));
-      if (!n) return;
-      currentZone = n.zone;
-      syncZoneTabs();
-      switchTab('grid');
-      GTGrid.focusNode(n, catalog.machines[n.mIdx]);
-      openNodeSheet(n.id);
-    });
+    renderLinesWindow();
   }
 
   /* ---------- TAB 3: ME Storage Network ---------- */
@@ -5608,6 +6011,25 @@
       GTGrid.setShowFlows(next);
       document.getElementById('flowToggleBtn').textContent = next ? '物流示意: 开' : '物流示意: 关';
     };
+    const lowPerfBtn = document.getElementById('lowPerfBtn');
+    const syncLowPerfUi = () => {
+      GTGrid.setLowPerf(__lowPerfMode);
+      if (lowPerfBtn) {
+        lowPerfBtn.textContent = __lowPerfMode ? '低性能: 开' : '低性能: 关';
+        lowPerfBtn.classList.toggle('active', __lowPerfMode);
+      }
+      const fb = document.getElementById('flowToggleBtn');
+      if (fb) fb.textContent = GTGrid.getShowFlows() ? '物流示意: 开' : '物流示意: 关';
+    };
+    if (lowPerfBtn) {
+      lowPerfBtn.onclick = () => {
+        __lowPerfMode = !__lowPerfMode;
+        try { localStorage.setItem('gtnh_low_perf', __lowPerfMode ? '1' : '0'); } catch {}
+        syncLowPerfUi();
+        toast(__lowPerfMode ? '已开启低性能模式（1x分辨率/动态降频）' : '已恢复标准渲染频率', 'accent');
+      };
+    }
+    syncLowPerfUi();
     document.getElementById('openBuildBtn').onclick = () => openBuildSheet();
     document.getElementById('cancelBrushBtn').onclick = clearBrush;
     document.getElementById('confirmTile').onclick = () => {
@@ -5852,12 +6274,30 @@
       startTutorial(false);
     }
 
-    setInterval(() => { if (!document.hidden) pollSnapshot(); }, 350);
+    let pollTimer = 0;
+    const nextPollMs = () => {
+      let base = __lowPerfMode ? 900 : 350;
+      if (currentTab === 'grid' && !sheetKind && nodesById.size > 1000) base = __lowPerfMode ? 1200 : 500;
+      if ((snap && snap.tickUs > 15000) || __lastPollCostMs > 40) base = Math.round(base * 1.5);
+      return Math.min(2000, Math.max(350, base));
+    };
+    const schedulePoll = () => {
+      clearTimeout(pollTimer);
+      pollTimer = setTimeout(() => {
+        if (!document.hidden) pollSnapshot();
+        schedulePoll();
+      }, nextPollMs());
+    };
+    schedulePoll();
     let lastDraw = 0;
     const raf = (now) => {
-      if (currentTab === 'grid' && !sheetKind && (touchActive || now-lastDraw >= 32)) {
-        lastDraw = now;
-        GTGrid.draw(now);
+      if (currentTab === 'grid' && !sheetKind) {
+        const pausedIdle = !touchActive && snap && snap.paused;
+        const minGap = pausedIdle ? 250 : (__lowPerfMode ? (touchActive ? 32 : 66) : (touchActive ? 0 : 32));
+        if (now - lastDraw >= minGap) {
+          lastDraw = now;
+          GTGrid.draw(now);
+        }
       } else if (currentTab !== 'grid' || sheetKind) {
         hideGridTooltip();
       }

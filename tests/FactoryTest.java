@@ -416,6 +416,34 @@ public final class FactoryTest {
         ok(s.placeMachine(1,39,39,"bender","r_plate_iron",3));
         fail(s.placeMachine(1,40,39,"bender","r_plate_iron",3));
         reload();eq(s.nodes.get(0).x,39);eq(s.nodes.get(0).y,39);
+        // Regression: collaborating AE workers must NOT double-bill EU on the final round (including under brownout)
+        clear();s.currentTier=5;s.aeCpuLvl=8;s.aeParLvl=11;s.aeCacheLvl=6;
+        for(int wi=0;wi<32;wi++){
+            var wn=node("bender","r_plate_copper");wn.voltageTier=5;wn.cpu=true;wn.localEu=0;
+        }
+        s.euStorage=1e9;give("copper",2);
+        ok(s.craft("submit:0","copper_plate",1));
+        s.tick(.1);double multiDem=s.euDemand;
+        check(s.totalProduced[id("copper_plate")]==1,"coop final round delivered once");
+        clear();s.currentTier=5;s.aeCpuLvl=8;s.aeParLvl=11;s.aeCacheLvl=6;
+        var sole=node("bender","r_plate_copper");sole.voltageTier=5;sole.cpu=true;sole.localEu=0;
+        s.euStorage=1e9;give("copper",2);
+        ok(s.craft("submit:0","copper_plate",1));
+        s.tick(.1);double singleDem=s.euDemand;
+        check(Math.abs(multiDem-singleDem)<1e-6,"coop demand matches single: "+multiDem+" vs "+singleDem);
+        // Brownout limited-power regression: 32 workers on 1 plate with 50% of 1 machine's EU still completes in 2 ticks
+        clear();s.currentTier=5;s.aeCpuLvl=8;s.aeParLvl=11;s.aeCacheLvl=6;
+        for(int wi=0;wi<32;wi++){
+            var wn=node("bender","r_plate_copper");wn.voltageTier=5;wn.cpu=true;wn.localEu=0;
+        }
+        s.euStorage=singleDem;give("copper",2);
+        ok(s.craft("submit:0","copper_plate",1));
+        s.tick(.1);
+        check(s.euScale>0.49 && s.euScale<0.51,"brownout scale ~0.5 got "+s.euScale);
+        check(s.totalProduced[id("copper_plate")]>0.49 && s.totalProduced[id("copper_plate")]<0.51,"brownout partial progress "+s.totalProduced[id("copper_plate")]);
+        s.euStorage=singleDem*2;s.tick(.1);
+        check(Math.abs(s.totalProduced[id("copper_plate")]-1.0)<1e-6,"brownout finishes next tick "+s.totalProduced[id("copper_plate")]);
+
         int checked=0;
         for(var m:s.machines) for(int idx:m.allowedRecipes){
             var r=s.recipes[idx];
