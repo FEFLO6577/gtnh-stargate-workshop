@@ -164,6 +164,8 @@ public final class SimulationEngine {
         public int priority = 1;
         public int maintenance = 1000;
         public int hatchTier = 0;
+        /** 0=单能源仓(2A), 1=造价内置双能源仓(4A/+1级), 2=后装双能源仓(4A/+1级, 拆机/升压退仓) */
+        public int dualHatch = 0;
         public boolean patternLock = false;
         public boolean oreAuto;
         public String oreStage="";
@@ -576,13 +578,16 @@ public final class SimulationEngine {
         placedNode.x = i2;
         placedNode.y = i3;
         placedNode.machineIdx = this.machineMap.get(str).intValue();
+        placedNode.voltageTier = Math.max(this.machines[placedNode.machineIdx].minTier, i4);
+        MachineDef pm = machines[placedNode.machineIdx];
+        placedNode.dualHatch = (pm.isMulti && !isStorageMachine(pm) && placedNode.voltageTier >= 2 && placedNode.voltageTier < 11
+            && placedNode.voltageTier == pm.minTier && hasBuiltinDualHatch(pm, placedNode.voltageTier)) ? 1 : 0;
         if (str2 == null || !this.recipeMap.containsKey(str2)) {
-            iIntValue = defaultRecipe(machines[placedNode.machineIdx], i4);
+            iIntValue = defaultRecipe(pm, effectiveTier(placedNode));
         } else {
             iIntValue = this.recipeMap.get(str2).intValue();
         }
         placedNode.recipeIdx = iIntValue;
-        placedNode.voltageTier = Math.max(this.machines[placedNode.machineIdx].minTier, i4);
         placedNode.parallelCores = 0;
         placedNode.stackCount = 1;
         placedNode.enabled = true;
@@ -741,6 +746,84 @@ public final class SimulationEngine {
         return r.tier <= tier;
     }
 
+    /** 多方块双能源仓 (2×2A = 4A) 等效提升 1 级电压运行配方，UEV+ 无线仓无限传电无需双仓 */
+    int effectiveTier(PlacedNode n) {
+        MachineDef m = machines[n.machineIdx];
+        if (!m.isMulti || isStorageMachine(m) || n.voltageTier < 2 || n.voltageTier >= 11 || n.dualHatch <= 0) {
+            return n.voltageTier;
+        }
+        return Math.min(m.maxTier, n.voltageTier + 1);
+    }
+
+    public static String energyHatchIdForTier(int tier) {
+        switch (Math.max(2, Math.min(10, tier))) {
+            case 2: return "hatch_energy";
+            case 3: return "hatch_energy_mv";
+            case 4: return "hatch_energy_hv";
+            case 5: return "hatch_energy_ev";
+            case 6: return "hatch_energy_iv";
+            case 7: return "hatch_energy_luv";
+            case 8: return "hatch_energy_zpm";
+            case 9: return "hatch_energy_uv";
+            default: return "hatch_energy_uhv";
+        }
+    }
+
+    public static String laserHatchIdForTier(int tier) {
+        switch (Math.max(7, Math.min(10, tier))) {
+            case 7: return "hatch_laser_luv";
+            case 8: return "hatch_laser_zpm";
+            case 9: return "hatch_laser_uv";
+            default: return "hatch_laser_uhv";
+        }
+    }
+
+    public static String wirelessHatchIdForTier(int tier) {
+        switch (Math.max(11, Math.min(15, tier))) {
+            case 11: return "hatch_wireless_uev";
+            case 12: return "hatch_wireless_uiv";
+            case 13: return "hatch_wireless_umv";
+            case 14: return "hatch_wireless_uxv";
+            default: return "hatch_wireless_max";
+        }
+    }
+
+    private boolean hasBuiltinDualHatch(MachineDef m, int tier) {
+        if (tier < 2 || tier >= 11) return false;
+        Integer hIdx = itemMap.get(energyHatchIdForTier(tier));
+        if (hIdx == null) return false;
+        for (int k = 0; k < m.costItems.length; k++) {
+            if (m.costItems[k] == hIdx && m.costQtys[k] >= 2.0d) return true;
+        }
+        return false;
+    }
+
+    private void refundDualHatch(PlacedNode n, int count) {
+        if (n.dualHatch != 2 || count <= 0 || n.voltageTier < 2 || n.voltageTier >= 11) return;
+        Integer hIdx = itemMap.get(energyHatchIdForTier(n.voltageTier));
+        if (hIdx != null) stock[hIdx] += count;
+    }
+
+    private String installDualHatch(PlacedNode n) {
+        if (n == null) return err("机器不存在");
+        MachineDef m = machines[n.machineIdx];
+        if (!m.isMulti || isStorageMachine(m)) return err("仅用电加工多方块支持双仓升压");
+        if (n.voltageTier < 2) return err("蒸汽多方块使用蒸汽仓，无需能源仓");
+        if (n.voltageTier >= 11) return err("UEV+ 已接入无线能源仓，无需双仓升压");
+        if (n.voltageTier >= m.maxTier) return err("已达该结构最高电压上限");
+        if (n.dualHatch > 0) return err("已配备双能源仓 (4A)");
+        String hId = energyHatchIdForTier(n.voltageTier);
+        Integer hIdx = itemMap.get(hId);
+        if (hIdx == null) return err("缺少能源仓定义：" + hId);
+        int need = Math.max(1, n.stackCount);
+        if (stock[hIdx] + 1e-6 < need) return err("需要 " + need + " 个 " + hId);
+        stock[hIdx] = Math.max(0.0, stock[hIdx] - need);
+        n.dualHatch = 2;
+        int eff = effectiveTier(n);
+        String nextName = eff < tierCodes.length ? tierCodes[eff] : String.valueOf(eff);
+        return ok("已加装双能源仓 (4A)，等效升压至 " + nextName, n.id);
+    }
+
     private int defaultRecipe(MachineDef m, int tier) {
         for (int idx : m.allowedRecipes) if (supports(m, tier, recipes[idx])) return idx;
         return -1;
@@ -761,7 +844,7 @@ public final class SimulationEngine {
             for (int idx : machines[n.machineIdx].allowedRecipes) {
                 RecipeDef r = recipes[idx];
                 if (r.circuit != circuit || r.inItems.length != slots.size() ||
-                    !supports(machines[n.machineIdx], n.voltageTier, r)) continue;
+                    !supports(machines[n.machineIdx], effectiveTier(n), r)) continue;
                 boolean same = true;
                 for (int k = 0; k < r.inItems.length; k++) {
                     double qty = MiniJson.asDouble(slots.get(itemIds[r.inItems[k]]), -1);
@@ -910,7 +993,7 @@ public final class SimulationEngine {
         for(int idx:m.allowedRecipes){
             RecipeDef r=recipes[idx];
             if(!n.oreStage.equals(r.oreStage) || r.oreFeed.isEmpty() || n.pullBlock.contains(r.oreFeed) || r.coilReq>coilTier ||
-               !supports(m,n.voltageTier,r))continue;
+               !supports(m,effectiveTier(n),r))continue;
             if(stock[itemMap.get(r.oreFeed)]<=n.oreKeep+1e-8)continue;
             boolean ready=true;
             for(int k=0;k<r.inItems.length;k++)
@@ -950,7 +1033,7 @@ public final class SimulationEngine {
             MachineDef m=machines[n.machineIdx];
             for(int idx:m.allowedRecipes){
                 RecipeDef r=recipes[idx];
-                if(!r.oreFeed.isEmpty() && supports(m,n.voltageTier,r)){feeds.add(r.oreFeed);stages.add(r.oreStage);}
+                if(!r.oreFeed.isEmpty() && supports(m,effectiveTier(n),r)){feeds.add(r.oreFeed);stages.add(r.oreStage);}
             }
             if(feeds.isEmpty())return err("当前型号没有矿物配方");
             java.util.Set<String> blocked=new java.util.LinkedHashSet<>();
@@ -1014,6 +1097,7 @@ public final class SimulationEngine {
                     return ok("维护检修完成，效率恢复 100%", value);
                 }
                 case "battery": return upgradeNodeBattery(findNode(value));
+                case "dualhatch": return installDualHatch(findNode(value));
                 case "hatch": {
                     PlacedNode n = findNode(value);
                     if (n == null || !machines[n.machineIdx].isMulti) return err("仅多方块可升级总线/仓口");
@@ -1074,6 +1158,8 @@ public final class SimulationEngine {
                             if(idx!=null)stock[idx]+=e.getValue()*n.paidVariants;
                         }
                     }
+                    refundDualHatch(n, n.stackCount);
+                    n.dualHatch = (m.isMulti && !isStorageMachine(m) && tier >= 2 && tier < 11 && tier == m.minTier && hasBuiltinDualHatch(m, tier)) ? 1 : 0;
                     n.voltageTier=tier;
                     n.paidVariants=n.stackCount;
                     return ok("已升压",value);
@@ -1086,7 +1172,7 @@ public final class SimulationEngine {
                     boolean usable=false;
                     for(int idx:machines[n.machineIdx].allowedRecipes) {
                         RecipeDef r=recipes[idx];
-                        if(r.eu>=0 && r.steam>=0 && supports(machines[n.machineIdx],n.voltageTier,r)) usable=true;
+                        if(r.eu>=0 && r.steam>=0 && supports(machines[n.machineIdx],effectiveTier(n),r)) usable=true;
                     }
                     if(!usable) return err("发电机与锅炉由全厂调度");
                     if(n.oreAuto)return err("请先关闭矿物轮换");
@@ -1236,12 +1322,13 @@ public final class SimulationEngine {
                 if (r.coilReq > coilTier) {
                     n.status = ST_LOW_COIL; continue;
                 }
-                if (!supports(m, n.voltageTier, r)) { n.status = ST_LOW_VOLT; continue; }
+                int effTier = effectiveTier(n);
+                if (!supports(m, effTier, r)) { n.status = ST_LOW_VOLT; continue; }
                 if (n.orderItem >= 0 && (n.batchOrder ? n.target <= 0 : stock[n.orderItem] >= n.target - 1e-9)) {
                     n.status = ST_TARGET;
                     continue;
                 }
-                int oc = n.voltageTier < 2 ? 0 : Math.min(6, Math.max(0, n.voltageTier - Math.max(2, r.tier)));
+                int oc = effTier < 2 ? 0 : Math.min(6, Math.max(0, effTier - Math.max(2, r.tier)));
                 double speedOC = Math.pow(m.perfectOC ? 4.0 : 2.0, oc);
                 double euOC = Math.pow(4.0, oc);
                 int activeMode = m.isMulti ? n.mode : 0;
@@ -1543,8 +1630,20 @@ public final class SimulationEngine {
                 if (arm != null) map.put(arm, 2.0);
                 if (conv != null) map.put(conv, 2.0);
             }
-        } else if (m.isMulti && itemMap.containsKey("hatch_energy")) {
-            map.put("hatch_energy", 1.0);
+        } else if (m.isMulti && tier >= 2) {
+            if (tier >= 11) {
+                String w = wirelessHatchIdForTier(tier);
+                if (itemMap.containsKey(w)) map.put(w, 1.0);
+            } else {
+                String eh = energyHatchIdForTier(tier);
+                if (itemMap.containsKey(eh)) map.put(eh, 1.0);
+                if (tier >= 7) {
+                    String lz = laserHatchIdForTier(tier);
+                    if (itemMap.containsKey(lz)) map.put(lz, 1.0);
+                } else if (tier >= 5 && itemMap.containsKey("p2p_eu")) {
+                    map.put("p2p_eu", 1.0);
+                }
+            }
         }
         return map;
     }
@@ -1582,6 +1681,7 @@ public final class SimulationEngine {
             }
         }
         refundHatch(n, sign);
+        refundDualHatch(n, n.stackCount * sign);
     }
 
     public String placeMachine(int i, int i2, int i3, String str, String str2, int i4) {
@@ -1670,6 +1770,7 @@ public final class SimulationEngine {
             for (Map.Entry<Integer, Double> old : machineDef.legacyCost.entrySet())
                 stock[old.getKey()] += old.getValue() * placedNodeFindNode.legacyCount;
             refundHatch(placedNodeFindNode, 1);
+            refundDualHatch(placedNodeFindNode, placedNodeFindNode.stackCount);
             if (placedNodeFindNode.batLvl > 0) {
                 Integer bIdx = itemMap.get(batteryItemForTier(placedNodeFindNode.voltageTier));
                 if (bIdx != null) stock[bIdx] += BAT_TOTAL_REFUND[Math.min(4, placedNodeFindNode.batLvl)];
@@ -1701,7 +1802,7 @@ public final class SimulationEngine {
                 return err("未知配方");
             }
             if (!compatible(machines[placedNodeFindNode.machineIdx], num)
-                    || !supports(machines[placedNodeFindNode.machineIdx],placedNodeFindNode.voltageTier,recipes[num]))
+                    || !supports(machines[placedNodeFindNode.machineIdx],effectiveTier(placedNodeFindNode),recipes[num]))
                 return err("配方不适用于当前型号");
             if (placedNodeFindNode.recipeIdx != num) {
                 placedNodeFindNode.batchOrder = false;
@@ -1832,6 +1933,7 @@ public final class SimulationEngine {
                 }
                 n.legacyCount -= takeLegacy;
             }
+            refundDualHatch(n, take);
             n.stackCount -= take;
             String msg = returned > 0
                 ? "已拆出 " + m.name + " ×" + returned + " 至机器库存（当前堆叠 ×" + n.stackCount + "）"
@@ -1857,8 +1959,18 @@ public final class SimulationEngine {
             int held = getMachineStock(machineDef.id, placedNodeFindNode.voltageTier);
             int fromStock = Math.min(count, held);
             int needBuy = count - fromStock;
+            if (placedNodeFindNode.dualHatch == 2) {
+                Integer hIdx = itemMap.get(energyHatchIdForTier(placedNodeFindNode.voltageTier));
+                if (hIdx == null || stock[hIdx] + 1e-6 < count) {
+                    return err("该机器已开启双仓升压，扩容需额外 " + count + " 个同级能源仓");
+                }
+            }
             if (needBuy > 0 && !buy(machineDef, placedNodeFindNode.voltageTier, needBuy)) {
                 return err("材料不足，无法补货堆叠 " + needBuy + " 台");
+            }
+            if (placedNodeFindNode.dualHatch == 2) {
+                Integer hIdx = itemMap.get(energyHatchIdForTier(placedNodeFindNode.voltageTier));
+                if (hIdx != null) stock[hIdx] = Math.max(0.0, stock[hIdx] - count);
             }
             if (fromStock > 0) addMachineStock(machineDef.id, placedNodeFindNode.voltageTier, -fromStock);
             if (placedNodeFindNode.voltageTier > machineDef.minTier) placedNodeFindNode.paidVariants += count;
@@ -1919,9 +2031,10 @@ public final class SimulationEngine {
             n.voltageTier = machineDef2.minTier;
             n.oreAuto=false;n.oreStage="";n.oreActive=-1;n.oreKeep=0;n.pullBlock.clear();
             n.parallelLimit = n.paidVariants = n.legacyCount = n.mode = n.hatchTier = 0;
+            n.dualHatch = (machineDef2.isMulti && !isStorageMachine(machineDef2) && n.voltageTier >= 2 && n.voltageTier < 11 && hasBuiltinDualHatch(machineDef2, n.voltageTier)) ? 1 : 0;
             n.maintenance = 1000;
-            if (!compatible(machineDef2, n.recipeIdx) || !supports(machineDef2,n.voltageTier,recipes[n.recipeIdx])) {
-                n.recipeIdx = defaultRecipe(machineDef2, n.voltageTier);
+            if (!compatible(machineDef2, n.recipeIdx) || !supports(machineDef2,effectiveTier(n),recipes[n.recipeIdx])) {
+                n.recipeIdx = defaultRecipe(machineDef2, effectiveTier(n));
                 n.batchOrder = false;
                 n.orderItem = -1;
                 n.target = 0;
@@ -2418,6 +2531,7 @@ public final class SimulationEngine {
                 sb.append(',').append(round2(placedNode.localEu));
                 sb.append(',').append(round2(placedNode.localEuCap));
                 sb.append(',').append(placedNode.batLvl);
+                sb.append(',').append(placedNode.dualHatch);
                 sb.append(']');
             }
             sb.append("],\"machStock\":{");
@@ -2599,6 +2713,7 @@ public final class SimulationEngine {
                 sb.append(",\"plock\":").append(placedNode.patternLock);
                 if (placedNode.batLvl > 0) sb.append(",\"blv\":").append(placedNode.batLvl);
                 if (placedNode.localEu > 0.5) sb.append(",\"leb\":").append(round2(placedNode.localEu));
+                if (placedNode.dualHatch > 0) sb.append(",\"dh\":").append(placedNode.dualHatch);
                 sb.append(",\"oreAuto\":").append(placedNode.oreAuto);
                 sb.append(",\"oreStage\":\"").append(MiniJson.escape(placedNode.oreStage)).append('"');
                 sb.append(",\"oreKeep\":").append(placedNode.oreKeep);
@@ -2761,8 +2876,18 @@ public final class SimulationEngine {
                             placedNode.voltageTier = m.steamOnly ? m.minTier : Math.max(m.minTier, Math.min(m.maxTier,vt));
                             if (version < 3 && m.id.equals("ore_drill") && num6 != null && recipes[num6].steam > 0)
                                 placedNode.voltageTier = 0;
-                            boolean valid = num6 != null && compatible(m,num6) && supports(m,placedNode.voltageTier,recipes[num6]);
-                            placedNode.recipeIdx = valid ? num6 : defaultRecipe(m,placedNode.voltageTier);
+                            int dh = MiniJson.asInt(mapAsMap2.get("dh"), -1);
+                            if (dh >= 0 && dh <= 2 && m.isMulti && !isStorageMachine(m) && placedNode.voltageTier >= 2 && placedNode.voltageTier < 11) {
+                                placedNode.dualHatch = dh;
+                            } else if (dh < 0 && m.isMulti && !isStorageMachine(m) && placedNode.voltageTier >= 2 && placedNode.voltageTier < 11
+                                    && placedNode.voltageTier == m.minTier && hasBuiltinDualHatch(m, placedNode.voltageTier)) {
+                                // 旧存档中的 EBF 等内置双仓多方块自动启用双仓升压
+                                placedNode.dualHatch = 1;
+                            } else {
+                                placedNode.dualHatch = 0;
+                            }
+                            boolean valid = num6 != null && compatible(m,num6) && supports(m,effectiveTier(placedNode),recipes[num6]);
+                            placedNode.recipeIdx = valid ? num6 : defaultRecipe(m,effectiveTier(placedNode));
                             placedNode.parallelCores = Math.max(0, Math.min(16,MiniJson.asInt(mapAsMap2.get("pc"), 0)));
                             placedNode.stackCount = Math.min(64, Math.max(1, MiniJson.asInt(mapAsMap2.get("sc"), 1)));
                             placedNode.paidVariants = Math.max(0,Math.min(placedNode.stackCount, MiniJson.asInt(mapAsMap2.get("paid"),0)));
@@ -2802,7 +2927,7 @@ public final class SimulationEngine {
                             placedNode.cpu = placedNode.orderItem<0 && MiniJson.asBool(mapAsMap2.get("cpu"),false);
                             placedNode.oreStage=MiniJson.asStr(mapAsMap2.get("oreStage"),"");
                             boolean oreAllowed=false;
-                            for(int ri:m.allowedRecipes)if(!recipes[ri].oreFeed.isEmpty() && recipes[ri].oreStage.equals(placedNode.oreStage) && supports(m,placedNode.voltageTier,recipes[ri]))oreAllowed=true;
+                            for(int ri:m.allowedRecipes)if(!recipes[ri].oreFeed.isEmpty() && recipes[ri].oreStage.equals(placedNode.oreStage) && supports(m,effectiveTier(placedNode),recipes[ri]))oreAllowed=true;
                             if(!oreAllowed)placedNode.oreStage="";
                             placedNode.oreAuto=oreAllowed&&!placedNode.cpu&&placedNode.orderItem<0&&MiniJson.asBool(mapAsMap2.get("oreAuto"),false);
                             placedNode.oreKeep=Math.max(0,Math.min(100000000,MiniJson.asInt(mapAsMap2.get("oreKeep"),0)));

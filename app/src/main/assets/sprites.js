@@ -257,6 +257,51 @@ window.GTSprites = (() => {
         p(1, 7, 2, 2, hi); p(13, 7, 2, 2, hi);
         break;
       }
+      case 'casing': {
+        // Riveted GregTech multiblock structural casing
+        p(1, 1, 14, 14, out); p(2, 2, 12, 12, lo); p(3, 3, 10, 10, mid);
+        p(3, 3, 10, 1, hi); p(3, 3, 1, 10, hi);
+        p(3, 7, 10, 1, lo); p(7, 3, 1, 10, lo);
+        p(4, 4, 2, 2, hi); p(10, 10, 2, 2, shade(col, -25));
+        p(2, 2, 1, 1, '#1e293b'); p(13, 2, 1, 1, '#1e293b');
+        p(2, 13, 1, 1, '#1e293b'); p(13, 13, 1, 1, '#1e293b');
+        break;
+      }
+      case 'hatch': {
+        // Tiered Energy / Steam Hatch faceplate with port ring
+        p(1, 1, 14, 14, '#1e293b'); p(2, 2, 12, 12, mid);
+        p(2, 2, 12, 2, hi); p(2, 12, 12, 2, lo);
+        p(5, 5, 6, 6, '#0f172a'); p(6, 6, 4, 4, '#facc15');
+        p(7, 6, 2, 2, '#fef08a'); p(6, 9, 4, 1, '#ea580c');
+        break;
+      }
+      case 'p2p': {
+        // AE2 EU P2P Tunnel bevel frame + cyan/amber energy conduit
+        p(2, 2, 12, 12, '#0f172a'); p(3, 3, 10, 10, '#cbd5e1');
+        p(4, 4, 8, 8, '#334155'); p(5, 5, 6, 6, '#0ea5e9');
+        p(6, 6, 4, 4, '#fef08a'); p(7, 7, 2, 2, '#ffffff');
+        p(1, 6, 2, 4, '#f59e0b'); p(13, 6, 2, 4, '#f59e0b');
+        break;
+      }
+      case 'laser_hatch': {
+        // TecTech Laser Target Hatch with red/cyan focusing aperture
+        p(1, 1, 14, 14, '#0f172a'); p(2, 2, 12, 12, lo);
+        p(3, 3, 10, 10, '#1e293b'); p(4, 4, 8, 8, mid);
+        p(5, 5, 6, 6, '#0f172a'); p(6, 6, 4, 4, '#f43f5e');
+        p(7, 7, 2, 2, '#ffffff'); p(2, 7, 2, 2, hi); p(12, 7, 2, 2, hi);
+        p(7, 2, 2, 2, hi); p(7, 12, 2, 2, hi);
+        break;
+      }
+      case 'wireless_hatch': {
+        // Endgame Wireless Energy Hatch with glowing ring antenna
+        p(1, 1, 14, 14, '#090d16'); p(2, 2, 12, 12, out);
+        p(3, 3, 10, 10, '#1e1b4b'); p(5, 5, 6, 6, mid);
+        p(6, 6, 4, 4, hi); p(7, 7, 2, 2, '#ffffff');
+        p(4, 2, 8, 1, hi); p(2, 4, 1, 8, hi); p(13, 4, 1, 8, hi); p(4, 13, 8, 1, hi);
+        p(1, 1, 2, 2, '#facc15'); p(13, 1, 2, 2, '#facc15');
+        p(1, 13, 2, 2, '#facc15'); p(13, 13, 2, 2, '#facc15');
+        break;
+      }
       case 'cell': {
         p(4, 1, 8, 14, '#1e293b'); p(5, 2, 6, 12, '#94a3b8'); p(6, 2, 4, 2, '#e2e8f0');
         p(5, 5, 6, 8, lo); p(6, 5, 4, 7, mid); p(6, 6, 2, 5, hi);

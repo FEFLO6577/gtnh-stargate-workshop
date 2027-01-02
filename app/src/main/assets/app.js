@@ -46,6 +46,25 @@
     const fb = prefix + '_' + maxSuffix;
     return catalog.itemById[fb] ? fb : null;
   }
+  function energyHatchIdForTier(tier) {
+    const t = Math.max(2, Math.min(10, tier));
+    if (t <= 2) return 'hatch_energy';
+    return 'hatch_energy_' + (catalog?.tiers?.[t]?.code || 'lv').toLowerCase();
+  }
+  function laserHatchIdForTier(tier) {
+    const t = Math.max(7, Math.min(10, tier));
+    return 'hatch_laser_' + (catalog?.tiers?.[t]?.code || 'luv').toLowerCase();
+  }
+  function wirelessHatchIdForTier(tier) {
+    const t = Math.max(11, Math.min(15, tier));
+    return 'hatch_wireless_' + (catalog?.tiers?.[t]?.code || 'uev').toLowerCase();
+  }
+  const LASER_AMPS = { 7: '1024A', 8: '4096A', 9: '16384A', 10: '65536A' };
+  function effectiveTierOf(n, mObj) {
+    const m = mObj || (catalog && catalog.machines[n.mIdx]);
+    if (!m || m.kind !== 'multi' || isStorageMach(m) || n.vTier < 2 || n.vTier >= 11 || !n.dualHatch) return n.vTier;
+    return Math.min(m.maxTier, n.vTier + 1);
+  }
   function upgradeCostMap(m, tier) {
     const cost = {};
     if (tier <= m.minTier) return cost;
@@ -70,8 +89,20 @@
         if (arm) cost[arm] = 2;
         if (conv) cost[conv] = 2;
       }
-    } else if (m.kind === 'multi' && catalog.itemById.hatch_energy) {
-      cost.hatch_energy = 1;
+    } else if (m.kind === 'multi' && tier >= 2) {
+      if (tier >= 11) {
+        const w = wirelessHatchIdForTier(tier);
+        if (catalog.itemById[w]) cost[w] = 1;
+      } else {
+        const eh = energyHatchIdForTier(tier);
+        if (catalog.itemById[eh]) cost[eh] = 1;
+        if (tier >= 7) {
+          const lz = laserHatchIdForTier(tier);
+          if (catalog.itemById[lz]) cost[lz] = 1;
+        } else if (tier >= 5 && catalog.itemById.p2p_eu) {
+          cost.p2p_eu = 1;
+        }
+      }
     }
     return cost;
   }
@@ -638,6 +669,22 @@
         n[24] = 1000;
         return { ok: true, msg: '维护检修完成，效率恢复 100%', id: nid };
       }
+      if (action === 'dualhatch' && n) {
+        const m = catalog.machines[n[4]];
+        if (!m || m.kind !== 'multi' || isStorageMach(m)) return { ok: false, msg: '仅用电加工多方块支持双仓升压' };
+        if (n[6] < 2) return { ok: false, msg: '蒸汽多方块使用蒸汽仓，无需能源仓' };
+        if (n[6] >= 11) return { ok: false, msg: 'UEV+ 已接入无线能源仓，无需双仓升压' };
+        if (n[6] >= m.maxTier) return { ok: false, msg: '已达该结构最高电压上限' };
+        if ((n[35] || 0) > 0) return { ok: false, msg: '已配备双能源仓 (4A)' };
+        const hId = energyHatchIdForTier(n[6]);
+        const hIt = catalog.itemById[hId];
+        const row = hIt ? mockState.items.find(x => x[0] === hIt.idx) : null;
+        const need = Math.max(1, n[8] || 1);
+        if (!row || row[1] + 1e-6 < need) return { ok: false, msg: `需要 ${need} 个 ${hIt ? hIt.name : hId}` };
+        row[1] = Math.max(0, row[1] - need);
+        n[35] = 2;
+        return { ok: true, msg: `已加装双能源仓 (4A)，等效升压至 ${catalog.tiers[n[6] + 1]?.code || ''}`, id: nid };
+      }
       if (action === 'battery' && n) {
         if (n[6] < 2) return { ok: false, msg: '蒸汽时代节点无需电池箱，升至 LV 后可加装' };
         const curLvl = n[34] || 0;
@@ -672,7 +719,7 @@
       const n = mockState.nodes.find(n=>n[0]===args[0]);
       const slots = JSON.parse(args[2]);
       const matches = catalog.recipes.filter(r=>r.machines.includes(catalog.machines[n[4]].id) &&
-        supports(r,n[6]) && matchesPattern(r,args[1],slots));
+        supports(r, effectiveTierOf({ mIdx: n[4], vTier: n[6], dualHatch: n[35] || 0 })) && matchesPattern(r,args[1],slots));
       if (matches.length !== 1) return {ok:false,msg:'请检查电路和原料'};
       return mockCall('setRecipe',args[0],matches[0].id);
     }
@@ -871,7 +918,7 @@
       vTier: arr[6], pCores: arr[7], stack: arr[8], en: arr[9] === 1,
       status: arr[10], bItem: arr[11], cps: arr[12], euFlow: arr[13], ws: arr[14] === 1, prog: arr[15], order: arr[16] ?? -1, target: arr[17] || 0, steam: arr[18] || 0, batch: arr[19] === 1, cpu: arr[20] === 1, limit:arr[21]||0, mode:arr[22]||0,
       pri: arr[23] ?? 1, mnt: arr[24] ?? 1000, hatch: arr[25] || 0, plock: arr[26] === 1,
-      localEu: arr[32] || 0, localEuCap: arr[33] || 0, batLvl: arr[34] || 0,
+      localEu: arr[32] || 0, localEuCap: arr[33] || 0, batLvl: arr[34] || 0, dualHatch: arr[35] || 0,
     };
   }
 
@@ -2307,7 +2354,10 @@
     const batId = n.vTier >= 2 ? batteryItemForTier(n.vTier) : '';
     const batNeed = (n.vTier >= 2 && n.batLvl < 4) ? BAT_UPGRADE_STEP[n.batLvl + 1] : 0;
     const batCanUp = batNeed > 0 && stockOf(catalog.itemById[batId]?.idx) >= batNeed;
-    return [n.id, n.mIdx, n.vTier, n.oreAuto, n.cpu ? 1 : 0, n.stack > 1 ? 1 : 0, n.batLvl || 0, batCanUp ? 1 : 0, confirmRemoveNodeId === n.id ? 1 : 0, canUp ? 1 : 0, upCanCraft ? 1 : 0, upOk ? 1 : 0, repOkSig].join('/');
+    const hId = (m.kind === 'multi' && !isStorageMach(m) && n.vTier >= 2 && n.vTier < 11) ? energyHatchIdForTier(n.vTier) : '';
+    const hNeed = Math.max(1, n.stack || 1);
+    const hCanUp = hId && stockOf(catalog.itemById[hId]?.idx) >= hNeed;
+    return [n.id, n.mIdx, n.vTier, n.oreAuto, n.cpu ? 1 : 0, n.stack > 1 ? 1 : 0, n.batLvl || 0, batCanUp ? 1 : 0, n.dualHatch || 0, hCanUp ? 1 : 0, confirmRemoveNodeId === n.id ? 1 : 0, canUp ? 1 : 0, upCanCraft ? 1 : 0, upOk ? 1 : 0, repOkSig].join('/');
   }
 
   function updateNodeSheetInPlace(n) {
@@ -2569,7 +2619,8 @@
       </div>`;
     }).join('');
 
-    const allowed = catalog.recipes.filter(rec => rec.machines.includes(m.id) && supports(rec,n.vTier));
+    const effTier = effectiveTierOf(n, m);
+    const allowed = catalog.recipes.filter(rec => rec.machines.includes(m.id) && supports(rec, effTier));
     allowed.sort((a,b)=>Number(b.idx===n.rIdx)-Number(a.idx===n.rIdx));
     const recHtml = allowed.map(rec => {
       const cur = rec.idx === n.activeIdx;
@@ -2612,7 +2663,7 @@
             <div style="display:flex;align-items:center;flex-wrap:wrap;gap:5px;">
               <span id="liveDot" class="dot dot-${n.status}"></span>
               <span id="liveStatus" class="card-title" style="font-size:13px;">${STATUS_TEXT[n.status]}</span>
-              <span class="tier-chip" style="color:${tObj.color};">${tObj.code}</span>
+              <span class="tier-chip" style="color:${tObj.color};">${effTier > n.vTier ? `${tObj.code}→${catalog.tiers[effTier]?.code} (4A)` : tObj.code}</span>
               ${n.ws ? '<span class="tag active mono">WS +15%</span>' : ''}
             </div>
             <div class="sub tnum" id="liveParallel" style="margin-top:3px;">
@@ -2636,7 +2687,7 @@
           <button id="cpuJobs" class="btn">合成终端</button>
         </div>
         ${n.cpu?`<button id="patternLockBtn" class="btn ${n.plock?'warn':''}">${n.plock?'样板锁：仅手选配方（点此解锁）':'样板锁：全兼容自动（点此锁定）'}</button>`:''}
-        <div class="sub">${n.vTier<2?'全厂蒸汽分配':'无线电网 · 电容缓冲'} · ${n.cpu?(n.plock?'仅提供当前手选样板':'下单时自动换配方，手选优先'):'接入后仅按 ME 任务生产'}</div>
+        <div class="sub">${n.vTier<2?'全厂蒸汽分配':(n.vTier>=11?'UEV+ 无线能源仓直连':(n.vTier>=7?`激光靶仓 (${LASER_AMPS[n.vTier]||'1024A'}) + 电容缓冲`:(n.vTier>=5?'AE2 能源 P2P + 电容缓冲':'分层电网 · 电容缓冲')))} · ${n.cpu?(n.plock?'仅提供当前手选样板':'下单时自动换配方，手选优先'):'接入后仅按 ME 任务生产'}</div>
         <div class="mode-wrap">
           <div class="micro-code mono" id="livePriLabel">PRIORITY // ${PRI_LABELS[n.pri]}优先级（稀缺资源与电力先供给高优）</div>
           <div class="pri-bar" role="group" aria-label="供电抢料优先级">
@@ -2661,6 +2712,32 @@
           </div>
           <div class="sub" id="liveHatchDesc">当前结构：${HATCH_LABELS[n.hatch] || HATCH_LABELS[0]}（升级材料拆除时返还）</div>
           <select id="parallelCap" class="search-input" aria-label="并行上限">${[0,1,4,16].map(v=>`<option value="${v}" ${n.limit===v?'selected':''}>并行上限 · ${v||'全部'}${v?' 路':''}</option>`).join('')}</select>`:''}
+        ${m.kind === 'multi' && n.vTier >= 2 && !isStorageMach(m) ? (() => {
+          const tCode = catalog.tiers[n.vTier]?.code || '';
+          const hId = n.vTier >= 11 ? wirelessHatchIdForTier(n.vTier) : energyHatchIdForTier(n.vTier);
+          const hIt = catalog.itemById[hId];
+          const needDual = Math.max(1, n.stack || 1);
+          const haveH = hIt ? stockOf(hIt.idx) : 0;
+          const canDual = haveH >= needDual;
+          const nextTierObj = catalog.tiers[n.vTier + 1];
+          const gridModeDesc = n.vTier >= 11
+            ? `无线能源仓直连（${tCode} 无限传电，无需双仓升压）`
+            : (n.vTier >= 7 ? `激光靶仓 ${LASER_AMPS[n.vTier] || '1024A'} + ${tCode} 能源仓`
+              : (n.vTier >= 5 ? `AE2 能源 P2P + ${tCode} 能源仓` : `${tCode} 常规能源仓`));
+          const showDualBtn = n.vTier < 11 && n.vTier < m.maxTier && !n.dualHatch;
+          return `<div class="bat-card${n.dualHatch ? ' full' : ''}" id="liveDualCard">
+            <div class="card-row">
+              <span class="micro-code mono">POWER HATCH // ${n.vTier >= 11 ? '无线能源仓' : '双仓升压 (2×2A=4A)'}</span>
+              <span class="mono tnum" style="font-size:10.5px;font-weight:800;color:${n.dualHatch || n.vTier >= 11 ? 'var(--ok)' : 'var(--fg)'};">${n.vTier >= 11 ? 'WIRELESS' : (n.dualHatch ? `双仓 4A → ${nextTierObj?.code || ''}` : '单仓 2A')}</span>
+            </div>
+            <div class="sub">${gridModeDesc}${n.dualHatch ? ` · 已开启双仓升压（${n.dualHatch === 1 ? '造价内置' : '后装拆机/升压可退'}）` : ''}</div>
+            ${showDualBtn ? `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+              <span class="sub tnum" style="flex:1;min-width:140px;">加装 ${esc(hIt ? hIt.name : hId)} ×${needDual}（现有 ${fmt(haveH)}）→ 等效 ${nextTierObj?.code || ''}</span>
+              ${!canDual ? '<button type="button" id="dualAeBtn" class="btn sm btn-ae-miss">AE 补仓</button>' : ''}
+              <button type="button" id="dualUpBtn" class="btn sm ${canDual ? 'primary' : ''}" ${canDual ? '' : 'disabled'}>加装双仓 (4A)</button>
+            </div>` : ''}
+          </div>`;
+        })() : ''}
         ${n.vTier >= 2 ? (() => {
           const isStor = isStorageMach(m);
           const batId = batteryItemForTier(n.vTier);
@@ -2754,6 +2831,13 @@
     if(n.oreAuto)body.querySelector('#linkCpu').disabled=true;
     body.querySelector('#linkCpu').onclick=()=>change('link');
     body.querySelector('#cpuJobs').onclick=()=>terminal();
+    const dualUpBtn = body.querySelector('#dualUpBtn');
+    if (dualUpBtn) dualUpBtn.onclick = () => change('dualhatch');
+    const dualAeBtn = body.querySelector('#dualAeBtn');
+    if (dualAeBtn) dualAeBtn.onclick = () => {
+      const hId = energyHatchIdForTier(n.vTier);
+      openMissingCraftSheet({ [hId]: Math.max(1, n.stack || 1) }, `双仓升压 · ${m.name}`, null);
+    };
     const batUpBtn = body.querySelector('#batUpBtn');
     if (batUpBtn) batUpBtn.onclick = () => change('battery');
     const batAeBtn = body.querySelector('#batAeBtn');
@@ -2981,7 +3065,7 @@
     const relatedNodes = [...nodesById.values()].filter(n => {
       const m = catalog.machines[n.mIdx];
       const r = catalog.recipes[n.rIdx];
-      return (r && r.out[itemId] !== undefined) || (n.cpu && !n.plock && producers.some(pr => pr.machines.includes(m.id) && supports(pr, n.vTier)));
+      return (r && r.out[itemId] !== undefined) || (n.cpu && !n.plock && producers.some(pr => pr.machines.includes(m.id) && supports(pr, effectiveTierOf(n, m))));
     });
     const tc = catalog.tiers[it.tier]?.color;
 
@@ -2993,7 +3077,7 @@
         const held = machStockOf(m.id, tier);
         const cost = modelCost(m, tier);
         const ok = held > 0 || canAffordMap(cost);
-        const existing = (deployedByMach.get(m.idx) || []).filter(n => supports(r, n.vTier));
+        const existing = (deployedByMach.get(m.idx) || []).filter(n => supports(r, effectiveTierOf(n, m)));
         const meNode = existing.find(n => n.cpu && n.en);
         const firstNode = meNode || existing[0];
         if (firstNode) {
@@ -3164,7 +3248,7 @@
         const outs = r ? Object.keys(r.out).map(id => catalog.itemById[id]?.name || '').join(' ') : '';
         const ins = r ? Object.keys(r.in).map(id => catalog.itemById[id]?.name || '').join(' ') : '';
         const hay = `${m.name} ${m.id} ${ZONE_NAMES[n.zone]} ${r ? r.name : ''} ${outs} ${ins}`.toLowerCase();
-        const feeds=n.oreAuto?catalog.recipes.filter(x=>x.oreStage===n.oreStage && x.machines.includes(m.id) && supports(x,n.vTier) && !n.pullBlock.includes(x.oreFeed)).map(x=>catalog.itemById[x.oreFeed]?.name).join(' '):'';
+        const feeds=n.oreAuto?catalog.recipes.filter(x=>x.oreStage===n.oreStage && x.machines.includes(m.id) && supports(x,effectiveTierOf(n, m)) && !n.pullBlock.includes(x.oreFeed)).map(x=>catalog.itemById[x.oreFeed]?.name).join(' '):'';
         const terms=[hay,feeds,n.oreAuto?oreLabels[n.oreStage]:''].join(' ').toLowerCase();
         if (!lq.split(/\s+/).every(k=>/^#\d+$/.test(k)?Number(k.slice(1))===n.id:terms.includes(k))) return false;
       }
@@ -4275,7 +4359,7 @@
     });
     const maxCol = Math.max(0, ...cols.keys());
     const maxRows = Math.max(1, ...[...cols.values()].map(arr => arr.length));
-    const NODE_W = 92, NODE_H = 74, GAP_X = 36, GAP_Y = 22, PAD = 18;
+    const NODE_W = 98, NODE_H = 82, GAP_X = 36, GAP_Y = 20, PAD = 18;
     const posMap = new Map();
     for (let col = 0; col <= maxCol; col++) {
       const arr = cols.get(col) || [];

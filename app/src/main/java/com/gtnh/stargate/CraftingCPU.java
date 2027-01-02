@@ -170,7 +170,7 @@ final class CraftingCPU {
         if (n.patternLock && n.recipeIdx != step.r.idx) return false;
         MachineDef m = s.machines[n.machineIdx];
         if (!s.compatible(m, step.r.idx)) return false;
-        if (step.r.coilReq > s.coilTier || !s.supports(m, n.voltageTier, step.r)) return false;
+        if (step.r.coilReq > s.coilTier || !s.supports(m, s.effectiveTier(n), step.r)) return false;
         // Keep chance-byproduct math exact when sharing steps across duplicate machines
         if (!isDeterministic(step.r) && n != step.node && n.mode != step.node.mode) return false;
         return true;
@@ -178,7 +178,8 @@ final class CraftingCPU {
 
     private double nodePowerScore(PlacedNode n) {
         MachineDef m = s.machines[n.machineIdx];
-        int oc = n.voltageTier < 2 ? 0 : Math.min(6, Math.max(0, n.voltageTier - 2));
+        int eff = s.effectiveTier(n);
+        int oc = eff < 2 ? 0 : Math.min(6, Math.max(0, eff - 2));
         return m.speedMult * m.parallelBase * (1.0 + n.parallelCores * 2.0) * n.stackCount
             * Math.pow(m.perfectOC ? 4.0 : 2.0, oc) * n.wallshareSpeed;
     }
@@ -229,7 +230,7 @@ final class CraftingCPU {
                     for (int idx : m.allowedRecipes) {
                         if ((idx == n.recipeIdx) != (pass == 0)) continue;
                         RecipeDef r = s.recipes[idx];
-                        if (r.eu < 0 || r.steam < 0 || r.coilReq > s.coilTier || !s.supports(m, n.voltageTier, r)) continue;
+                        if (r.eu < 0 || r.steam < 0 || r.coilReq > s.coilTier || !s.supports(m, s.effectiveTier(n), r)) continue;
                         boolean produces = false;
                         for (int k = 0; k < r.outItems.length; k++) {
                             if (r.outItems[k] == item && r.outQtys[k] > 0 && r.outChances[k] >= 1.0 - 1e-9) {
@@ -752,7 +753,7 @@ final class CraftingCPU {
                     break;
                 }
                 RecipeDef r = s.recipes[idx];
-                if (r.eu < 0 || r.steam < 0 || !s.supports(s.machines[n.machineIdx], n.voltageTier, r)) {
+                if (r.eu < 0 || r.steam < 0 || !s.supports(s.machines[n.machineIdx], s.effectiveTier(n), r)) {
                     valid = false;
                     break;
                 }
