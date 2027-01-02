@@ -4,8 +4,8 @@
 > 采用 **Java 原生生产模拟引擎 + Web 前端界面**架构，无需联网、无需 Minecraft 环境，从蒸汽时代一路推进至星门终局。
 
 [![Latest Release](https://img.shields.io/github/v/release/FEFLO6577/gtnh-stargate-workshop?label=Release&color=ffea00&style=flat-square)](https://github.com/FEFLO6577/gtnh-stargate-workshop/releases/latest)
-![Latest Tag](https://img.shields.io/badge/Latest_Tag-v1.17.0-141517?style=flat-square)
-![Main Branch](https://img.shields.io/badge/Branch-main_(v1.18.0_dev)-ece000?style=flat-square)
+![Latest Tag](https://img.shields.io/badge/Latest_Tag-v1.18.0-141517?style=flat-square)
+![Main Branch](https://img.shields.io/badge/Branch-main_(v1.18.0)-ece000?style=flat-square)
 ![Platforms](https://img.shields.io/badge/Platforms-Android%20%7C%20Windows%20x64%20(Qt)-32c37a?style=flat-square)
 ![Offline](https://img.shields.io/badge/Engine-Java%20Local%20Simulation-4a90b8?style=flat-square)
 
@@ -38,7 +38,7 @@
 
 ## 内容规模
 
-当前 **`main` 分支**数据目录（`catalog.json`，待发布 `v1.18.0`）：
+当前 **`v1.18.0`** 数据目录（`catalog.json`）：
 
 | 维度 | 数量 / 范围 |
 | --- | --- |
@@ -60,10 +60,10 @@
 
 | 平台 | 文件名 | 环境要求 | 安装 / 运行方式 |
 | --- | --- | --- | --- |
-| **Android** | `GTNH-Stargate-v1.17.0-debug.apk` | Android 7.0+（`minSdk 24` / `targetSdk 35`） | 直接安装 APK 即可离线运行（升级前请先备份存档码） |
-| **Windows x64** | `GTNH-Stargate-v1.17.0-Qt-Windows-x64.zip` | Windows 10/11 x64 | 完整解压至**可写目录**，双击 `GTNH-Stargate.exe` 启动 |
+| **Android** | `GTNH-Stargate-v1.18.0-debug.apk` | Android 7.0+（`minSdk 24` / `targetSdk 35`） | 直接安装 APK 即可离线运行（升级前请先备份存档码） |
+| **Windows x64** | `GTNH-Stargate-v1.18.0-Qt-Windows-x64.zip` | Windows 10/11 x64 | 完整解压至**可写目录**，双击 `GTNH-Stargate.exe` 启动 |
 
-> **提示**：Windows Qt 便携版包含 `engine/`（Java 模拟引擎）与 `_internal/`（PySide6 / Qt WebEngine 运行库），请保留同目录结构。若要体验最新 `main` 分支（含 `mB/B` 单位、AE2 缓存与电池箱等特性），可自行按下方「本地构建」打包，或等待 `v1.18.0` Release。
+> **提示**：Windows Qt 便携版包含 `engine/`（Java 模拟引擎）与 `_internal/`（PySide6 / Qt WebEngine 运行库），请保留同目录结构。
 
 ---
 
@@ -152,7 +152,7 @@
 ```text
 gtnh-stargate-workshop/
 ├── app/
-│   ├── build.gradle                         # Android 应用配置（versionCode 19 / 1.17.0）
+│   ├── build.gradle                         # Android 应用配置（versionCode 20 / 1.18.0）
 │   └── src/main/
 │       ├── assets/
 │       │   ├── index.html                   # 主界面结构（双端共用，6 个导航标签）
@@ -182,7 +182,7 @@ gtnh-stargate-workshop/
 │   └── Qt.txt / README.txt / WebUI.txt      # 分发说明文档
 ├── tests/                                   # 自动化回归、严格可达性 BFS 与差分测试
 ├── tools/                                   # 图鉴与配方数据构建脚本
-└── docs/                                    # 各版本开发与发布说明（1.5.0 → 1.17.0）
+└── docs/                                    # 各版本开发与发布说明（1.5.0 → 1.18.0）
 ```
 
 ---
@@ -224,7 +224,7 @@ node tests/touch.cjs
 
 | 版本 | 核心更新 | 说明文档 |
 | --- | --- | --- |
-| **main（待发 v1.18.0）** | 三层储能电池箱与 12 种电池、GTNH 蒸汽 8x / GTNL 64x、能源仓演进与双仓升压、121 项任务书扩写、严格可达性修复、AE2 防抢料合成缓存与引擎端自动合成机器、忠实 GTNH 钻石链/宝石/稀气蒸馏/长尾石化6支链、艾萨线（松油→乙基黄原酸钠浮选→煮解池→真空干燥炉）、GTL 3.8 生化/湿件/生物主机线、GTL 3.8 镧处（稀土矿物粉→稀土离心机）、硅岩三段酸液与艾萨增产、T1–T4 早期电路板、裂变核电与铀-钚-黑钚、聚变等离子与冷凝器、AE2 扩展件、DTPF 四阶催化剂/超维度残渣、17 台 GTNH/GTL 后期提效巨构、按维度采矿机梯度升压、全量官方汉化对齐、NEI 离线拼音/首字母搜索 | 待发布 |
+| **v1.18.0** | 三层储能与 12 阶电池、蒸汽 8x/64x、动力仓与 40×40 扩建、AE2 64核/16G防抢料缓存、mB/B 流体对齐、NEI 拼音检索、艾萨/生化/镧处/硅岩/核电/聚变/AE2/DTPF 全产线与 21 台新巨构、终局压测 P0/P1/P2 优化（协作计电、虚拟滚动、限流、折叠批量与低性能动态刷新） | [docs/1.18.0.md](docs/1.18.0.md) |
 | **v1.17.0** | ME 库存请求、矿物轮换、机器库存与批量操作、Qt 存档反馈 | [docs/1.17.0.md](docs/1.17.0.md) |
 | **v1.16.0** | AE2 CPU 升级至 16 核（LuV）与并行升级至 512x（IV）、多机协作调度、右上角进度/完成/一键放置 HUD、独立侧栏 NEI 配方浏览器、任务书 3×4 对齐与新增/补料闪屏根治 | [docs/1.16.0.md](docs/1.16.0.md) |
 | **v1.15.0** | 新增 PIN 任务追踪（工厂左上角常驻进度与一键领取）、顶栏改为 MC 标准 TPS（悬停显示 MSPT）、机器设置就地更新与全站防闪屏重构 | [docs/1.15.0.md](docs/1.15.0.md) |
