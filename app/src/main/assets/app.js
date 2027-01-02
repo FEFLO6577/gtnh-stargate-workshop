@@ -65,9 +65,55 @@
     if (!m || m.kind !== 'multi' || isStorageMach(m) || n.vTier < 2 || n.vTier >= 11 || !n.dualHatch) return n.vTier;
     return Math.min(m.maxTier, n.vTier + 1);
   }
+  function oreDrillTierMult(tier) {
+    if (tier >= 10) return 48;
+    return [1, 1, 2, 4, 6, 8, 12, 16, 24, 32][tier] || 1;
+  }
+  function displayMachineName(m, tier) {
+    if (!m) return '';
+    if (m.id !== 'ore_drill') return m.name;
+    const names = [
+      '原始虚空采矿机 (Steam)',
+      '基础虚空采矿机 (ULV)',
+      '基础虚空采矿机 (LV)',
+      '进阶虚空采矿机 (MV)',
+      '进阶虚空采矿机 (HV)',
+      '高级虚空采矿机 (EV)',
+      '精英虚空采矿机 (IV)',
+      '终极虚空采矿机 (LuV)',
+      '超凡虚空采矿机 (ZPM)',
+      '极致虚空采矿机 (UV)',
+      '神话虚空采矿机 (UHV)',
+    ];
+    return names[Math.max(0, Math.min(names.length - 1, Number(tier) || 0))];
+  }
   function upgradeCostMap(m, tier) {
     const cost = {};
     if (tier <= m.minTier) return cost;
+    if (m.id === 'ore_drill') {
+      if (tier === 1) {
+        if (catalog.itemById.steel) cost.steel = 8;
+        if (catalog.itemById.bronze_gear) cost.bronze_gear = 4;
+        return cost;
+      }
+      const circId = 'circ_' + catalog.tiers[Math.max(2, tier)].code.toLowerCase();
+      if (catalog.itemById[circId]) cost[circId] = 2;
+      const hull = tierCompId('hull', tier, 'uev'); if (hull) cost[hull] = 1;
+      const motor = tierCompId('motor', tier, 'uhv'); if (motor) cost[motor] = 2;
+      const piston = tierCompId('piston', tier, 'uev'); if (piston) cost[piston] = 2;
+      if (tier === 3 || tier === 4) {
+        if (catalog.itemById.diamond) cost.diamond = 2;
+      } else if (tier === 5) {
+        if (catalog.itemById.diamond) cost.diamond = 4;
+      } else if (tier >= 6) {
+        const sensor = tierCompId('sensor', tier, 'uev'); if (sensor) cost[sensor] = 1;
+        if (catalog.itemById.lapotron_crystal) cost.lapotron_crystal = 1;
+        if (tier >= 7) {
+          const fg = tierCompId('field_gen', tier, 'uev'); if (fg) cost[fg] = 1;
+        }
+      }
+      return cost;
+    }
     const circId = 'circ_' + catalog.tiers[Math.max(2, tier)].code.toLowerCase();
     if (catalog.itemById[circId]) cost[circId] = 2;
     if (m.kind === 'single' && !m.steamOnly && tier >= 2) {
@@ -1475,7 +1521,7 @@
         <div class="ae-hud-bmain">
           <div class="ae-hud-top">
             <span class="ae-hud-tier mono" style="color:${tObj?.color};">${tObj?.code}</span>
-            <span class="ae-hud-name">${esc(m.name)}${titleSuffix}</span>
+            <span class="ae-hud-name">${esc(displayMachineName(m, b.tier))}${titleSuffix}</span>
           </div>
           <div class="ae-hud-sub" style="opacity:0.9;"><span>${esc(missSub)}</span></div>
         </div>
@@ -2024,10 +2070,10 @@
           <img class="machine-thumb" src="${thumb}" alt="" />
           <div style="flex:1;min-width:0;">
             <div style="display:flex;align-items:center;flex-wrap:wrap;gap:4px;">
-              <span class="card-title" style="font-size:13px;">${esc(m.name)}</span>
+              <span class="card-title" style="font-size:13px;">${esc(displayMachineName(m, tier))}</span>
               <span class="tier-chip" style="color:${tObj.color};">${tObj.code}</span>
               ${stockTag}
-              <span class="tag mono">${m.w}×${m.h} · ${m.parallelBase} 并行</span>
+              <span class="tag mono">${m.w}×${m.h} · ${m.parallelBase * (m.id === 'ore_drill' ? oreDrillTierMult(tier) : 1)} 并行</span>
               ${modTag}${repTag}
             </div>
             <div class="sub" style="margin-top:2px;">${esc(m.desc)}</div>
@@ -2085,7 +2131,7 @@
     const thumb = GTSprites.getMachineThumbUrl(m, tObj.color);
     let qty = 1;
 
-    openSheet(`批量建造 · ${tObj.code} ${m.name}`, 'buildQty', true);
+    openSheet(`批量建造 · ${tObj.code} ${displayMachineName(m, t)}`, 'buildQty', true);
     const body = document.getElementById('sheetBody');
     const tmp = document.createElement('div');
     tmp.innerHTML = `
@@ -2094,7 +2140,7 @@
           <img class="machine-thumb" src="${thumb}" alt="" style="width:46px;height:46px;" />
           <div style="flex:1;min-width:0;">
             <div style="display:flex;align-items:center;flex-wrap:wrap;gap:5px;">
-              <b style="font-size:14px;">${esc(m.name)}</b>
+              <b style="font-size:14px;">${esc(displayMachineName(m, t))}</b>
               <span class="tier-chip" style="color:${tObj.color};">${tObj.code}</span>
               <span class="mach-stock-badge mono tnum" id="bqStockBadge">库存 ×${machStockOf(m.id, t)}</span>
             </div>
@@ -2241,7 +2287,7 @@
     const thumb = GTSprites.getMachineThumbUrl(m, tObj.color);
     let qty = 1;
 
-    openSheet(`堆叠与拆出 · ${m.name} #${n.id}`, 'stack', true);
+    openSheet(`堆叠与拆出 · ${displayMachineName(m, n.vTier)} #${n.id}`, 'stack', true);
     const body = document.getElementById('sheetBody');
     const tmp = document.createElement('div');
     tmp.innerHTML = `
@@ -2250,7 +2296,7 @@
           <img class="machine-thumb" src="${thumb}" alt="" style="width:46px;height:46px;" />
           <div style="flex:1;min-width:0;">
             <div style="display:flex;align-items:center;flex-wrap:wrap;gap:5px;">
-              <b style="font-size:14px;">${esc(m.name)} #${n.id}</b>
+              <b style="font-size:14px;">${esc(displayMachineName(m, n.vTier))} #${n.id}</b>
               <span class="tier-chip" style="color:${tObj.color};">${tObj.code}</span>
               <span class="tag mono tnum" id="sqCurTag">当前 ×${n.stack} / 64</span>
               <span class="mach-stock-badge mono tnum" id="sqStockBadge">库存 ×${machStockOf(m.id, n.vTier)}</span>
@@ -2576,7 +2622,8 @@
     const m = catalog.machines[n.mIdx];
     const r = n.rIdx >= 0 ? catalog.recipes[n.rIdx] : null;
     const safeMode = Math.max(0, Math.min(MODE_META.length - 1, Number(n.mode) || 0));
-    const parallelTotal = Math.round(m.parallelBase * (1 + n.pCores * 2) * n.stack);
+    const drillMult = m.id === 'ore_drill' ? oreDrillTierMult(effectiveTierOf(n, m)) : 1;
+    const parallelTotal = Math.round(m.parallelBase * drillMult * (1 + n.pCores * 2) * n.stack);
     body.dataset.nodeKey = nodeKey(n);
 
     if (body.dataset.alertKey !== alertKey(n) && !confirmRemoveNodeId) refreshAlert(n);
@@ -2743,7 +2790,7 @@
     const n = nodesById.get(nodeId);
     if (!n) return;
     const m = catalog.machines[n.mIdx];
-    openSheet(`${m.name}  #${n.id}`, 'node');
+    openSheet(`${displayMachineName(m, n.vTier)}  #${n.id}`, 'node');
     renderNodeSheet(nodeId, true);
   }
 
@@ -2861,7 +2908,8 @@
 
     const next=catalog.tiers[n.vTier+1];
     const canUpgrade=next && !m.steamOnly && n.vTier<m.maxTier;
-    const parallelTotal = Math.round(m.parallelBase * (1 + n.pCores * 2) * n.stack);
+    const drillMult = m.id === 'ore_drill' ? oreDrillTierMult(effectiveTierOf(n, m)) : 1;
+    const parallelTotal = Math.round(m.parallelBase * drillMult * (1 + n.pCores * 2) * n.stack);
     const body = document.getElementById('sheetBody');
     body.dataset.nodeKey = nodeKey(n);
     body.dataset.nodeStructKey = nodeStructKey(n);
@@ -5119,8 +5167,8 @@
       body:'开局已有 6 组机器。供水、烧汽、采矿和冶炼会自动运行。点焦炉看煤炭如何变成焦炭，关闭面板后继续。'},
     {title:'领取第一份补给', quest:'q_st_coke', action:'打开任务',
       body:'任务看累计产量，领取不会扣材料。焦炭达 16、铁达 24 后可以直接领取。暂停时请先恢复运行。'},
-    {title:'给第二项任务准备红石矿', build:'ore_drill', recipe:'r_mine_red_sul', action:'放置供应站',
-      body:'保留原有供水和采矿。另建一台<b>自动原料供应站</b>，教程已预选「红石/硫/金/镍矿脉」。点空地后还需确认放置。'},
+    {title:'给第二项任务准备红石矿', build:'ore_drill', recipe:'r_mine_red_sul', action:'放置采矿机',
+      body:'保留原有供水和采矿。另建一台<b>原始虚空采矿机 (Steam)</b>，教程已预选「[主世界] 红石与宝石矿脉」。点空地后还需确认放置。'},
     {title:'把红石矿加工成红石', build:'steam_macerator', recipe:'r_smelt_extra', action:'放置研磨机',
       body:'建造<b>蒸汽研磨机</b>，已预选「红石/金/镍精炼」。每轮消耗红石矿、金矿和镍矿各 2，产出 6 红石。'},
     {title:'生产 8 份红色合金', build:'steam_furnace', recipe:'r_alloy_red', action:'放置合金炉',

@@ -1803,7 +1803,8 @@ public final class SimulationEngine {
                     mSpd *= 0.85d;
                     mEu *= 1.10d;
                 }
-                double parallel = m.parallelBase * (n.parallelCores * 2.0 + 1.0) * n.stackCount * mPar;
+                double drillMult = "ore_drill".equals(m.id) ? oreDrillTierMult(effTier) : 1.0;
+                double parallel = m.parallelBase * drillMult * (n.parallelCores * 2.0 + 1.0) * n.stackCount * mPar;
                 double ratio = n.parallelLimit>0 ? Math.min(1,n.parallelLimit/parallel) : 1;
                 parallel *= ratio;
                 double seconds = r.eu < 0 || r.steam < 0 ? r.dur : Math.min(r.dur,Math.sqrt(2*r.dur));
@@ -2071,9 +2072,70 @@ public final class SimulationEngine {
         return itemMap.containsKey(fallback) ? fallback : null;
     }
 
+    public static double oreDrillTierMult(int tier) {
+        switch (tier) {
+            case 2: return 2.0;
+            case 3: return 4.0;
+            case 4: return 6.0;
+            case 5: return 8.0;
+            case 6: return 12.0;
+            case 7: return 16.0;
+            case 8: return 24.0;
+            case 9: return 32.0;
+            default: return tier >= 10 ? 48.0 : 1.0;
+        }
+    }
+
+    public static String machineDisplayName(MachineDef m, int tier) {
+        if (m == null) return "";
+        if (!"ore_drill".equals(m.id)) return m.name;
+        switch (tier) {
+            case 0: return "原始虚空采矿机 (Steam)";
+            case 1: return "基础虚空采矿机 (ULV)";
+            case 2: return "基础虚空采矿机 (LV)";
+            case 3: return "进阶虚空采矿机 (MV)";
+            case 4: return "进阶虚空采矿机 (HV)";
+            case 5: return "高级虚空采矿机 (EV)";
+            case 6: return "精英虚空采矿机 (IV)";
+            case 7: return "终极虚空采矿机 (LuV)";
+            case 8: return "超凡虚空采矿机 (ZPM)";
+            case 9: return "极致虚空采矿机 (UV)";
+            default: return "神话虚空采矿机 (UHV)";
+        }
+    }
+
     private Map<String, Double> upgradeCostMap(MachineDef m, int tier) {
         Map<String, Double> map = new java.util.LinkedHashMap<>();
         if (tier <= m.minTier) return map;
+        if ("ore_drill".equals(m.id)) {
+            if (tier == 1) {
+                if (itemMap.containsKey("steel")) map.put("steel", 8.0);
+                if (itemMap.containsKey("bronze_gear")) map.put("bronze_gear", 4.0);
+                return map;
+            }
+            String circId = tierCircuitId(tier);
+            if (itemMap.containsKey(circId)) map.put(circId, 2.0);
+            String hull = tierCompId("hull", tier, "uev");
+            if (hull != null) map.put(hull, 1.0);
+            String motor = tierCompId("motor", tier, "uhv");
+            if (motor != null) map.put(motor, 2.0);
+            String piston = tierCompId("piston", tier, "uev");
+            if (piston != null) map.put(piston, 2.0);
+            if (tier == 3 || tier == 4) {
+                if (itemMap.containsKey("diamond")) map.put("diamond", 2.0);
+            } else if (tier == 5) {
+                if (itemMap.containsKey("diamond")) map.put("diamond", 4.0);
+            } else if (tier >= 6) {
+                String sensor = tierCompId("sensor", tier, "uev");
+                if (sensor != null) map.put(sensor, 1.0);
+                if (itemMap.containsKey("lapotron_crystal")) map.put("lapotron_crystal", 1.0);
+                if (tier >= 7) {
+                    String fg = tierCompId("field_gen", tier, "uev");
+                    if (fg != null) map.put(fg, 1.0);
+                }
+            }
+            return map;
+        }
         String circId = tierCircuitId(tier);
         if (itemMap.containsKey(circId)) map.put(circId, 2.0);
         if (!m.isMulti && !m.steamOnly && tier >= 2) {

@@ -6157,6 +6157,419 @@
       "procedural": true,
       "desc": "GTNH 核心宝石：能量水晶、AE2 工程处理器与高阶研磨设备关键原料",
       "idx": 524
+    },
+    {
+      "id": "ruby_ore",
+      "name": "红宝石矿",
+      "cat": "ore",
+      "tier": 0,
+      "fluid": false,
+      "color": "#e11d48",
+      "formula": "Al₂O₃:Cr",
+      "shape": "ore",
+      "procedural": true,
+      "idx": 525
+    },
+    {
+      "id": "ruby",
+      "name": "红宝石",
+      "cat": "part",
+      "tier": 2,
+      "fluid": false,
+      "color": "#e11d48",
+      "formula": "Al₂O₃:Cr",
+      "shape": "gem",
+      "procedural": true,
+      "desc": "GTNH 能量水晶核心原料，电解可提取铬与铝",
+      "idx": 526
+    },
+    {
+      "id": "sapphire_ore",
+      "name": "蓝宝石矿",
+      "cat": "ore",
+      "tier": 0,
+      "fluid": false,
+      "color": "#2563eb",
+      "formula": "Al₂O₃",
+      "shape": "ore",
+      "procedural": true,
+      "idx": 527
+    },
+    {
+      "id": "sapphire",
+      "name": "蓝宝石",
+      "cat": "part",
+      "tier": 2,
+      "fluid": false,
+      "color": "#2563eb",
+      "formula": "Al₂O₃",
+      "shape": "gem",
+      "procedural": true,
+      "desc": "电解可提铝，并用于合成兰波顿水晶",
+      "idx": 528
+    },
+    {
+      "id": "emerald_ore",
+      "name": "绿宝石矿",
+      "cat": "ore",
+      "tier": 0,
+      "fluid": false,
+      "color": "#10b981",
+      "formula": "Be₃Al₂Si₆O₁₈",
+      "shape": "ore",
+      "procedural": true,
+      "idx": 529
+    },
+    {
+      "id": "emerald",
+      "name": "绿宝石",
+      "cat": "part",
+      "tier": 2,
+      "fluid": false,
+      "color": "#10b981",
+      "formula": "Be₃Al₂Si₆O₁₈",
+      "shape": "gem",
+      "procedural": true,
+      "desc": "电解可得铝与硅",
+      "idx": 530
+    },
+    {
+      "id": "lapis_ore",
+      "name": "青金石矿",
+      "cat": "ore",
+      "tier": 0,
+      "fluid": false,
+      "color": "#1d4ed8",
+      "formula": "Lap",
+      "shape": "ore",
+      "procedural": true,
+      "idx": 531
+    },
+    {
+      "id": "lapis",
+      "name": "青金石",
+      "cat": "part",
+      "tier": 2,
+      "fluid": false,
+      "color": "#1d4ed8",
+      "formula": "Lap",
+      "shape": "gem",
+      "procedural": true,
+      "desc": "兰波顿水晶核心材料",
+      "idx": 532
+    },
+    {
+      "id": "glass",
+      "name": "玻璃",
+      "cat": "part",
+      "tier": 2,
+      "fluid": false,
+      "color": "#cffafe",
+      "formula": "SiO₂",
+      "shape": "plate",
+      "procedural": true,
+      "desc": "AE2 线缆与硼玻璃基础材料",
+      "idx": 533
+    },
+    {
+      "id": "borosilicate_glass",
+      "name": "硼玻璃",
+      "cat": "part",
+      "tier": 4,
+      "fluid": false,
+      "color": "#67e8f9",
+      "formula": "B₂O₃·SiO₂",
+      "shape": "casing",
+      "procedural": true,
+      "desc": "聚变玻璃与洁净耐热组件核心材料",
+      "idx": 534
+    },
+    {
+      "id": "nether_quartz",
+      "name": "下界石英",
+      "cat": "ore",
+      "tier": 2,
+      "fluid": false,
+      "color": "#f8fafc",
+      "formula": "SiO₂",
+      "shape": "quartz",
+      "procedural": true,
+      "desc": "下界产出，用于合成福鲁伊克斯水晶",
+      "idx": 535
+    },
+    {
+      "id": "glowstone",
+      "name": "荧石",
+      "cat": "ore",
+      "tier": 2,
+      "fluid": false,
+      "color": "#facc15",
+      "formula": "Au+Red",
+      "shape": "dust",
+      "procedural": true,
+      "desc": "下界矿物，离心可分离金与红石",
+      "idx": 536
+    },
+    {
+      "id": "ender_pearl",
+      "name": "末影珍珠",
+      "cat": "part",
+      "tier": 4,
+      "fluid": false,
+      "color": "#0f766e",
+      "formula": "BeK₄N₅",
+      "shape": "coal_ball",
+      "procedural": true,
+      "desc": "末地与小行星产出，用于高阶传感器与离心分离",
+      "idx": 537
+    },
+    {
+      "id": "lapotron_crystal",
+      "name": "兰波顿水晶",
+      "cat": "comp",
+      "tier": 5,
+      "fluid": false,
+      "color": "#3b82f6",
+      "formula": "LapCry",
+      "shape": "lapotron",
+      "procedural": true,
+      "desc": "GTNH IV+ 兰波顿电池与精英/终极虚空采矿机核心组件",
+      "idx": 538
+    },
+    {
+      "id": "awakened_draconium",
+      "name": "觉醒龙锭",
+      "cat": "ingot",
+      "tier": 10,
+      "fluid": false,
+      "color": "#f97316",
+      "formula": "AwDr",
+      "shape": "ingot",
+      "procedural": true,
+      "desc": "觉醒龙锭：觉醒龙锭线圈方块与终局神炉核心材料",
+      "idx": 539
+    },
+    {
+      "id": "graphite",
+      "name": "石墨",
+      "cat": "ore",
+      "tier": 2,
+      "fluid": false,
+      "color": "#334155",
+      "formula": "C",
+      "shape": "dust",
+      "procedural": true,
+      "desc": "主世界碳系矿脉产出，可聚爆合成钻石",
+      "idx": 540
+    },
+    {
+      "id": "mica",
+      "name": "云母",
+      "cat": "ore",
+      "tier": 2,
+      "fluid": false,
+      "color": "#e2e8f0",
+      "formula": "KAl₂",
+      "shape": "foil",
+      "procedural": true,
+      "desc": "绝热绝缘矿物，用于增产发热丝与基础 SMD",
+      "idx": 541
+    },
+    {
+      "id": "neodymium",
+      "name": "钕锭",
+      "cat": "ingot",
+      "tier": 4,
+      "fluid": false,
+      "color": "#64748b",
+      "formula": "Nd",
+      "shape": "ingot",
+      "procedural": true,
+      "desc": "稀土磁体核心金属，用于制造磁化钕杆",
+      "idx": 542
+    },
+    {
+      "id": "neodymium_mag",
+      "name": "磁化钕杆",
+      "cat": "part",
+      "tier": 4,
+      "fluid": false,
+      "color": "#475569",
+      "formula": "Nd*",
+      "shape": "rod",
+      "procedural": true,
+      "desc": "强磁体核心，可增产 HV 电动马达",
+      "idx": 543
+    },
+    {
+      "id": "methane",
+      "name": "甲烷",
+      "cat": "fluid",
+      "tier": 2,
+      "fluid": true,
+      "color": "#d946ef",
+      "formula": "CH₄",
+      "shape": "cell",
+      "procedural": true,
+      "idx": 544
+    },
+    {
+      "id": "helium",
+      "name": "氦",
+      "cat": "fluid",
+      "tier": 4,
+      "fluid": true,
+      "color": "#fef08a",
+      "formula": "He",
+      "shape": "cell",
+      "procedural": true,
+      "idx": 545
+    },
+    {
+      "id": "argon",
+      "name": "氩",
+      "cat": "fluid",
+      "tier": 4,
+      "fluid": true,
+      "color": "#86efac",
+      "formula": "Ar",
+      "shape": "cell",
+      "procedural": true,
+      "idx": 546
+    },
+    {
+      "id": "neon",
+      "name": "氖",
+      "cat": "fluid",
+      "tier": 5,
+      "fluid": true,
+      "color": "#fb7185",
+      "formula": "Ne",
+      "shape": "cell",
+      "procedural": true,
+      "idx": 547
+    },
+    {
+      "id": "krypton",
+      "name": "氪",
+      "cat": "fluid",
+      "tier": 6,
+      "fluid": true,
+      "color": "#93c5fd",
+      "formula": "Kr",
+      "shape": "cell",
+      "procedural": true,
+      "idx": 548
+    },
+    {
+      "id": "xenon",
+      "name": "氙",
+      "cat": "fluid",
+      "tier": 6,
+      "fluid": true,
+      "color": "#38bdf8",
+      "formula": "Xe",
+      "shape": "cell",
+      "procedural": true,
+      "idx": 549
+    },
+    {
+      "id": "radon",
+      "name": "氡",
+      "cat": "fluid",
+      "tier": 6,
+      "fluid": true,
+      "color": "#c084fc",
+      "formula": "Rn",
+      "shape": "cell",
+      "procedural": true,
+      "idx": 550
+    },
+    {
+      "id": "silicone_rubber",
+      "name": "硅橡胶",
+      "cat": "part",
+      "tier": 3,
+      "fluid": false,
+      "color": "#f1f5f9",
+      "formula": "SiO(CH₃)₂",
+      "shape": "plate",
+      "procedural": true,
+      "desc": "MV 优质绝缘橡胶，增产电缆与密封环",
+      "idx": 551
+    },
+    {
+      "id": "ethanol",
+      "name": "乙醇",
+      "cat": "fluid",
+      "tier": 2,
+      "fluid": true,
+      "color": "#f59e0b",
+      "formula": "C₂H₅OH",
+      "shape": "cell",
+      "procedural": true,
+      "idx": 552
+    },
+    {
+      "id": "phenol",
+      "name": "苯酚",
+      "cat": "fluid",
+      "tier": 3,
+      "fluid": true,
+      "color": "#a3e635",
+      "formula": "C₆H₅OH",
+      "shape": "cell",
+      "procedural": true,
+      "idx": 553
+    },
+    {
+      "id": "acetone",
+      "name": "丙酮",
+      "cat": "fluid",
+      "tier": 3,
+      "fluid": true,
+      "color": "#e0f2fe",
+      "formula": "C₃H₆O",
+      "shape": "cell",
+      "procedural": true,
+      "idx": 554
+    },
+    {
+      "id": "butadiene",
+      "name": "丁二烯",
+      "cat": "fluid",
+      "tier": 3,
+      "fluid": true,
+      "color": "#fca5a5",
+      "formula": "C₄H₆",
+      "shape": "cell",
+      "procedural": true,
+      "idx": 555
+    },
+    {
+      "id": "styrene",
+      "name": "苯乙烯",
+      "cat": "fluid",
+      "tier": 3,
+      "fluid": true,
+      "color": "#fed7aa",
+      "formula": "C₈H₈",
+      "shape": "cell",
+      "procedural": true,
+      "idx": 556
+    },
+    {
+      "id": "kevlar",
+      "name": "凯芙拉",
+      "cat": "part",
+      "tier": 7,
+      "fluid": false,
+      "color": "#eab308",
+      "formula": "C₁₄H₁₀N₂O₂",
+      "shape": "plate",
+      "procedural": true,
+      "desc": "芳纶高分子材料，与 PBI 配合提前量产光学 SMD",
+      "idx": 557
     }
   ],
   "machines": [
@@ -6474,7 +6887,7 @@
     },
     {
       "id": "ore_drill",
-      "name": "自动原料供应站",
+      "name": "原始虚空采矿机",
       "mod": "GTNH",
       "cat": "mine",
       "kind": "single",
@@ -6491,7 +6904,7 @@
         "iron": 8,
         "bronze": 6
       },
-      "desc": "自动接入基础原料，无需手动挖矿。蒸汽型号可供水、供矿，电力型号可接入更多资源。"
+      "desc": "按电压升级（Steam 原始 → ULV/LV 基础 → MV/HV 进阶 → EV 高级 → IV 精英 → LuV 终极 → ZPM 超凡 → UV 极致 → UHV 神话），按维度开采全阶段矿脉，升压自动提升并行与速率。"
     },
     {
       "id": "oil_rig",
@@ -13083,7 +13496,7 @@
     },
     {
       "id": "r_mine_basic",
-      "name": "基础矿脉 (铁/铜/锡/煤)",
+      "name": "[主世界] 基础矿脉",
       "line": "mine",
       "machines": [
         "ore_drill",
@@ -13096,15 +13509,15 @@
       "dur": 4.5,
       "in": {},
       "out": {
-        "iron_ore": 4,
-        "copper_ore": 4,
-        "tin_ore": 2,
-        "coal": 4
+        "iron_ore": 8,
+        "copper_ore": 8,
+        "tin_ore": 4,
+        "coal": 8
       }
     },
     {
       "id": "r_mine_red_sul",
-      "name": "红石/硫/金/镍矿脉",
+      "name": "[主世界] 红石与宝石矿脉",
       "line": "mine",
       "machines": [
         "ore_drill",
@@ -13114,18 +13527,21 @@
       "tier": 0,
       "eu": 16,
       "steam": 30,
-      "dur": 8,
+      "dur": 4.5,
       "in": {},
       "out": {
-        "redstone_ore": 3,
-        "sulfur": 3,
-        "gold_ore": 2,
-        "nickel_ore": 2
+        "redstone_ore": 6,
+        "sulfur": 6,
+        "gold_ore": 4,
+        "nickel_ore": 4,
+        "ruby_ore": 2,
+        "sapphire_ore": 2,
+        "lapis_ore": 4
       }
     },
     {
       "id": "r_mine_bauxite",
-      "name": "铝土矿与铬铁矿脉",
+      "name": "[主世界/月球] 铝土与铬铁矿脉",
       "line": "mine",
       "machines": [
         "ore_drill",
@@ -13135,16 +13551,18 @@
       "tier": 2,
       "eu": 24,
       "steam": 0,
-      "dur": 2.5,
+      "dur": 2.0,
       "in": {},
       "out": {
-        "bauxite_ore": 4,
-        "chromite_ore": 2
+        "bauxite_ore": 8,
+        "chromite_ore": 4,
+        "sapphire_ore": 2,
+        "mica": 2
       }
     },
     {
       "id": "r_mine_ilmenite",
-      "name": "月球钛铁矿与白钨矿",
+      "name": "[月球/火星] 钛铁与白钨矿脉",
       "line": "mine",
       "machines": [
         "ore_drill",
@@ -13155,16 +13573,17 @@
       "tier": 4,
       "eu": 256,
       "steam": 0,
-      "dur": 3,
+      "dur": 2.5,
       "in": {},
       "out": {
-        "ilmenite_ore": 4,
-        "scheelite_ore": 3
+        "ilmenite_ore": 8,
+        "scheelite_ore": 6,
+        "neodymium": 2
       }
     },
     {
       "id": "r_mine_plat_mon",
-      "name": "小行星铂粉与独居石",
+      "name": "[小行星/金星] 铂族与独居石矿脉",
       "line": "mine",
       "machines": [
         "ore_drill",
@@ -13175,16 +13594,18 @@
       "tier": 5,
       "eu": 1024,
       "steam": 0,
-      "dur": 3,
+      "dur": 2.5,
       "in": {},
       "out": {
-        "pmp": 4,
-        "monazite_ore": 4
+        "pmp": 8,
+        "monazite_ore": 8,
+        "neodymium": 4,
+        "mica": 4
       }
     },
     {
       "id": "r_mine_naq",
-      "name": "深空硅岩与下界合金矿",
+      "name": "[火星/深空] 硅岩与下界合金矿脉",
       "line": "mine",
       "machines": [
         "void_miner",
@@ -13194,16 +13615,17 @@
       "tier": 6,
       "eu": 4096,
       "steam": 0,
-      "dur": 3,
+      "dur": 2.5,
       "in": {},
       "out": {
-        "naq_oxide_mix": 5,
-        "netherite_scrap": 2
+        "naq_oxide_mix": 10,
+        "netherite_scrap": 4,
+        "pmp": 4
       }
     },
     {
       "id": "r_mine_space_elev",
-      "name": "太空电梯宇宙深渊采矿",
+      "name": "[太空深渊] 宇宙尘与觉醒龙矿脉",
       "line": "mine",
       "machines": [
         "space_elevator"
@@ -13211,13 +13633,14 @@
       "tier": 9,
       "eu": 131072,
       "steam": 0,
-      "dur": 2.5,
+      "dur": 2.0,
       "in": {},
       "out": {
-        "cosmic_dust": 8,
-        "naq_oxide_mix": 12,
-        "pmp": 12,
-        "monazite_ore": 12
+        "cosmic_dust": 16,
+        "naq_oxide_mix": 24,
+        "pmp": 24,
+        "monazite_ore": 24,
+        "awakened_draconium": 4
       }
     },
     {
@@ -13256,7 +13679,7 @@
     },
     {
       "id": "r_mine_vis",
-      "name": "采集元素魔晶矿",
+      "name": "[暮色森林] 魔晶与林地矿脉",
       "line": "magic",
       "machines": [
         "ore_drill",
@@ -13265,10 +13688,12 @@
       "tier": 1,
       "eu": 8,
       "steam": 15,
-      "dur": 2.5,
+      "dur": 2.0,
       "in": {},
       "out": {
-        "vis_shard": 4
+        "vis_shard": 6,
+        "mica": 3,
+        "emerald_ore": 2
       }
     },
     {
@@ -19547,7 +19972,7 @@
     },
     {
       "id": "r_fluorite",
-      "name": "供应氟石原料",
+      "name": "[下界/火星] 氟石与青金石矿脉",
       "line": "mine",
       "machines": [
         "ore_drill",
@@ -19556,11 +19981,12 @@
       ],
       "tier": 3,
       "eu": 96,
-      "dur": 2,
+      "dur": 2.0,
       "steam": 0,
       "in": {},
       "out": {
-        "fluorite": 3
+        "fluorite": 6,
+        "lapis": 4
       }
     },
     {
@@ -27646,7 +28072,8 @@
         "bedrockium": 8,
         "black_plutonium": 4,
         "neutronium": 4,
-        "nanite_gold": 2
+        "nanite_gold": 2,
+        "awakened_draconium": 8
       },
       "out": {
         "coil_awakened": 1
@@ -29021,7 +29448,8 @@
       "in": {
         "silicon": 4,
         "titanium_frame": 1,
-        "tungstensteel_plate": 2
+        "tungstensteel_plate": 2,
+        "borosilicate_glass": 4
       },
       "out": {
         "casing_fusion_glass": 2
@@ -29487,7 +29915,7 @@
     },
     {
       "id": "raw_r_mine_basic",
-      "name": "粗矿供应 · 铁矿 / 铜矿 / 锡矿",
+      "name": "[主世界] 粗矿脉 (铁/铜/锡)",
       "line": "mine",
       "machines": [
         "ore_drill",
@@ -29500,15 +29928,15 @@
       "dur": 1.5,
       "in": {},
       "out": {
-        "raw_iron_ore": 4,
-        "raw_copper_ore": 4,
-        "raw_tin_ore": 2
+        "raw_iron_ore": 8,
+        "raw_copper_ore": 8,
+        "raw_tin_ore": 4
       },
       "circuit": 21
     },
     {
       "id": "raw_r_mine_red_sul",
-      "name": "粗矿供应 · 金矿 / 镍矿",
+      "name": "[主世界] 粗矿脉 (金/镍)",
       "line": "mine",
       "machines": [
         "ore_drill",
@@ -29518,11 +29946,11 @@
       "tier": 0,
       "eu": 16,
       "steam": 30,
-      "dur": 2,
+      "dur": 1.5,
       "in": {},
       "out": {
-        "raw_gold_ore": 2,
-        "raw_nickel_ore": 2
+        "raw_gold_ore": 4,
+        "raw_nickel_ore": 4
       },
       "circuit": 22
     },
@@ -29646,7 +30074,8 @@
         "titanium_plate": 6,
         "redstone": 16,
         "epoxy": 4,
-        "diamond": 2
+        "diamond": 2,
+        "ruby": 2
       },
       "out": {
         "bat_ev": 1
@@ -29671,7 +30100,8 @@
         "bat_ev": 2,
         "tungstensteel_plate": 6,
         "platinum_plate": 4,
-        "ptfe": 4
+        "ptfe": 4,
+        "lapotron_crystal": 2
       },
       "out": {
         "bat_iv": 1
@@ -30808,7 +31238,7 @@
     },
     {
       "id": "r_mine_certus",
-      "name": "开采赛特斯石英矿脉",
+      "name": "[月球] 赛特斯石英矿脉",
       "line": "mine",
       "machines": [
         "ore_drill",
@@ -30818,10 +31248,11 @@
       "tier": 2,
       "eu": 24,
       "steam": 0,
-      "dur": 2,
+      "dur": 2.0,
       "in": {},
       "out": {
-        "certus_quartz": 4
+        "certus_quartz": 8,
+        "nether_quartz": 4
       }
     },
     {
@@ -30862,7 +31293,8 @@
       "dur": 1.5,
       "in": {
         "fluix": 1,
-        "certus_quartz": 1
+        "certus_quartz": 1,
+        "glass": 1
       },
       "out": {
         "ae_fluix_cable": 4
@@ -30988,7 +31420,7 @@
     },
     {
       "id": "r_mine_diamond",
-      "name": "开采钻石矿脉 (钻石/煤炭)",
+      "name": "[主世界] 钻石与碳系矿脉",
       "line": "mine",
       "machines": [
         "ore_drill",
@@ -30998,11 +31430,13 @@
       "tier": 0,
       "eu": 16,
       "steam": 30,
-      "dur": 4.5,
+      "dur": 4.0,
       "in": {},
       "out": {
-        "diamond_ore": 2,
-        "coal": 4
+        "diamond_ore": 3,
+        "coal": 8,
+        "graphite": 2,
+        "emerald_ore": 2
       }
     },
     {
@@ -31400,6 +31834,883 @@
       "out": {
         "smd_basic": 12,
         "soc_wafer": 4
+      }
+    },
+    {
+      "id": "r_mine_nether",
+      "name": "[下界] 石英、荧石与硫磺矿脉",
+      "line": "mine",
+      "machines": [
+        "ore_drill",
+        "void_miner",
+        "gtnl_meteor_miner"
+      ],
+      "tier": 2,
+      "eu": 30,
+      "steam": 0,
+      "dur": 2.0,
+      "in": {},
+      "out": {
+        "nether_quartz": 8,
+        "glowstone": 6,
+        "sulfur": 6,
+        "redstone_ore": 4
+      }
+    },
+    {
+      "id": "r_mine_end",
+      "name": "[末地] 末影、稀土与白钨矿脉",
+      "line": "mine",
+      "machines": [
+        "ore_drill",
+        "void_miner",
+        "gtnl_meteor_miner",
+        "space_elevator"
+      ],
+      "tier": 5,
+      "eu": 1024,
+      "steam": 0,
+      "dur": 2.5,
+      "in": {},
+      "out": {
+        "ender_pearl": 6,
+        "monazite_ore": 4,
+        "neodymium": 4,
+        "scheelite_ore": 4
+      }
+    },
+    {
+      "id": "r_gem_ruby",
+      "name": "研磨红宝石矿",
+      "line": "ore",
+      "machines": [
+        "macerator",
+        "industrial_macerator",
+        "tst_macerator",
+        "steam_macerator",
+        "gtnl_steam_crusher",
+        "gt292_31041",
+        "gt292_21038"
+      ],
+      "tier": 0,
+      "eu": 16,
+      "steam": 20,
+      "dur": 1.5,
+      "in": {
+        "ruby_ore": 1
+      },
+      "out": {
+        "ruby": 2,
+        "dust_iron": 1
+      },
+      "outChance": {
+        "dust_iron": 2000
+      }
+    },
+    {
+      "id": "r_ruby_chrome",
+      "name": "电解红宝石提取铬与铝",
+      "line": "ore",
+      "machines": [
+        "electrolyzer",
+        "industrial_electrolyzer"
+      ],
+      "tier": 2,
+      "eu": 30,
+      "steam": 0,
+      "dur": 3.0,
+      "in": {
+        "ruby": 6
+      },
+      "out": {
+        "chrome": 1,
+        "aluminium": 2,
+        "oxygen": 300
+      }
+    },
+    {
+      "id": "r_gem_sapphire",
+      "name": "研磨蓝宝石矿",
+      "line": "ore",
+      "machines": [
+        "macerator",
+        "industrial_macerator",
+        "tst_macerator",
+        "steam_macerator",
+        "gtnl_steam_crusher",
+        "gt292_31041",
+        "gt292_21038"
+      ],
+      "tier": 0,
+      "eu": 16,
+      "steam": 20,
+      "dur": 1.5,
+      "in": {
+        "sapphire_ore": 1
+      },
+      "out": {
+        "sapphire": 2
+      }
+    },
+    {
+      "id": "r_sapphire_alu",
+      "name": "电解蓝宝石提取铝",
+      "line": "ore",
+      "machines": [
+        "electrolyzer",
+        "industrial_electrolyzer"
+      ],
+      "tier": 2,
+      "eu": 30,
+      "steam": 0,
+      "dur": 3.0,
+      "in": {
+        "sapphire": 5
+      },
+      "out": {
+        "aluminium": 2,
+        "oxygen": 300
+      }
+    },
+    {
+      "id": "r_gem_emerald",
+      "name": "研磨绿宝石矿",
+      "line": "ore",
+      "machines": [
+        "macerator",
+        "industrial_macerator",
+        "tst_macerator",
+        "steam_macerator",
+        "gtnl_steam_crusher",
+        "gt292_31041",
+        "gt292_21038"
+      ],
+      "tier": 0,
+      "eu": 16,
+      "steam": 20,
+      "dur": 1.5,
+      "in": {
+        "emerald_ore": 1
+      },
+      "out": {
+        "emerald": 2
+      }
+    },
+    {
+      "id": "r_emerald_sep",
+      "name": "电解绿宝石提取铝与硅",
+      "line": "ore",
+      "machines": [
+        "electrolyzer",
+        "industrial_electrolyzer"
+      ],
+      "tier": 2,
+      "eu": 30,
+      "steam": 0,
+      "dur": 3.0,
+      "in": {
+        "emerald": 6
+      },
+      "out": {
+        "aluminium": 2,
+        "silicon": 4,
+        "oxygen": 600
+      }
+    },
+    {
+      "id": "r_gem_lapis",
+      "name": "研磨青金石矿",
+      "line": "ore",
+      "machines": [
+        "macerator",
+        "industrial_macerator",
+        "tst_macerator",
+        "steam_macerator",
+        "gtnl_steam_crusher",
+        "gt292_31041",
+        "gt292_21038"
+      ],
+      "tier": 0,
+      "eu": 16,
+      "steam": 20,
+      "dur": 1.5,
+      "in": {
+        "lapis_ore": 1
+      },
+      "out": {
+        "lapis": 6
+      }
+    },
+    {
+      "id": "r_lapotron_crystal",
+      "name": "组装兰波顿水晶",
+      "line": "circuit",
+      "machines": [
+        "assembler",
+        "gt292_21054",
+        "gt292_21088",
+        "circuit_assembler"
+      ],
+      "tier": 5,
+      "eu": 480,
+      "steam": 0,
+      "dur": 4.0,
+      "in": {
+        "lapis": 8,
+        "sapphire": 2,
+        "circ_hv": 2,
+        "diamond": 2
+      },
+      "out": {
+        "lapotron_crystal": 2
+      }
+    },
+    {
+      "id": "r_glass",
+      "name": "烧制玻璃",
+      "line": "ore",
+      "machines": [
+        "steam_furnace",
+        "gtnl_steam_furnace",
+        "electric_furnace",
+        "ebf",
+        "gtnl_mega_ebf"
+      ],
+      "tier": 0,
+      "eu": 16,
+      "steam": 16,
+      "dur": 1.5,
+      "in": {
+        "stone_dust": 2
+      },
+      "out": {
+        "glass": 2
+      }
+    },
+    {
+      "id": "r_borosilicate_glass",
+      "name": "高炉熔制硼玻璃",
+      "line": "ore",
+      "machines": [
+        "ebf",
+        "gtnl_mega_ebf",
+        "gt292_15517"
+      ],
+      "tier": 4,
+      "eu": 480,
+      "steam": 0,
+      "dur": 3.0,
+      "in": {
+        "glass": 8,
+        "silicon": 2,
+        "aluminium": 1
+      },
+      "out": {
+        "borosilicate_glass": 8
+      }
+    },
+    {
+      "id": "r_glowstone_sep",
+      "name": "离心荧石分离金与红石",
+      "line": "ore",
+      "machines": [
+        "centrifuge",
+        "industrial_centrifuge"
+      ],
+      "tier": 2,
+      "eu": 30,
+      "steam": 0,
+      "dur": 2.5,
+      "in": {
+        "glowstone": 2
+      },
+      "out": {
+        "dust_gold": 1,
+        "redstone": 1
+      }
+    },
+    {
+      "id": "r_ender_sep",
+      "name": "离心末影珍珠提取氮与硅",
+      "line": "ore",
+      "machines": [
+        "centrifuge",
+        "industrial_centrifuge"
+      ],
+      "tier": 4,
+      "eu": 120,
+      "steam": 0,
+      "dur": 3.0,
+      "in": {
+        "ender_pearl": 4
+      },
+      "out": {
+        "nitrogen": 200,
+        "silicon": 2
+      }
+    },
+    {
+      "id": "r_quartz_ae",
+      "name": "晶化福鲁伊克斯（下界石英）",
+      "line": "circuit",
+      "machines": [
+        "assembler",
+        "gt292_21054",
+        "gt292_21088",
+        "circuit_assembler"
+      ],
+      "tier": 2,
+      "eu": 24,
+      "steam": 0,
+      "dur": 2.0,
+      "in": {
+        "nether_quartz": 2,
+        "certus_quartz": 2,
+        "redstone": 2
+      },
+      "out": {
+        "fluix": 4
+      }
+    },
+    {
+      "id": "r_graphite_smelt",
+      "name": "碳粉石墨化",
+      "line": "ore",
+      "machines": [
+        "ebf",
+        "gtnl_mega_ebf",
+        "gt292_15517"
+      ],
+      "tier": 3,
+      "eu": 120,
+      "steam": 0,
+      "dur": 2.0,
+      "in": {
+        "carbon_dust": 2
+      },
+      "out": {
+        "graphite": 2
+      }
+    },
+    {
+      "id": "r_graphite_to_diamond",
+      "name": "聚爆压缩石墨出钻石",
+      "line": "ore",
+      "machines": [
+        "implosion_compressor",
+        "electric_implosion_compressor"
+      ],
+      "tier": 3,
+      "eu": 30,
+      "steam": 0,
+      "dur": 1.0,
+      "in": {
+        "graphite": 4,
+        "industrial_tnt": 4
+      },
+      "out": {
+        "diamond": 2
+      }
+    },
+    {
+      "id": "r_mica_insul",
+      "name": "云母绝缘增产白铜发热丝",
+      "line": "circuit",
+      "machines": [
+        "assembler",
+        "gt292_21054",
+        "gt292_21088"
+      ],
+      "tier": 3,
+      "eu": 64,
+      "steam": 0,
+      "dur": 2.0,
+      "in": {
+        "mica": 2,
+        "copper_foil": 2
+      },
+      "out": {
+        "cupronickel_wire": 4
+      }
+    },
+    {
+      "id": "r_neodymium_mag",
+      "name": "磁化钕杆",
+      "line": "ore",
+      "machines": [
+        "assembler",
+        "gt292_21054",
+        "gt292_21088",
+        "electrolyzer",
+        "industrial_electrolyzer"
+      ],
+      "tier": 4,
+      "eu": 120,
+      "steam": 0,
+      "dur": 2.0,
+      "in": {
+        "neodymium": 1,
+        "redstone": 4
+      },
+      "out": {
+        "neodymium_mag": 1
+      }
+    },
+    {
+      "id": "r_motor_hv_neo",
+      "name": "钕磁体增产 HV 电动马达",
+      "line": "circuit",
+      "machines": [
+        "assembler",
+        "gt292_21054",
+        "gt292_21088"
+      ],
+      "tier": 4,
+      "eu": 120,
+      "steam": 0,
+      "dur": 2.5,
+      "in": {
+        "neodymium_mag": 1,
+        "stainless_rod": 2,
+        "gold_wire": 4
+      },
+      "out": {
+        "motor_hv": 2
+      }
+    },
+    {
+      "id": "r_awakened_drac",
+      "name": "锻造觉醒龙锭",
+      "line": "endgame",
+      "machines": [
+        "nano_forge",
+        "godforge",
+        "assline",
+        "gtnl_grand_assline"
+      ],
+      "tier": 10,
+      "eu": 1048576,
+      "steam": 0,
+      "dur": 4.0,
+      "in": {
+        "cosmic_dust": 2,
+        "neutronium": 2,
+        "netherite_scrap": 2
+      },
+      "out": {
+        "awakened_draconium": 4
+      }
+    },
+    {
+      "id": "r_air_distil_noble",
+      "name": "蒸馏液态空气分离惰性气体",
+      "line": "chem",
+      "machines": [
+        "distil_tower",
+        "gtnl_mega_distil",
+        "gt292_15516",
+        "gt292_21073"
+      ],
+      "tier": 4,
+      "eu": 480,
+      "steam": 0,
+      "dur": 4.0,
+      "in": {
+        "liquid_air": 4000
+      },
+      "out": {
+        "nitrogen": 2800,
+        "oxygen": 800,
+        "helium": 120,
+        "argon": 200,
+        "neon": 40,
+        "krypton": 20,
+        "xenon": 20
+      },
+      "sourceMap": "gt.recipe.distillationtower"
+    },
+    {
+      "id": "r_radon_from_mona",
+      "name": "钍泥酸浸分离氡气",
+      "line": "chem",
+      "machines": [
+        "distil_tower",
+        "gtnl_mega_distil",
+        "gt292_15516",
+        "gt292_21073",
+        "lcr",
+        "gtnl_mega_chem",
+        "tst_icd"
+      ],
+      "tier": 6,
+      "eu": 2048,
+      "steam": 0,
+      "dur": 4.0,
+      "in": {
+        "thorium_mud": 4,
+        "hcl": 200
+      },
+      "out": {
+        "radon": 400,
+        "rare_earth_cl": 200
+      }
+    },
+    {
+      "id": "r_helium_plasma",
+      "name": "氦气聚变产氦等离子体",
+      "line": "fusion",
+      "machines": [
+        "fusion_reactor",
+        "compact_fusion"
+      ],
+      "tier": 7,
+      "eu": 16384,
+      "steam": 0,
+      "dur": 2.0,
+      "in": {
+        "helium": 1000
+      },
+      "out": {
+        "he_plasma": 500
+      }
+    },
+    {
+      "id": "r_noble_laser_opt",
+      "name": "惰性气体光刻增产光学 SMD",
+      "line": "circuit",
+      "machines": [
+        "assline",
+        "gtnl_grand_assline",
+        "pcb_factory"
+      ],
+      "tier": 9,
+      "eu": 131072,
+      "steam": 0,
+      "dur": 2.0,
+      "in": {
+        "argon": 200,
+        "neon": 100,
+        "krypton": 100,
+        "xenon": 100,
+        "radon": 200,
+        "smd_adv": 4
+      },
+      "out": {
+        "smd_opt": 24
+      }
+    },
+    {
+      "id": "r_methane_from_wood",
+      "name": "木炭气分离甲烷",
+      "line": "chem",
+      "machines": [
+        "centrifuge",
+        "industrial_centrifuge",
+        "distil_tower",
+        "gtnl_mega_distil",
+        "gt292_15516",
+        "gt292_21073"
+      ],
+      "tier": 2,
+      "eu": 30,
+      "steam": 0,
+      "dur": 2.0,
+      "in": {
+        "wood_gas": 1000
+      },
+      "out": {
+        "methane": 400,
+        "hydrogen": 200
+      }
+    },
+    {
+      "id": "r_methane_from_coal",
+      "name": "煤粉加氢制甲烷",
+      "line": "chem",
+      "machines": [
+        "chem_reactor",
+        "lcr",
+        "gtnl_mega_chem"
+      ],
+      "tier": 2,
+      "eu": 30,
+      "steam": 0,
+      "dur": 2.5,
+      "in": {
+        "coal_dust": 4,
+        "hydrogen": 400
+      },
+      "out": {
+        "methane": 500
+      }
+    },
+    {
+      "id": "r_methane_ethylene",
+      "name": "甲烷氧化偶联制乙烯",
+      "line": "chem",
+      "machines": [
+        "chem_reactor",
+        "lcr",
+        "gtnl_mega_chem"
+      ],
+      "tier": 2,
+      "eu": 30,
+      "steam": 0,
+      "dur": 2.0,
+      "in": {
+        "methane": 400,
+        "oxygen": 200
+      },
+      "out": {
+        "ethylene": 200,
+        "water": 200
+      }
+    },
+    {
+      "id": "r_silicone_rubber",
+      "name": "合成硅橡胶",
+      "line": "chem",
+      "machines": [
+        "chem_reactor",
+        "lcr",
+        "gtnl_mega_chem"
+      ],
+      "tier": 3,
+      "eu": 96,
+      "steam": 0,
+      "dur": 3.0,
+      "in": {
+        "silicon": 1,
+        "methane": 400,
+        "chlorine": 200,
+        "water": 200
+      },
+      "out": {
+        "silicone_rubber": 4,
+        "hcl": 200
+      }
+    },
+    {
+      "id": "r_silicone_cable",
+      "name": "硅橡胶包覆增产锡电缆",
+      "line": "circuit",
+      "machines": [
+        "assembler",
+        "gt292_21054",
+        "gt292_21088"
+      ],
+      "tier": 3,
+      "eu": 64,
+      "steam": 0,
+      "dur": 1.5,
+      "in": {
+        "silicone_rubber": 1,
+        "tin_wire": 2
+      },
+      "out": {
+        "tin_cable": 4
+      }
+    },
+    {
+      "id": "r_ethanol",
+      "name": "乙烯水合制乙醇",
+      "line": "chem",
+      "machines": [
+        "chem_reactor",
+        "lcr",
+        "gtnl_mega_chem"
+      ],
+      "tier": 2,
+      "eu": 30,
+      "steam": 0,
+      "dur": 2.0,
+      "in": {
+        "ethylene": 100,
+        "water": 100
+      },
+      "out": {
+        "ethanol": 100
+      }
+    },
+    {
+      "id": "r_ethanol_biodiesel",
+      "name": "乙醇酯交换制生物柴油",
+      "line": "chem",
+      "machines": [
+        "chem_reactor",
+        "lcr",
+        "gtnl_mega_chem"
+      ],
+      "tier": 2,
+      "eu": 30,
+      "steam": 0,
+      "dur": 2.5,
+      "in": {
+        "ethanol": 200,
+        "seed_oil": 200
+      },
+      "out": {
+        "diesel": 400
+      }
+    },
+    {
+      "id": "r_cumene_phenol_acetone",
+      "name": "异丙苯法联产苯酚与丙酮",
+      "line": "chem",
+      "machines": [
+        "chem_reactor",
+        "lcr",
+        "gtnl_mega_chem"
+      ],
+      "tier": 3,
+      "eu": 96,
+      "steam": 0,
+      "dur": 3.0,
+      "in": {
+        "benzene": 200,
+        "refinery_gas": 200,
+        "oxygen": 200
+      },
+      "out": {
+        "phenol": 200,
+        "acetone": 200
+      }
+    },
+    {
+      "id": "r_butadiene",
+      "name": "石脑油蒸汽裂解产丁二烯",
+      "line": "chem",
+      "machines": [
+        "cracking_unit",
+        "distil_tower",
+        "lcr",
+        "chem_reactor",
+        "gtnl_mega_chem"
+      ],
+      "tier": 3,
+      "eu": 120,
+      "steam": 0,
+      "dur": 2.5,
+      "in": {
+        "naphtha": 400,
+        "steam": 400
+      },
+      "out": {
+        "butadiene": 200,
+        "ethylene": 100
+      }
+    },
+    {
+      "id": "r_styrene",
+      "name": "苯与乙烯合成苯乙烯",
+      "line": "chem",
+      "machines": [
+        "chem_reactor",
+        "lcr",
+        "gtnl_mega_chem"
+      ],
+      "tier": 3,
+      "eu": 96,
+      "steam": 0,
+      "dur": 2.5,
+      "in": {
+        "benzene": 200,
+        "ethylene": 200
+      },
+      "out": {
+        "styrene": 200,
+        "hydrogen": 100
+      }
+    },
+    {
+      "id": "r_sbr_rubber",
+      "name": "丁苯橡胶 (SBR) 批量合成",
+      "line": "chem",
+      "machines": [
+        "chem_reactor",
+        "lcr",
+        "gtnl_mega_chem"
+      ],
+      "tier": 3,
+      "eu": 96,
+      "steam": 0,
+      "dur": 2.5,
+      "in": {
+        "butadiene": 300,
+        "styrene": 100,
+        "sulfur": 1
+      },
+      "out": {
+        "rubber": 8
+      }
+    },
+    {
+      "id": "r_epoxy_bpa",
+      "name": "双酚 A 法增产环氧树脂",
+      "line": "chem",
+      "machines": [
+        "chem_reactor",
+        "lcr",
+        "gtnl_mega_chem"
+      ],
+      "tier": 4,
+      "eu": 384,
+      "steam": 0,
+      "dur": 2.5,
+      "in": {
+        "phenol": 200,
+        "acetone": 100,
+        "chlorine": 100
+      },
+      "out": {
+        "epoxy": 8,
+        "hcl": 100
+      }
+    },
+    {
+      "id": "r_kevlar",
+      "name": "合成凯芙拉 (Kevlar)",
+      "line": "chem",
+      "machines": [
+        "lcr",
+        "gtnl_mega_chem",
+        "tst_icd"
+      ],
+      "tier": 7,
+      "eu": 8192,
+      "steam": 0,
+      "dur": 4.0,
+      "in": {
+        "benzene": 200,
+        "ammonia": 200,
+        "chlorine": 200,
+        "phenol": 100
+      },
+      "out": {
+        "kevlar": 4,
+        "hcl": 200
+      }
+    },
+    {
+      "id": "r_kevlar_opt",
+      "name": "凯芙拉提前组装光学 SMD",
+      "line": "circuit",
+      "machines": [
+        "assline",
+        "gtnl_grand_assline",
+        "pcb_factory"
+      ],
+      "tier": 7,
+      "eu": 16384,
+      "steam": 0,
+      "dur": 2.5,
+      "in": {
+        "kevlar": 2,
+        "pbi": 2,
+        "smd_adv": 4
+      },
+      "out": {
+        "smd_opt": 8
       }
     }
   ],

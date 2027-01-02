@@ -67,6 +67,26 @@ const isStor = id => id === 'battery_buffer' || id === 'lsc' || id === 'mega_cap
 const upgradeCostMap = (m, t) => {
   const cost = {};
   if (t <= m.minTier) return cost;
+  if (m.id === 'ore_drill') {
+    if (t === 1) {
+      if (items.has('steel')) cost.steel = 8;
+      if (items.has('bronze_gear')) cost.bronze_gear = 4;
+      return cost;
+    }
+    const circ = 'circ_' + c.tiers[Math.max(2, t)].code.toLowerCase();
+    if (items.has(circ)) cost[circ] = 2;
+    const h = tierCompId('hull', t, 'uev'); if (h) cost[h] = 1;
+    const mt = tierCompId('motor', t, 'uhv'); if (mt) cost[mt] = 2;
+    const ps = tierCompId('piston', t, 'uev'); if (ps) cost[ps] = 2;
+    if (t === 3 || t === 4) { if (items.has('diamond')) cost.diamond = 2; }
+    else if (t === 5) { if (items.has('diamond')) cost.diamond = 4; }
+    else if (t >= 6) {
+      const sn = tierCompId('sensor', t, 'uev'); if (sn) cost[sn] = 1;
+      if (items.has('lapotron_crystal')) cost.lapotron_crystal = 1;
+      if (t >= 7) { const fg = tierCompId('field_gen', t, 'uev'); if (fg) cost[fg] = 1; }
+    }
+    return cost;
+  }
   const circ = 'circ_' + c.tiers[Math.max(2, t)].code.toLowerCase();
   if (items.has(circ)) cost[circ] = 2;
   if (m.kind === 'single' && !m.steamOnly && t >= 2) {
