@@ -13,9 +13,9 @@ import com.gtnh.stargate.SimulationEngine.RecipeDef;
  */
 final class CraftingCPU {
     static final int NUM_CPUS = 4;
-    static final int MAX_CPUS = 16;
+    static final int MAX_CPUS = 64;
     static final int MAX_JOBS_PER_CPU = 16;
-    static final int[] CPU_TIERS = {4, 6, 8, 12, 16};
+    static final int[] CPU_TIERS = {4, 6, 8, 12, 16, 24, 32, 48, 64};
     private static final double EPS = 1e-8;
     private static final int MAX_DONE_EVENTS = 6;
 
@@ -627,7 +627,18 @@ final class CraftingCPU {
     }
 
     private void release(Job j, boolean completed) {
-        for (int i = 0; i < s.numItems; i++) s.stock[i] += j.buffer[i];
+        if (completed) {
+            // Protect completed craft outputs in AE2 Craft Cache so regular machines cannot steal them!
+            for (int i = 0; i < s.numItems; i++) {
+                double q = j.buffer[i];
+                if (q <= 0.0) continue;
+                double cached = s.depositAeCache(i, q);
+                double leftover = q - cached;
+                if (leftover > 0.0) s.stock[i] += leftover;
+            }
+        } else {
+            for (int i = 0; i < s.numItems; i++) s.stock[i] += j.buffer[i];
+        }
         int cpu = Math.max(0, Math.min(MAX_CPUS - 1, j.cpu));
         if (queues[cpu].remove(j)) rebuildIncoming(cpu);
         if (completed) recordDone(j);

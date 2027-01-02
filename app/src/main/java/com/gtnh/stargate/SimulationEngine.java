@@ -61,7 +61,19 @@ public final class SimulationEngine {
     public double storageBonusMult = 1.0d;
     public int aeCpuLvl = 0;
     public int aeParLvl = 0;
-    private String pendingBuilds="[]";
+    /** 可升级 AE2 合成缓存等级 (0..11 => 4k..16G，忠实 AE2 MegaCells；流体 1000L = 1 字节) */
+    public int aeCacheLvl = 0;
+    public static final double[] AE_CACHE_CAPS = {
+        4096.0, 16384.0, 65536.0, 262144.0, 1048576.0,
+        4194304.0, 16777216.0, 67108864.0, 268435456.0, 1073741824.0,
+        4294967296.0, 17179869184.0
+    };
+    public static final String[] AE_CACHE_LABELS = {"4k", "16k", "64k", "256k", "1M", "4M", "16M", "64M", "256M", "1G", "4G", "16G"};
+    /** 独立受保护的 AE2 合成缓存池（与 stock[] 物理互斥，常驻普通机器绝不可消耗） */
+    public double[] aeCache;
+    private String pendingBuilds = "[]";
+    private double[] pendingNeedCache;
+    private String pendingNeedKey = "";
     public final Map<String, Integer> machineStock = new java.util.LinkedHashMap<>();
 
     private static String machKey(String mId, int tier) {
@@ -266,6 +278,8 @@ public final class SimulationEngine {
             i3++;
         }
         this.stock = new double[i];
+        this.aeCache = new double[i];
+        this.pendingNeedCache = new double[i];
         this.totalProduced = new double[i];
         this.prodRate = new double[i];
         this.consRate = new double[i];
@@ -524,6 +538,10 @@ public final class SimulationEngine {
             this.storageBonusMult = 1.0d;
             this.aeCpuLvl = 0;
             this.aeParLvl = 0;
+            this.aeCacheLvl = 0;
+            if (this.aeCache != null) Arrays.fill(this.aeCache, 0.0d);
+            if (this.pendingNeedCache != null) Arrays.fill(this.pendingNeedCache, 0.0d);
+            this.pendingNeedKey = "";
             pendingBuilds="[]";
             this.machineStock.clear();
             this.playSeconds = 0.0d;
@@ -600,16 +618,161 @@ public final class SimulationEngine {
     }
 
     public int getAeParallelMult() {
-        return 8 << Math.max(0, Math.min(6, this.aeParLvl));
+        return 8 << Math.max(0, Math.min(11, this.aeParLvl));
+    }
+
+    public double getAeCacheCap() {
+        return AE_CACHE_CAPS[Math.max(0, Math.min(AE_CACHE_CAPS.length - 1, this.aeCacheLvl))];
+    }
+
+    /** AE2 字节换算：固体 1 件 = 1 字节，流体 1000 L = 1 字节 */
+    public double cacheByteWeight(int idx) {
+        return (idx >= 0 && idx < numItems && this.itemFluid[idx]) ? 0.001d : 1.0d;
+    }
+
+    public double getAeCacheUsed() {
+        if (this.aeCache == null) return 0.0d;
+        double sum = 0.0d;
+        for (int i = 0; i < this.aeCache.length; i++) {
+            if (this.aeCache[i] > 0.0d) sum += this.aeCache[i] * cacheByteWeight(i);
+        }
+        return sum;
+    }
+
+    public double totalAvail(int idx) {
+        if (idx < 0 || idx >= numItems) return 0.0d;
+        return this.stock[idx] + (this.aeCache != null ? this.aeCache[idx] : 0.0d);
+    }
+
+    private void spendWithCache(int idx, double qty) {
+        if (idx < 0 || idx >= numItems || qty <= 0.0d) return;
+        double rem = qty;
+        if (this.aeCache != null && this.aeCache[idx] > 0.0d) {
+            double fromCache = Math.min(this.aeCache[idx], rem);
+            this.aeCache[idx] = Math.max(0.0d, this.aeCache[idx] - fromCache);
+            rem -= fromCache;
+        }
+        if (rem > 0.0d) {
+            this.stock[idx] = Math.max(0.0d, this.stock[idx] - rem);
+        }
+    }
+
+    /** 将 AE2 补料/合成产物优先锁入独立合成缓存池（流体按 1000L=1 字节计），溢出部分安全退回 ME 仓储 */
+    double depositAeCache(int idx, double qty) {
+        if (idx < 0 || idx >= numItems || qty <= 0.0d || this.aeCache == null) return 0.0d;
+        double w = cacheByteWeight(idx);
+        double freeBytes = Math.max(0.0d, getAeCacheCap() - getAeCacheUsed());
+        double take = Math.min(qty, freeBytes / w);
+        if (take > 1e-9d) {
+            this.aeCache[idx] += take;
+            return take;
+        }
+        return 0.0d;
+    }
+
+    private void rebuildPendingNeed() {
+        if (pendingBuilds == null) pendingBuilds = "[]";
+        if (pendingBuilds.equals(pendingNeedKey) && pendingNeedCache != null) return;
+        pendingNeedKey = pendingBuilds;
+        double[] need = new double[numItems];
+        try {
+            Object parsed = MiniJson.parse(pendingBuilds);
+            if (parsed instanceof List) {
+                for (Object o : (List<?>) parsed) {
+                    Map<String, Object> b = MiniJson.asMap(o);
+                    if (MiniJson.asBool(b.get("crafted"), false)) continue;
+                    Map<String, Object> cost = MiniJson.asMap(b.get("cost"));
+                    for (Map.Entry<String, Object> e : cost.entrySet()) {
+                        Integer idx = itemMap.get(e.getKey());
+                        double q = MiniJson.asDouble(e.getValue(), 0.0d);
+                        if (idx != null && Double.isFinite(q) && q > 0.0d) need[idx] += q;
+                    }
+                }
+            }
+        } catch (RuntimeException ignored) {}
+        pendingNeedCache = need;
+    }
+
+    /** 把 stock[] 中属于当前未完成待建任务的物资立即迁入受保护的 AE2 合成缓存，防普通机器偷料 */
+    void pullPendingIntoCache() {
+        if (this.aeCache == null) return;
+        rebuildPendingNeed();
+        double freeBytes = Math.max(0.0d, getAeCacheCap() - getAeCacheUsed());
+        if (freeBytes <= 1e-6d) return;
+        for (int i = 0; i < numItems && freeBytes > 1e-6d; i++) {
+            double want = pendingNeedCache[i] - this.aeCache[i];
+            if (want <= 1e-6d || this.stock[i] <= 1e-6d) continue;
+            double w = cacheByteWeight(i);
+            double move = Math.min(Math.min(want, this.stock[i]), freeBytes / w);
+            this.stock[i] = Math.max(0.0d, this.stock[i] - move);
+            this.aeCache[i] += move;
+            freeBytes -= move * w;
+        }
+    }
+
+    private String releaseAeCache(String itemId) {
+        if (this.aeCache == null) return ok("合成缓存为空", 0);
+        if (itemId == null || itemId.isEmpty() || "*".equals(itemId)) {
+            int count = 0;
+            for (int i = 0; i < numItems; i++) {
+                if (this.aeCache[i] > 1e-9d) {
+                    this.stock[i] += this.aeCache[i];
+                    this.aeCache[i] = 0.0d;
+                    count++;
+                }
+            }
+            return ok(count > 0 ? "已释放全部 " + count + " 种缓存物品回 ME" : "合成缓存为空", count);
+        }
+        Integer idx = itemMap.get(itemId);
+        if (idx == null) return err("未知物品");
+        double q = this.aeCache[idx];
+        if (q <= 1e-9d) return err("该物品不在合成缓存中");
+        this.stock[idx] += q;
+        this.aeCache[idx] = 0.0d;
+        return ok("已释放 " + itemIds[idx] + " ×" + (long) Math.floor(q) + " 回 ME", idx);
+    }
+
+    private String lockAeCache(String itemId, int qty) {
+        Integer idx = itemMap.get(itemId);
+        if (idx == null || qty <= 0) return err("物品或数量无效");
+        double avail = this.stock[idx];
+        if (avail <= 1e-9d) return err("ME 仓储暂无可用库存");
+        double moved = depositAeCache(idx, Math.min(avail, qty));
+        if (moved <= 1e-9d) return err("AE2 合成缓存已满，请先升级缓存容量");
+        this.stock[idx] = Math.max(0.0d, this.stock[idx] - moved);
+        return ok("已锁定 " + itemIds[idx] + " ×" + (long) Math.floor(moved) + " 至 AE2 合成缓存", idx);
+    }
+
+    private static Map<String, Double> aeCacheCost(int nextLvl) {
+        Map<String, Double> cost = new java.util.LinkedHashMap<>();
+        switch (nextLvl) {
+            case 1: cost.put("ae_storage_cell", 1.0); cost.put("ae_crafting_unit", 1.0); cost.put("certus_quartz", 8.0); cost.put("redstone", 16.0); break;
+            case 2: cost.put("ae_storage_cell", 2.0); cost.put("ae_crafting_unit", 1.0); cost.put("ae_proc_calc", 2.0); cost.put("circ_mv", 2.0); break;
+            case 3: cost.put("ae_storage_cell", 4.0); cost.put("ae_crafting_unit", 2.0); cost.put("ae_proc_eng", 2.0); cost.put("circ_hv", 2.0); break;
+            case 4: cost.put("ae_storage_cell", 6.0); cost.put("ae_crafting_unit", 2.0); cost.put("ae_fluix_cable", 8.0); cost.put("circ_ev", 4.0); break;
+            case 5: cost.put("ae_storage_cell", 8.0); cost.put("ae_crafting_unit", 4.0); cost.put("ae_proc_eng", 4.0); cost.put("circ_iv", 4.0); break;
+            case 6: cost.put("ae_storage_cell", 12.0); cost.put("ae_crafting_unit", 4.0); cost.put("bat_luv", 1.0); cost.put("circ_luv", 4.0); break;
+            case 7: cost.put("ae_storage_cell", 16.0); cost.put("ae_crafting_unit", 6.0); cost.put("bat_zpm", 1.0); cost.put("circ_zpm", 4.0); break;
+            case 8: cost.put("ae_storage_cell", 24.0); cost.put("ae_crafting_unit", 8.0); cost.put("bat_uv", 1.0); cost.put("circ_uv", 4.0); break;
+            case 9: cost.put("ae_storage_cell", 32.0); cost.put("ae_crafting_unit", 8.0); cost.put("bat_uhv", 1.0); cost.put("circ_uhv", 4.0); break;
+            case 10: cost.put("ae_storage_cell", 48.0); cost.put("ae_crafting_unit", 12.0); cost.put("bat_uev", 1.0); cost.put("circ_uev", 4.0); break;
+            case 11: cost.put("ae_storage_cell", 64.0); cost.put("ae_crafting_unit", 16.0); cost.put("bat_uiv", 1.0); cost.put("circ_uiv", 4.0); break;
+            default: break;
+        }
+        return cost;
     }
 
     private static Map<String, Double> aeCpuCost(int nextLvl) {
         Map<String, Double> cost = new java.util.LinkedHashMap<>();
         switch (nextLvl) {
-            case 1: cost.put("circ_mv", 4.0); cost.put("aluminium_plate", 16.0); cost.put("copper_wire", 32.0); break;
-            case 2: cost.put("circ_hv", 4.0); cost.put("stainless_plate", 16.0); cost.put("gold_plate", 16.0); cost.put("casing_clean_stainless", 2.0); break;
-            case 3: cost.put("circ_ev", 4.0); cost.put("titanium_plate", 24.0); cost.put("epoxy", 800.0); cost.put("casing_stable_titanium", 4.0); break;
-            case 4: cost.put("circ_luv", 4.0); cost.put("tungstensteel_plate", 32.0); cost.put("rhodium_plated_palladium", 16.0); cost.put("casing_robust_tungstensteel", 4.0); break;
+            case 1: cost.put("ae_crafting_unit", 2.0); cost.put("ae_proc_calc", 2.0); cost.put("ae_fluix_cable", 4.0); cost.put("circ_mv", 2.0); break;
+            case 2: cost.put("ae_crafting_unit", 4.0); cost.put("ae_proc_calc", 4.0); cost.put("ae_proc_eng", 2.0); cost.put("circ_hv", 4.0); break;
+            case 3: cost.put("ae_crafting_unit", 6.0); cost.put("ae_proc_eng", 4.0); cost.put("ae_fluix_cable", 8.0); cost.put("circ_ev", 4.0); break;
+            case 4: cost.put("ae_crafting_unit", 8.0); cost.put("ae_proc_eng", 6.0); cost.put("rhodium_plated_palladium", 16.0); cost.put("circ_luv", 4.0); break;
+            case 5: cost.put("ae_crafting_unit", 12.0); cost.put("ae_proc_eng", 8.0); cost.put("osmiridium", 16.0); cost.put("circ_zpm", 4.0); break;
+            case 6: cost.put("ae_crafting_unit", 16.0); cost.put("ae_proc_eng", 12.0); cost.put("tritanium", 24.0); cost.put("circ_uv", 4.0); break;
+            case 7: cost.put("ae_crafting_unit", 24.0); cost.put("ae_proc_eng", 16.0); cost.put("neutronium", 24.0); cost.put("circ_uhv", 4.0); break;
+            case 8: cost.put("ae_crafting_unit", 32.0); cost.put("ae_proc_eng", 24.0); cost.put("infinity", 16.0); cost.put("circ_uev", 4.0); break;
             default: break;
         }
         return cost;
@@ -618,19 +781,24 @@ public final class SimulationEngine {
     private static Map<String, Double> aeParallelCost(int nextLvl) {
         Map<String, Double> cost = new java.util.LinkedHashMap<>();
         switch (nextLvl) {
-            case 1: cost.put("circ_lv", 4.0); cost.put("steel_plate", 16.0); cost.put("copper_wire", 24.0); break;
-            case 2: cost.put("circ_mv", 4.0); cost.put("aluminium_plate", 16.0); cost.put("silicon", 16.0); break;
-            case 3: cost.put("circ_hv", 2.0); cost.put("stainless_plate", 16.0); cost.put("polyethylene", 600.0); break;
-            case 4: cost.put("circ_hv", 6.0); cost.put("casing_clean_stainless", 2.0); cost.put("gold_plate", 24.0); break;
-            case 5: cost.put("circ_ev", 4.0); cost.put("titanium_plate", 24.0); cost.put("casing_stable_titanium", 2.0); break;
-            case 6: cost.put("circ_iv", 6.0); cost.put("tungstensteel_plate", 32.0); cost.put("platinum_plate", 16.0); cost.put("casing_robust_tungstensteel", 2.0); break;
+            case 1: cost.put("ae_proc_logic", 2.0); cost.put("ae_fluix_cable", 4.0); cost.put("fluix", 4.0); cost.put("circ_lv", 2.0); break;
+            case 2: cost.put("ae_crafting_unit", 1.0); cost.put("ae_proc_logic", 2.0); cost.put("ae_proc_eng", 1.0); cost.put("circ_mv", 2.0); break;
+            case 3: cost.put("ae_crafting_unit", 2.0); cost.put("ae_proc_eng", 2.0); cost.put("fluix", 8.0); cost.put("circ_hv", 2.0); break;
+            case 4: cost.put("ae_crafting_unit", 3.0); cost.put("ae_proc_eng", 4.0); cost.put("ae_fluix_cable", 8.0); cost.put("circ_hv", 4.0); break;
+            case 5: cost.put("ae_crafting_unit", 4.0); cost.put("ae_proc_eng", 6.0); cost.put("titanium_plate", 16.0); cost.put("circ_ev", 4.0); break;
+            case 6: cost.put("ae_crafting_unit", 6.0); cost.put("ae_proc_eng", 8.0); cost.put("tungstensteel_plate", 24.0); cost.put("circ_iv", 4.0); break;
+            case 7: cost.put("ae_crafting_unit", 8.0); cost.put("ae_proc_eng", 12.0); cost.put("rhodium_plated_palladium", 16.0); cost.put("circ_luv", 4.0); break;
+            case 8: cost.put("ae_crafting_unit", 12.0); cost.put("ae_proc_eng", 16.0); cost.put("osmiridium", 16.0); cost.put("circ_zpm", 4.0); break;
+            case 9: cost.put("ae_crafting_unit", 16.0); cost.put("ae_proc_eng", 24.0); cost.put("tritanium", 24.0); cost.put("circ_uv", 4.0); break;
+            case 10: cost.put("ae_crafting_unit", 24.0); cost.put("ae_proc_eng", 32.0); cost.put("neutronium", 24.0); cost.put("circ_uhv", 4.0); break;
+            case 11: cost.put("ae_crafting_unit", 32.0); cost.put("ae_proc_eng", 48.0); cost.put("infinity", 12.0); cost.put("circ_uev", 4.0); break;
             default: break;
         }
         return cost;
     }
 
     public double getStorageCap(int i) {
-        return (this.itemFluid[i] ? 100000.0d : 5000.0d) * Math.pow(2.4d, Math.max(0, this.currentTier)) * this.storageBonusMult;
+        return (this.itemFluid[i] ? 200000.0d : 5000.0d) * Math.pow(this.itemFluid[i] ? 2.6d : 2.4d, Math.max(0, this.currentTier)) * this.storageBonusMult;
     }
 
     private boolean isRectFree(int i, int i2, int i3, int i4, int i5, int i6) {
@@ -654,7 +822,7 @@ public final class SimulationEngine {
 
     private boolean canAfford(int[] iArr, double[] dArr, double d) {
         for (int i = 0; i < iArr.length; i++) {
-            if (this.stock[iArr[i]] + 1.0E-6d < dArr[i] * d) {
+            if (totalAvail(iArr[i]) + 1.0E-6d < dArr[i] * d) {
                 return false;
             }
         }
@@ -663,9 +831,7 @@ public final class SimulationEngine {
 
     private void spend(int[] iArr, double[] dArr, double d) {
         for (int i = 0; i < iArr.length; i++) {
-            double[] dArr2 = this.stock;
-            int i2 = iArr[i];
-            dArr2[i2] = Math.max(0.0d, dArr2[i2] - (dArr[i] * d));
+            spendWithCache(iArr[i], dArr[i] * d);
         }
     }
 
@@ -816,8 +982,8 @@ public final class SimulationEngine {
         Integer hIdx = itemMap.get(hId);
         if (hIdx == null) return err("缺少能源仓定义：" + hId);
         int need = Math.max(1, n.stackCount);
-        if (stock[hIdx] + 1e-6 < need) return err("需要 " + need + " 个 " + hId);
-        stock[hIdx] = Math.max(0.0, stock[hIdx] - need);
+        if (totalAvail(hIdx) + 1e-6 < need) return err("需要 " + need + " 个 " + hId);
+        spendWithCache(hIdx, need);
         n.dualHatch = 2;
         int eff = effectiveTier(n);
         String nextName = eff < tierCodes.length ? tierCodes[eff] : String.valueOf(eff);
@@ -976,8 +1142,8 @@ public final class SimulationEngine {
         Integer batIdx = itemMap.get(batId);
         if (batIdx == null) return err("未知电池类型：" + batId);
         int need = BAT_UPGRADE_STEP[nextLvl];
-        if (stock[batIdx] + 1e-6 < need) return err("需要 " + need + " 个对应电压电池 (" + batId + ")");
-        stock[batIdx] = Math.max(0.0, stock[batIdx] - need);
+        if (totalAvail(batIdx) + 1e-6 < need) return err("需要 " + need + " 个对应电压电池 (" + batId + ")");
+        spendWithCache(batIdx, need);
         n.batLvl = nextLvl;
         n.localEuCap = computeNodeBatteryCap(n);
         int slots = BAT_TOTAL_REFUND[nextLvl];
@@ -1067,7 +1233,10 @@ public final class SimulationEngine {
                 case "pending":
                     if(item==null || item.length()>262144)return err("待建列表过大");
                     pendingBuilds=item;
+                    pullPendingIntoCache();
                     return ok("已记录待建任务",0);
+                case "cacheRelease": return releaseAeCache(item);
+                case "cacheLock": return lockAeCache(item, value);
                 case "restock": return processor.maintain(item,value,cpuIdx);
                 case "plan": return processor.request(cpuIdx, item, value, false);
                 case "submit": return processor.request(cpuIdx, item, value, true);
@@ -1106,11 +1275,11 @@ public final class SimulationEngine {
                     Map<String, Double> cost = hatchCost(machines[n.machineIdx], next);
                     for (Map.Entry<String, Double> e : cost.entrySet()) {
                         Integer idx = itemMap.get(e.getKey());
-                        if (idx == null || stock[idx] < e.getValue()) return err("仓口升级材料不足");
+                        if (idx == null || totalAvail(idx) + 1e-6 < e.getValue()) return err("仓口升级材料不足");
                     }
                     for (Map.Entry<String, Double> e : cost.entrySet()) {
                         Integer idx = itemMap.get(e.getKey());
-                        if (idx != null) stock[idx] -= e.getValue();
+                        if (idx != null) spendWithCache(idx, e.getValue());
                     }
                     n.hatchTier = next;
                     return ok("仓口已升级至 Lv." + next, value);
@@ -1145,11 +1314,11 @@ public final class SimulationEngine {
                     Map<String,Double> nextCost=upgradeCostMap(m,tier);
                     for(Map.Entry<String,Double> e:nextCost.entrySet()){
                         Integer idx=itemMap.get(e.getKey());
-                        if(idx==null || stock[idx]<e.getValue()*n.stackCount)return err("升级材料不足");
+                        if(idx==null || totalAvail(idx)+1e-6<e.getValue()*n.stackCount)return err("升级材料不足");
                     }
                     for(Map.Entry<String,Double> e:nextCost.entrySet()){
                         Integer idx=itemMap.get(e.getKey());
-                        if(idx!=null)stock[idx]-=e.getValue()*n.stackCount;
+                        if(idx!=null)spendWithCache(idx,e.getValue()*n.stackCount);
                     }
                     if(n.paidVariants>0){
                         Map<String,Double> oldCost=upgradeCostMap(m,n.voltageTier);
@@ -1368,7 +1537,11 @@ public final class SimulationEngine {
                 }
             }
             // Reserve inputs and output space in deterministic priority order.
-            double[] available = stock.clone(), occupied = stock.clone();
+            // Hard AE2 protection: regular non-ME machines cannot consume CraftingCPU reserved items!
+            // (Items already in aeCache[] are physically separated from stock[] and completely untouchable.)
+            double[] available = new double[numItems];
+            for (int i = 0; i < numItems; i++) available[i] = Math.max(0.0, stock[i] - processor.reserved(i));
+            double[] occupied = stock.clone();
             available[steamItem] = Double.POSITIVE_INFINITY;
             boolean[] materialSteam = new boolean[size];
             for (int oj = 0; oj < size; oj++) {
@@ -1543,10 +1716,11 @@ public final class SimulationEngine {
                 if (n.status == ST_RUNNING && ((steamNeed[j] > 0 && steamScale < .999)
                         || (euNeed[j] > 0 && euScale < .999))) n.status = ST_LOW_POWER;
             }
+            pullPendingIntoCache();
             for (int j = 0; j < numItems; j++) {
                 prodRate[j] = tempProd[j]; consRate[j] = tempCons[j];
                 netRate[j] = tempProd[j] - tempCons[j];
-                if (stock[j] > .5 && itemTier[j] > currentTier) currentTier = itemTier[j];
+                if (totalAvail(j) > .5 && itemTier[j] > currentTier) currentTier = itemTier[j];
             }
             Integer gate = itemMap.get("stargate");
             if (gate != null && stock[gate] >= 1.0) stargateBuilt = true;
@@ -1656,12 +1830,12 @@ public final class SimulationEngine {
             double total=e.getValue();
             for(int k=0;k<m.costItems.length;k++)
                 if(m.costItems[k]==idx)total+=m.costQtys[k];
-            if(stock[idx]<total*count)return false;
+            if(totalAvail(idx)+1e-6<total*count)return false;
         }
         if (!canAfford(m.costItems, m.costQtys, count)) return false;
         for (Map.Entry<String, Double> e : extra.entrySet()) {
             Integer idx = itemMap.get(e.getKey());
-            if (idx != null) stock[idx] -= e.getValue() * count;
+            if (idx != null) spendWithCache(idx, e.getValue() * count);
         }
         spend(m.costItems, m.costQtys, count);
         return true;
@@ -1837,10 +2011,8 @@ public final class SimulationEngine {
                 return err("并行核心插槽已满 (16/16)");
             }
             Integer num = this.itemMap.get("parallel_core");
-            if (num != null && this.stock[num.intValue()] >= 1.0d) {
-                double[] dArr = this.stock;
-                int iIntValue = num.intValue();
-                dArr[iIntValue] = dArr[iIntValue] - 1.0d;
+            if (num != null && totalAvail(num.intValue()) + 1e-6 >= 1.0d) {
+                spendWithCache(num.intValue(), 1.0d);
                 placedNodeFindNode.parallelCores++;
                 return ok("已安装并行控制核心 (" + placedNodeFindNode.parallelCores + "/16)", placedNodeFindNode.id);
             }
@@ -1961,7 +2133,7 @@ public final class SimulationEngine {
             int needBuy = count - fromStock;
             if (placedNodeFindNode.dualHatch == 2) {
                 Integer hIdx = itemMap.get(energyHatchIdForTier(placedNodeFindNode.voltageTier));
-                if (hIdx == null || stock[hIdx] + 1e-6 < count) {
+                if (hIdx == null || totalAvail(hIdx) + 1e-6 < count) {
                     return err("该机器已开启双仓升压，扩容需额外 " + count + " 个同级能源仓");
                 }
             }
@@ -1970,7 +2142,7 @@ public final class SimulationEngine {
             }
             if (placedNodeFindNode.dualHatch == 2) {
                 Integer hIdx = itemMap.get(energyHatchIdForTier(placedNodeFindNode.voltageTier));
-                if (hIdx != null) stock[hIdx] = Math.max(0.0, stock[hIdx] - count);
+                if (hIdx != null) spendWithCache(hIdx, count);
             }
             if (fromStock > 0) addMachineStock(machineDef.id, placedNodeFindNode.voltageTier, -fromStock);
             if (placedNodeFindNode.voltageTier > machineDef.minTier) placedNodeFindNode.paidVariants += count;
@@ -2096,85 +2268,111 @@ public final class SimulationEngine {
                     if(waterTuned[index]) return err("该级净化单元已调谐");
                     int grade=index+1;
                     Integer it=itemMap.get("water_g"+grade);
-                    if(it==null||stock[it]<400) return err("需先产出 400L 该级超纯水方可完成调谐");
-                    stock[it]-=400; waterTuned[index]=true;
+                    if(it==null||totalAvail(it)+1e-6<400) return err("需先产出 400L 该级超纯水方可完成调谐");
+                    spendWithCache(it, 400); waterTuned[index]=true;
                     return ok("超纯水 G"+grade+" 调谐完成，产出 x3",index);
                 }
                 case "bee": {
                     if(beeTier>=5) return err("育蜂基因已达顶级");
                     int honey=itemMap.get("honey"),frame=itemMap.get("frenzy_frame");
                     double h=Math.pow(2.0,beeTier)*16.0,f=beeTier>=1?beeTier*2:0;
-                    if(stock[honey]<h||(f>0&&stock[frame]<f)) return err("需要 "+(int)h+" 蜂蜜"+(f>0?" + "+(int)f+" 狂热蜂框":""));
-                    stock[honey]-=h;
-                    if(f>0)stock[frame]-=f;
+                    if(totalAvail(honey)+1e-6<h||(f>0&&totalAvail(frame)+1e-6<f)) return err("需要 "+(int)h+" 蜂蜜"+(f>0?" + "+(int)f+" 狂热蜂框":""));
+                    spendWithCache(honey, h);
+                    if(f>0)spendWithCache(frame, f);
                     beeTier++;
                     return ok("养蜂基因升至 Lv."+beeTier+"（全蜂房 ×"+(beeTier+1)+"）",beeTier);
                 }
                 case "crop": {
                     if(cropGene>=31) return err("作物基因已满 31/31/31");
                     int oil=itemMap.get("seed_oil");double cost=(cropGene*.4+1.0)*200.0;
-                    if(stock[oil]<cost) return err("杂交选育需要 "+(int)cost+"L 种子油");
-                    stock[oil]-=cost; cropGene=Math.min(31,cropGene+5);
+                    if(totalAvail(oil)+1e-6<cost) return err("杂交选育需要 "+(int)cost+"L 种子油");
+                    spendWithCache(oil, cost); cropGene=Math.min(31,cropGene+5);
                     return ok("CropsNH 基因培育至 "+cropGene+"/"+cropGene+"/"+cropGene,cropGene);
                 }
                 case "godforge": {
                     if(godforgeLvl>=5) return err("神之锻炉升级树已全部点亮 (END)");
                     int shard=itemMap.get("graviton_shard");double cost=Math.pow(2.0,godforgeLvl)*16.0;
-                    if(stock[shard]<cost) return err("需要 "+(int)cost+" 引力子碎片");
-                    stock[shard]-=cost;++godforgeLvl;
+                    if(totalAvail(shard)+1e-6<cost) return err("需要 "+(int)cost+" 引力子碎片");
+                    spendWithCache(shard, cost);++godforgeLvl;
                     return ok("神之锻炉升级点亮 Lv."+godforgeLvl+(godforgeLvl==5?" [END 达成!]":""),godforgeLvl);
                 }
                 case "eoh_comp": case "eoh_dil": case "eoh_stab": {
                     int level=key.equals("eoh_comp")?eohComp:key.equals("eoh_dil")?eohDil:eohStab;
                     if(level>=9) return err("该力场发生器已满 9 级");
                     int spacetime=itemMap.get("spacetime");double cost=level*300;
-                    if(stock[spacetime]<cost) return err("需要 "+(int)cost+"L 时空流体");
-                    stock[spacetime]-=cost;
+                    if(totalAvail(spacetime)+1e-6<cost) return err("需要 "+(int)cost+"L 时空流体");
+                    spendWithCache(spacetime, cost);
                     if(key.equals("eoh_comp"))eohComp++; else if(key.equals("eoh_dil"))eohDil++;else eohStab++;
                     return ok("鸿蒙之眼升级至 "+eohComp+"/"+eohDil+"/"+eohStab,level+1);
                 }
                 case "astral": {
                     if(astralArray>=8) return err("星辰阵列已达上限");
                     int uni=itemMap.get("universium");double cost=(astralArray+1)*300;
-                    if(stock[uni]<cost) return err("安装星辰阵列需要 "+(int)cost+"L 宇宙素");
-                    stock[uni]-=cost;++astralArray;
+                    if(totalAvail(uni)+1e-6<cost) return err("安装星辰阵列需要 "+(int)cost+"L 宇宙素");
+                    spendWithCache(uni, cost);++astralArray;
                     return ok("星辰阵列已扩建至 x"+astralArray,astralArray);
                 }
                 case "storage": {
-                    int steel=itemMap.get("steel");double cost=storageBonusMult*30.0;
-                    if(stock[steel]<cost)return err("扩容 ME 磁盘需要 "+(int)cost+" 钢锭");
-                    stock[steel]-=cost;storageBonusMult*=4.0;
-                    return ok("ME 仓储容量已扩容 x4",0);
+                    int step = Math.max(1, (int) Math.round(Math.log(Math.max(1.0, storageBonusMult)) / Math.log(4.0)) + 1);
+                    int cellIdx = itemMap.get("ae_storage_cell");
+                    int cableIdx = itemMap.get("ae_fluix_cable");
+                    int steelIdx = itemMap.get("steel");
+                    double cellNeed = Math.min(64.0, step * 2.0);
+                    double cableNeed = Math.min(128.0, step * 4.0);
+                    double steelNeed = Math.min(256.0, step * 16.0);
+                    if (totalAvail(cellIdx) + 1e-6 < cellNeed || totalAvail(cableIdx) + 1e-6 < cableNeed || totalAvail(steelIdx) + 1e-6 < steelNeed) {
+                        return err("扩容 ME 磁盘需要 " + (int) cellNeed + " 存储组件 + " + (int) cableNeed + " 福鲁伊克斯电缆 + " + (int) steelNeed + " 钢");
+                    }
+                    spendWithCache(cellIdx, cellNeed);
+                    spendWithCache(cableIdx, cableNeed);
+                    spendWithCache(steelIdx, steelNeed);
+                    storageBonusMult *= 4.0;
+                    return ok("ME 仓储容量已扩容 x4", 0);
                 }
                 case "ae_cpu": {
-                    if (aeCpuLvl >= CraftingCPU.CPU_TIERS.length - 1) return err("AE2 合成 CPU 已达上限（16 核 / LuV）");
+                    if (aeCpuLvl >= CraftingCPU.CPU_TIERS.length - 1) return err("AE2 合成 CPU 已达上限（64 核 / UEV）");
                     int next = aeCpuLvl + 1;
                     Map<String, Double> cost = aeCpuCost(next);
                     for (Map.Entry<String, Double> e : cost.entrySet()) {
                         Integer idx = itemMap.get(e.getKey());
-                        if (idx == null || stock[idx] < e.getValue()) return err("CPU 升级材料不足");
+                        if (idx == null || totalAvail(idx) + 1e-6 < e.getValue()) return err("CPU 升级材料不足");
                     }
                     for (Map.Entry<String, Double> e : cost.entrySet()) {
                         Integer idx = itemMap.get(e.getKey());
-                        if (idx != null) stock[idx] -= e.getValue();
+                        if (idx != null) spendWithCache(idx, e.getValue());
                     }
                     aeCpuLvl = next;
                     return ok("AE2 合成 CPU 已升级至 " + getUnlockedCpus() + " 核", aeCpuLvl);
                 }
                 case "ae_parallel": {
-                    if (aeParLvl >= 6) return err("AE2 并行处理已达上限（512x / IV）");
+                    if (aeParLvl >= 11) return err("AE2 并行处理已达上限（16384x / UEV）");
                     int next = aeParLvl + 1;
                     Map<String, Double> cost = aeParallelCost(next);
                     for (Map.Entry<String, Double> e : cost.entrySet()) {
                         Integer idx = itemMap.get(e.getKey());
-                        if (idx == null || stock[idx] < e.getValue()) return err("并行升级材料不足");
+                        if (idx == null || totalAvail(idx) + 1e-6 < e.getValue()) return err("并行升级材料不足");
                     }
                     for (Map.Entry<String, Double> e : cost.entrySet()) {
                         Integer idx = itemMap.get(e.getKey());
-                        if (idx != null) stock[idx] -= e.getValue();
+                        if (idx != null) spendWithCache(idx, e.getValue());
                     }
                     aeParLvl = next;
                     return ok("AE2 并行处理已升级至 " + getAeParallelMult() + "x", aeParLvl);
+                }
+                case "ae_cache": {
+                    if (aeCacheLvl >= AE_CACHE_CAPS.length - 1) return err("AE2 合成缓存已达上限（16G / UIV）");
+                    int next = aeCacheLvl + 1;
+                    Map<String, Double> cost = aeCacheCost(next);
+                    for (Map.Entry<String, Double> e : cost.entrySet()) {
+                        Integer idx = itemMap.get(e.getKey());
+                        if (idx == null || totalAvail(idx) + 1e-6 < e.getValue()) return err("缓存升级材料不足");
+                    }
+                    for (Map.Entry<String, Double> e : cost.entrySet()) {
+                        Integer idx = itemMap.get(e.getKey());
+                        if (idx != null) spendWithCache(idx, e.getValue());
+                    }
+                    aeCacheLvl = next;
+                    return ok("AE2 合成缓存已升级至 " + AE_CACHE_LABELS[next] + " (" + (long) AE_CACHE_CAPS[next] + " B)", aeCacheLvl);
                 }
                 default:return err("未知升级项");
             }
@@ -2398,6 +2596,21 @@ public final class SimulationEngine {
             sb.append(",\"aeCpuLvl\":").append(this.aeCpuLvl);
             sb.append(",\"aeParLvl\":").append(this.aeParLvl);
             sb.append(",\"aeParMult\":").append(getAeParallelMult());
+            sb.append(",\"aeCacheLvl\":").append(this.aeCacheLvl);
+            sb.append(",\"aeCacheCap\":").append(round2(getAeCacheCap()));
+            sb.append(",\"aeCacheUsed\":").append(round2(getAeCacheUsed()));
+            sb.append(",\"aeCache\":[");
+            boolean firstCacheSnap = true;
+            if (this.aeCache != null) {
+                for (int ci = 0; ci < this.numItems; ci++) {
+                    if (this.aeCache[ci] > 0.01d) {
+                        if (!firstCacheSnap) sb.append(',');
+                        sb.append('[').append(ci).append(',').append(round2(this.aeCache[ci])).append(']');
+                        firstCacheSnap = false;
+                    }
+                }
+            }
+            sb.append(']');
             sb.append(",\"aeDone\":").append(processor.doneEventsJson());
             sb.append(",\"stSup\":");
             sb.append(round2(this.steamSupply));
@@ -2452,7 +2665,7 @@ public final class SimulationEngine {
             sb.append("],\"items\":[");
             boolean z = true;
             for (int i4 = 0; i4 < this.numItems; i4++) {
-                if (this.stock[i4] > 1.0E-4d || this.totalProduced[i4] > 1.0E-4d || Math.abs(this.netRate[i4]) > 1.0E-5d || this.prodRate[i4] > 1.0E-5d || this.consRate[i4] > 1.0E-5d || this.voidOverflow[i4]) {
+                if (this.stock[i4] > 1.0E-4d || (this.aeCache != null && this.aeCache[i4] > 1.0E-4d) || this.totalProduced[i4] > 1.0E-4d || Math.abs(this.netRate[i4]) > 1.0E-5d || this.prodRate[i4] > 1.0E-5d || this.consRate[i4] > 1.0E-5d || this.voidOverflow[i4]) {
                     if (!z) {
                         sb.append(',');
                     }
@@ -2587,6 +2800,19 @@ public final class SimulationEngine {
             sb.append(this.storageBonusMult);
             sb.append(",\"aeCpu\":").append(this.aeCpuLvl);
             sb.append(",\"aePar\":").append(this.aeParLvl);
+            sb.append(",\"aeCacheLvl\":").append(this.aeCacheLvl);
+            sb.append(",\"aeCache\":{");
+            boolean firstCacheSave = true;
+            if (this.aeCache != null) {
+                for (int ci = 0; ci < this.numItems; ci++) {
+                    if (this.aeCache[ci] > 1e-4d) {
+                        if (!firstCacheSave) sb.append(',');
+                        sb.append('\"').append(itemIds[ci]).append("\":").append(round2(this.aeCache[ci]));
+                        firstCacheSave = false;
+                    }
+                }
+            }
+            sb.append('}');
             sb.append(",\"ms\":{");
             boolean firstMsSave = true;
             for (Map.Entry<String, Integer> ms : this.machineStock.entrySet()) {
@@ -2789,8 +3015,20 @@ public final class SimulationEngine {
                     astralArray = Math.min(astralArray,8);
                     this.storageBonusMult = Math.min(1e100, Math.max(1.0d, MiniJson.asDouble(mapAsMap.get("stor"), 1.0d)));
                     this.aeCpuLvl = Math.max(0, Math.min(CraftingCPU.CPU_TIERS.length - 1, MiniJson.asInt(mapAsMap.get("aeCpu"), 0)));
-                    this.aeParLvl = Math.max(0, Math.min(6, MiniJson.asInt(mapAsMap.get("aePar"), 0)));
+                    this.aeParLvl = Math.max(0, Math.min(11, MiniJson.asInt(mapAsMap.get("aePar"), 0)));
+                    this.aeCacheLvl = Math.max(0, Math.min(AE_CACHE_CAPS.length - 1, MiniJson.asInt(mapAsMap.get("aeCacheLvl"), 0)));
+                    if (this.aeCache != null) Arrays.fill(this.aeCache, 0.0d);
+                    Object rawCache = mapAsMap.get("aeCache");
+                    if (rawCache instanceof Map && this.aeCache != null) {
+                        for (Map.Entry<String, Object> ce : MiniJson.asMap(rawCache).entrySet()) {
+                            Integer idx = itemMap.get(ce.getKey());
+                            double q = MiniJson.asDouble(ce.getValue(), 0.0d);
+                            if (idx != null && Double.isFinite(q) && q > 0.0d) this.aeCache[idx] = q;
+                        }
+                    }
                     pendingBuilds=MiniJson.asStr(mapAsMap.get("pendingBuilds"),"[]");
+                    pendingNeedKey = "";
+                    rebuildPendingNeed();
                     this.machineStock.clear();
                     Object rawMs = mapAsMap.get("ms");
                     if (rawMs instanceof Map) {

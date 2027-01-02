@@ -669,6 +669,26 @@
         n[24] = 1000;
         return { ok: true, msg: '维护检修完成，效率恢复 100%', id: nid };
       }
+      if (action === 'cacheRelease') {
+        mockState.aeCache = mockState.aeCache || [];
+        if (!val || val === '*') {
+          for (const [ci, cq] of mockState.aeCache) {
+            const row = mockState.items.find(x => x[0] === ci);
+            if (row) row[1] += cq;
+          }
+          mockState.aeCache = [];
+          mockState.aeCacheUsed = 0;
+          return { ok: true, msg: '已释放全部缓存物品回 ME' };
+        }
+        const it = catalog.itemById[val];
+        const idx = it ? mockState.aeCache.findIndex(x => x[0] === it.idx) : -1;
+        if (idx < 0) return { ok: false, msg: '该物品不在合成缓存中' };
+        const [ci, cq] = mockState.aeCache.splice(idx, 1)[0];
+        const row = mockState.items.find(x => x[0] === ci);
+        if (row) row[1] += cq;
+        mockState.aeCacheUsed = mockState.aeCache.reduce((s, x) => s + x[1], 0);
+        return { ok: true, msg: `已释放 ${it.name} 回 ME` };
+      }
       if (action === 'dualhatch' && n) {
         const m = catalog.machines[n[4]];
         if (!m || m.kind !== 'multi' || isStorageMach(m)) return { ok: false, msg: '仅用电加工多方块支持双仓升压' };
@@ -856,9 +876,16 @@
     if (hasNative) try { window.GTBridge.setBarTheme(themeLight); } catch {}
   }
 
-  function stockOf(itemIdx) {
+  let aeCacheByIdx = new Map();
+  function cacheOf(itemIdx) {
+    return aeCacheByIdx.get(itemIdx) || 0;
+  }
+  function freeStockOf(itemIdx) {
     const row = itemStateByIdx.get(itemIdx);
     return row ? row[1] : 0;
+  }
+  function stockOf(itemIdx) {
+    return freeStockOf(itemIdx) + cacheOf(itemIdx);
   }
 
   function totalProdOf(itemIdx) {
@@ -938,6 +965,12 @@
     for (let i = 0; i < snap.items.length; i++) {
       itemStateByIdx.set(snap.items[i][0], snap.items[i]);
     }
+    aeCacheByIdx.clear();
+    if (Array.isArray(snap.aeCache)) {
+      for (const [ci, cq] of snap.aeCache) {
+        if (cq > 0.01) aeCacheByIdx.set(ci, cq);
+      }
+    }
     nodesById.clear();
     for (let i = 0; i < snap.nodes.length; i++) {
       const n = unpackNode(snap.nodes[i]);
@@ -996,21 +1029,106 @@
   }
 
   /* ---------- HUD & Zone Controls ---------- */
-  const AE_CPU_TIERS = [4, 6, 8, 12, 16];
+  const AE_CPU_TIERS = [4, 6, 8, 12, 16, 24, 32, 48, 64];
   const AE_CPU_COSTS = {
-    1: { circ_mv: 4, aluminium_plate: 16, copper_wire: 32 },
-    2: { circ_hv: 4, stainless_plate: 16, gold_plate: 16, casing_clean_stainless: 2 },
-    3: { circ_ev: 4, titanium_plate: 24, epoxy: 800, casing_stable_titanium: 4 },
-    4: { circ_luv: 4, tungstensteel_plate: 32, rhodium_plated_palladium: 16, casing_robust_tungstensteel: 4 },
+    1: { ae_crafting_unit: 2, ae_proc_calc: 2, ae_fluix_cable: 4, circ_mv: 2 },
+    2: { ae_crafting_unit: 4, ae_proc_calc: 4, ae_proc_eng: 2, circ_hv: 4 },
+    3: { ae_crafting_unit: 6, ae_proc_eng: 4, ae_fluix_cable: 8, circ_ev: 4 },
+    4: { ae_crafting_unit: 8, ae_proc_eng: 6, rhodium_plated_palladium: 16, circ_luv: 4 },
+    5: { ae_crafting_unit: 12, ae_proc_eng: 8, osmiridium: 16, circ_zpm: 4 },
+    6: { ae_crafting_unit: 16, ae_proc_eng: 12, tritanium: 24, circ_uv: 4 },
+    7: { ae_crafting_unit: 24, ae_proc_eng: 16, neutronium: 24, circ_uhv: 4 },
+    8: { ae_crafting_unit: 32, ae_proc_eng: 24, infinity: 16, circ_uev: 4 },
   };
   const AE_PAR_COSTS = {
-    1: { circ_lv: 4, steel_plate: 16, copper_wire: 24 },
-    2: { circ_mv: 4, aluminium_plate: 16, silicon: 16 },
-    3: { circ_hv: 2, stainless_plate: 16, polyethylene: 600 },
-    4: { circ_hv: 6, casing_clean_stainless: 2, gold_plate: 24 },
-    5: { circ_ev: 4, titanium_plate: 24, casing_stable_titanium: 2 },
-    6: { circ_iv: 6, tungstensteel_plate: 32, platinum_plate: 16, casing_robust_tungstensteel: 2 },
+    1: { ae_proc_logic: 2, ae_fluix_cable: 4, fluix: 4, circ_lv: 2 },
+    2: { ae_crafting_unit: 1, ae_proc_logic: 2, ae_proc_eng: 1, circ_mv: 2 },
+    3: { ae_crafting_unit: 2, ae_proc_eng: 2, fluix: 8, circ_hv: 2 },
+    4: { ae_crafting_unit: 3, ae_proc_eng: 4, ae_fluix_cable: 8, circ_hv: 4 },
+    5: { ae_crafting_unit: 4, ae_proc_eng: 6, titanium_plate: 16, circ_ev: 4 },
+    6: { ae_crafting_unit: 6, ae_proc_eng: 8, tungstensteel_plate: 24, circ_iv: 4 },
+    7: { ae_crafting_unit: 8, ae_proc_eng: 12, rhodium_plated_palladium: 16, circ_luv: 4 },
+    8: { ae_crafting_unit: 12, ae_proc_eng: 16, osmiridium: 16, circ_zpm: 4 },
+    9: { ae_crafting_unit: 16, ae_proc_eng: 24, tritanium: 24, circ_uv: 4 },
+    10: { ae_crafting_unit: 24, ae_proc_eng: 32, neutronium: 24, circ_uhv: 4 },
+    11: { ae_crafting_unit: 32, ae_proc_eng: 48, infinity: 12, circ_uev: 4 },
   };
+  const AE_CACHE_CAPS = [4096, 16384, 65536, 262144, 1048576, 4194304, 16777216, 67108864, 268435456, 1073741824, 4294967296, 17179869184];
+  const AE_CACHE_LABELS = ['4k', '16k', '64k', '256k', '1M', '4M', '16M', '64M', '256M', '1G', '4G', '16G'];
+  const AE_CACHE_COSTS = {
+    1: { ae_storage_cell: 1, ae_crafting_unit: 1, certus_quartz: 8, redstone: 16 },
+    2: { ae_storage_cell: 2, ae_crafting_unit: 1, ae_proc_calc: 2, circ_mv: 2 },
+    3: { ae_storage_cell: 4, ae_crafting_unit: 2, ae_proc_eng: 2, circ_hv: 2 },
+    4: { ae_storage_cell: 6, ae_crafting_unit: 2, ae_fluix_cable: 8, circ_ev: 4 },
+    5: { ae_storage_cell: 8, ae_crafting_unit: 4, ae_proc_eng: 4, circ_iv: 4 },
+    6: { ae_storage_cell: 12, ae_crafting_unit: 4, bat_luv: 1, circ_luv: 4 },
+    7: { ae_storage_cell: 16, ae_crafting_unit: 6, bat_zpm: 1, circ_zpm: 4 },
+    8: { ae_storage_cell: 24, ae_crafting_unit: 8, bat_uv: 1, circ_uv: 4 },
+    9: { ae_storage_cell: 32, ae_crafting_unit: 8, bat_uhv: 1, circ_uhv: 4 },
+    10: { ae_storage_cell: 48, ae_crafting_unit: 12, bat_uev: 1, circ_uev: 4 },
+    11: { ae_storage_cell: 64, ae_crafting_unit: 16, bat_uiv: 1, circ_uiv: 4 },
+  };
+  function openAeCacheSheet() {
+    openSheet('AE2 合成缓存（防抢料隔离仓）', 'ae_cache');
+    const body = document.getElementById('sheetBody');
+    const render = () => {
+      const lvl = snap?.aeCacheLvl || 0;
+      const cap = snap?.aeCacheCap || AE_CACHE_CAPS[lvl] || 4096;
+      const used = snap?.aeCacheUsed || 0;
+      const pct = Math.min(100, (used / Math.max(1, cap)) * 100);
+      const nextLbl = AE_CACHE_LABELS[lvl + 1];
+      const entries = [...aeCacheByIdx.entries()].sort((a, b) => b[1] - a[1]);
+      body.innerHTML = `<div class="card">
+        <div class="card-row">
+          <div>
+            <div class="micro-code mono">AE2 CRAFT STORAGE // ${AE_CACHE_LABELS[lvl] || '4k'}</div>
+            <div class="card-title tnum">已锁定 ${fmt(used)} / ${fmt(cap)} B（${pct.toFixed(1)}%）</div>
+            <div class="sub">补料成品与待建材料锁存于独立合成缓存池（固体 1 件=1B，流体 1000L=1B），常驻普通机器绝不可偷料；建造/堆叠/升级优先消耗缓存。</div>
+          </div>
+          ${nextLbl ? `<button type="button" id="cacheUpBtn" class="btn sm primary">升至 ${nextLbl}</button>` : '<span class="tag ok mono">MAX</span>'}
+        </div>
+        <div class="bar-track" style="height:6px;"><div class="bar-fill" style="width:${pct}%;background:${pct >= 90 ? 'var(--warn)' : '#38bdf8'};"></div></div>
+        <div style="display:flex;gap:6px;">
+          <button type="button" id="cacheRelAllBtn" class="btn sm" style="flex:1;" ${entries.length ? '' : 'disabled'}>全部释放回 ME</button>
+          <button type="button" id="cacheGoSpecBtn" class="btn sm" style="flex:1;">前往专项升级</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="micro-code mono">LOCKED ITEMS (${entries.length} 种)</div>
+        ${entries.length ? entries.map(([ci, cq]) => {
+          const it = catalog.items[ci];
+          if (!it) return '';
+          const tc = catalog.tiers[it.tier]?.color;
+          return `<div class="card-row ae-cache-row">
+            <button type="button" class="ae-cache-item" data-cache-open="${it.id}">
+              <img class="item-icon sm" src="${GTSprites.getItemIconUrl(it, tc)}" alt="" />
+              <span>${esc(it.name)}</span>
+            </button>
+            <b class="mono tnum" style="color:#38bdf8;">锁 ${fmt(cq)}${it.fluid ? 'L' : ''}</b>
+            <button type="button" class="btn sm" data-cache-rel="${it.id}">释放</button>
+          </div>`;
+        }).join('') : '<div class="sub" style="text-align:center;padding:12px;">当前合成缓存为空。点击「AE 补料」后，已就绪与刚产出的物资会自动锁入此处受保护。</div>'}
+      </div>`;
+      const upBtn = body.querySelector('#cacheUpBtn');
+      if (upBtn) upBtn.onclick = () => { closeSheet(); switchTab('special'); };
+      const goBtn = body.querySelector('#cacheGoSpecBtn');
+      if (goBtn) goBtn.onclick = () => { closeSheet(); switchTab('special'); };
+      const relAll = body.querySelector('#cacheRelAllBtn');
+      if (relAll) relAll.onclick = () => {
+        const res = bridgeCall('craft', 'cacheRelease', '*', 0);
+        toast(res.msg, res.ok ? 'ok' : 'err');
+        if (res.ok) { pollSnapshot(); render(); }
+      };
+      body.querySelectorAll('[data-cache-rel]').forEach(b => b.onclick = () => {
+        const res = bridgeCall('craft', 'cacheRelease', b.dataset.cacheRel, 0);
+        toast(res.msg, res.ok ? 'ok' : 'err');
+        if (res.ok) { pollSnapshot(); render(); }
+      });
+      body.querySelectorAll('[data-cache-open]').forEach(b => b.onclick = () => openItemSheet(b.dataset.cacheOpen));
+    };
+    render();
+    revealSheet();
+  }
   let lastSeenAeDoneSeq = null;
   let aeDoneCards = [];
   let __lastAeHudHtml = '';
@@ -1255,7 +1373,11 @@
       byCpu.get(c).push(j);
     }
 
-    if (!byCpu.size && !aeDoneCards.length && !pendingAeBuilds.length) {
+    const cacheLvl = snap.aeCacheLvl || 0;
+    const cacheCap = snap.aeCacheCap || AE_CACHE_CAPS[cacheLvl] || 4096;
+    const cacheUsed = snap.aeCacheUsed || 0;
+    const cachePct = Math.min(100, (cacheUsed / Math.max(1, cacheCap)) * 100);
+    if (!byCpu.size && !aeDoneCards.length && !pendingAeBuilds.length && cacheUsed < 0.5) {
       if (!hud.classList.contains('hidden')) {
         hud.classList.add('hidden');
         hud.innerHTML = '';
@@ -1264,6 +1386,14 @@
       return;
     }
     hud.classList.remove('hidden');
+
+    const cacheHtml = `<button type="button" class="ae-hud-cache ${cachePct >= 90 ? 'full' : ''}" data-ae-hud-cache="1" title="点击管理 AE2 合成缓存 / 升级容量">
+      <div class="ae-hud-sub mono tnum">
+        <span>缓存 ${AE_CACHE_LABELS[cacheLvl] || '4k'}${cachePct >= 90 ? ' · 将满' : ''}</span>
+        <span>${fmt(cacheUsed)} / ${fmt(cacheCap)} B</span>
+      </div>
+      <div class="ae-hud-bar"><span style="width:${cachePct}%;background:${cachePct >= 90 ? 'var(--warn)' : '#38bdf8'};"></span></div>
+    </button>`;
 
     const buildsHtml = pendingAeBuilds.map((b, bi) => {
       const m = catalog.machineById[b.mId];
@@ -1336,13 +1466,14 @@
     const fullHtml = `
       <div class="ae-hud-head mono">
         <span>AE2 合成监控</span>
-        <b>${byCpu.size ? `进行中 ${jobs.length}` : (pendingAeBuilds.length ? `待放 ${pendingAeBuilds.length}` : '已完成')}</b>
+        <b>${byCpu.size ? `进行中 ${jobs.length}` : (pendingAeBuilds.length ? `待放 ${pendingAeBuilds.length}` : (cacheUsed >= 0.5 ? `缓存 ${aeCacheByIdx.size} 种` : '已完成'))}</b>
       </div>
-      ${buildsHtml}${doneHtml}${activeHtml}
+      ${cacheHtml}${buildsHtml}${doneHtml}${activeHtml}
     `;
     if (fullHtml === __lastAeHudHtml) return;
     __lastAeHudHtml = fullHtml;
     hud.innerHTML = fullHtml;
+    hud.querySelectorAll('[data-ae-hud-cache]').forEach(b => b.onclick = () => openAeCacheSheet());
     hud.querySelectorAll('[data-ae-hud-jobs]').forEach(b => b.onclick = () => showJobs());
     hud.querySelectorAll('[data-ae-place]').forEach(b => b.onclick = e => {
       e.stopPropagation();
@@ -3973,7 +4104,8 @@
       })()
       : list.map(it => {
       const row = itemStateByIdx.get(it.idx);
-      const st = row ? row[1] : 0, net = row ? row[2] : 0, prod = row ? row[3] : 0, cons = row ? row[4] : 0, vf = row ? row[6] === 1 : false, cap = row ? row[7] : (it.fluid ? 100000 : 5000);
+      const cached = cacheOf(it.idx);
+      const st = (row ? row[1] : 0) + cached, net = row ? row[2] : 0, prod = row ? row[3] : 0, cons = row ? row[4] : 0, vf = row ? row[6] === 1 : false, cap = row ? row[7] : (it.fluid ? 100000 : 5000);
       const pct = Math.min(100, (st / Math.max(1, cap)) * 100);
       const totalFlow = Math.max(1e-6, prod + cons);
       const prodPct = prod > 0 ? Math.min(100, (prod / totalFlow) * 100) : 0;
@@ -3991,6 +4123,7 @@
               <span class="ef-brief-name">${esc(it.name)}</span>
               <span class="sub mono" style="font-size:9.5px;">${esc(it.formula)}</span>
               ${vf ? '<span class="tag warn mono">VOID</span>' : ''}
+              ${cached >= 0.5 ? `<span class="tag mono ae-lock-tag" title="已锁入 AE2 合成缓存，防普通机器消耗">锁 ${fmt(cached)}</span>` : ''}
             </div>
             <div class="sub mono tnum" style="font-size:10px;"><span class="storage-label">仓储 </span>${fmt(st)}${it.fluid ? 'L' : ''} · ${pct.toFixed(0)}%</div>
           </div>
@@ -4030,30 +4163,45 @@
     const box = document.getElementById('specialList');
     const aeCpuLvl = snap.aeCpuLvl || 0;
     const aeParLvl = snap.aeParLvl || 0;
+    const aeCacheLvl = snap.aeCacheLvl || 0;
+    const aeCacheCap = snap.aeCacheCap || AE_CACHE_CAPS[aeCacheLvl] || 4096;
+    const aeCacheUsed = snap.aeCacheUsed || 0;
+    const aeCachePct = Math.min(100, (aeCacheUsed / Math.max(1, aeCacheCap)) * 100);
     const aeCpus = snap.numCpus || AE_CPU_TIERS[aeCpuLvl] || 4;
     const aeParMult = snap.aeParMult || (8 << aeParLvl);
-    const spKey = [snap.coil, snap.bee, snap.crop, snap.gf, aeCpuLvl, aeParLvl, snap.eoh.join(','), fmt(snap.storMult), snap.wTuned.join(''), sgHave, ...['sg_chevron','sg_frame','sg_core','graviton_shard','circ_max'].map(id => fmt(stockOf(catalog.itemById[id].idx)))].join('|');
+    const spKey = [snap.coil, snap.bee, snap.crop, snap.gf, aeCpuLvl, aeParLvl, aeCacheLvl, Math.round(aeCacheUsed), snap.eoh.join(','), fmt(snap.storMult), snap.wTuned.join(''), sgHave, ...['sg_chevron','sg_frame','sg_core','graviton_shard','circ_max'].map(id => fmt(stockOf(catalog.itemById[id].idx)))].join('|');
     if (box.dataset.lastKey === spKey) return;
     box.dataset.lastKey = spKey;
 
     const nextCpuCount = AE_CPU_TIERS[aeCpuLvl + 1];
-    const nextParMult = aeParLvl < 6 ? (8 << (aeParLvl + 1)) : null;
-    const cpuTierTags = ['', 'MV', 'HV', 'EV', 'LuV'];
-    const parTierTags = ['', 'LV', 'MV', 'HV', 'HV+', 'EV', 'IV'];
+    const nextParMult = aeParLvl < 11 ? (8 << (aeParLvl + 1)) : null;
+    const nextCacheLbl = AE_CACHE_LABELS[aeCacheLvl + 1];
+    const cpuTierTags = ['', 'MV', 'HV', 'EV', 'LuV', 'ZPM', 'UV', 'UHV', 'UEV'];
+    const parTierTags = ['', 'LV', 'MV', 'HV', 'HV+', 'EV', 'IV', 'LuV', 'ZPM', 'UV', 'UHV', 'UEV'];
+    const cacheTierTags = ['', 'LV', 'MV', 'HV', 'EV', 'IV', 'LuV', 'ZPM', 'UV', 'UHV', 'UEV', 'UIV'];
 
-    box.innerHTML = `<div class="ops-head"><strong>专项升级</strong><span>AE2 ${aeCpus}核/${aeParMult}x　线圈 ×${curCoil.bonusSpeed}　蜂群 Lv.${snap.bee}</span></div>
+    box.innerHTML = `<div class="ops-head"><strong>专项升级</strong><span>AE2 ${aeCpus}核/${aeParMult}x/${AE_CACHE_LABELS[aeCacheLvl] || '4k'}　线圈 ×${curCoil.bonusSpeed}　蜂群 Lv.${snap.bee}</span></div>
       <div class="card accent-panel">
-        <div class="micro-code mono" style="color:var(--accent-ink);">SYS-00 // AE2 CORE & PARALLEL</div>
-        <div class="grid-2">
+        <div class="micro-code mono" style="color:var(--accent-ink);">SYS-00 // AE2 CORE, PARALLEL & CRAFT CACHE</div>
+        <div class="ae-spec-grid">
           <div style="display:flex;flex-direction:column;gap:4px;">
-            <div class="card-title tnum">合成 CPU · ${aeCpus}/16 核</div>
-            <div class="sub">并发调度多个合成任务，最高 LuV 阶 16 核。</div>
-            <button data-spec="ae_cpu|0" class="btn ${nextCpuCount ? 'primary' : ''}" ${nextCpuCount ? '' : 'disabled'}>${nextCpuCount ? `升级至 ${nextCpuCount} 核 (${cpuTierTags[aeCpuLvl + 1]})` : '已满 16 核 (LuV)'}</button>
+            <div class="card-title tnum">合成 CPU · ${aeCpus}/64 核</div>
+            <div class="sub">并发调度多个合成任务，最高 UEV 阶 64 核。</div>
+            <button data-spec="ae_cpu|0" class="btn ${nextCpuCount ? 'primary' : ''}" ${nextCpuCount ? '' : 'disabled'}>${nextCpuCount ? `升级至 ${nextCpuCount} 核 (${cpuTierTags[aeCpuLvl + 1]})` : '已满 64 核 (UEV)'}</button>
           </div>
           <div style="display:flex;flex-direction:column;gap:4px;">
-            <div class="card-title tnum">AE2 并行 · ${aeParMult}x / 512x</div>
-            <div class="sub">提升接入 ME 机器的合成并行倍率，最高 IV 阶 512x。</div>
-            <button data-spec="ae_parallel|0" class="btn ${nextParMult ? 'primary' : ''}" ${nextParMult ? '' : 'disabled'}>${nextParMult ? `升级至 ${nextParMult}x (${parTierTags[aeParLvl + 1]})` : '已满 512x (IV)'}</button>
+            <div class="card-title tnum">AE2 并行 · ${aeParMult}x / 16384x</div>
+            <div class="sub">提升接入 ME 机器的合成并行倍率，最高 UEV 阶 16384x。</div>
+            <button data-spec="ae_parallel|0" class="btn ${nextParMult ? 'primary' : ''}" ${nextParMult ? '' : 'disabled'}>${nextParMult ? `升级至 ${nextParMult}x (${parTierTags[aeParLvl + 1]})` : '已满 16384x (UEV)'}</button>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:4px;">
+            <div class="card-title tnum">合成缓存 · ${AE_CACHE_LABELS[aeCacheLvl] || '4k'} (${fmt(aeCacheUsed)}/${fmt(aeCacheCap)} B)</div>
+            <div class="sub">防抢料隔离仓（流体 1000L=1B），最高 UIV 16G。</div>
+            <div class="bar-track" style="height:4px;"><div class="bar-fill" style="width:${aeCachePct}%;background:${aeCachePct >= 90 ? 'var(--warn)' : '#38bdf8'};"></div></div>
+            <div style="display:flex;gap:4px;">
+              <button type="button" id="openCacheSheetBtn" class="btn sm" style="flex:1;">查看/释放</button>
+              <button data-spec="ae_cache|0" class="btn sm ${nextCacheLbl ? 'primary' : ''}" style="flex:1;" ${nextCacheLbl ? '' : 'disabled'}>${nextCacheLbl ? `升至 ${nextCacheLbl} (${cacheTierTags[aeCacheLvl + 1]})` : '已满 16G'}</button>
+            </div>
           </div>
         </div>
       </div>
@@ -4147,6 +4295,8 @@
       </div>
     `;
 
+    const openCacheBtn = box.querySelector('#openCacheSheetBtn');
+    if (openCacheBtn) openCacheBtn.onclick = () => openAeCacheSheet();
     box.querySelectorAll('[data-spec]').forEach(b => b.onclick = () => {
       const [k, p] = b.dataset.spec.split('|');
       const index = Number(p);
@@ -4158,9 +4308,17 @@
         godforge: {graviton_shard:16*2**snap.gf},
         eoh_comp:{spacetime:300*snap.eoh[0]}, eoh_dil:{spacetime:300*snap.eoh[1]},
         eoh_stab:{spacetime:300*snap.eoh[2]}, astral:{universium:300*(snap.eoh[3]+1)},
-        storage:{steel:30*snap.storMult},
+        storage: (() => {
+          const stStep = Math.max(1, Math.round(Math.log(Math.max(1, snap.storMult || 1)) / Math.log(4)) + 1);
+          return {
+            ae_storage_cell: Math.min(64, stStep * 2),
+            ae_fluix_cable: Math.min(128, stStep * 4),
+            steel: Math.min(256, stStep * 16),
+          };
+        })(),
         ae_cpu: AE_CPU_COSTS[(snap.aeCpuLvl || 0) + 1],
         ae_parallel: AE_PAR_COSTS[(snap.aeParLvl || 0) + 1],
+        ae_cache: AE_CACHE_COSTS[(snap.aeCacheLvl || 0) + 1],
       };
       const cost = costs[k];
       openSheet(k==='storage' ? 'ME 驱动器扩容 ×4' : b.textContent.trim() + ' · 升级需求','upgrade');

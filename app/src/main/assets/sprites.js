@@ -302,6 +302,39 @@ window.GTSprites = (() => {
         p(1, 13, 2, 2, '#facc15'); p(13, 13, 2, 2, '#facc15');
         break;
       }
+      case 'quartz': {
+        // Certus Quartz crystal cluster
+        p(6, 2, 4, 12, out); p(4, 5, 8, 7, out);
+        p(6, 3, 4, 10, lo); p(5, 5, 6, 6, mid);
+        p(6, 3, 2, 7, hi); p(7, 3, 1, 3, '#ffffff');
+        p(3, 8, 2, 4, mid); p(11, 7, 2, 5, lo);
+        break;
+      }
+      case 'fluix': {
+        // Glowing purple-blue Fluix crystal
+        p(7, 1, 2, 14, '#3b0764'); p(4, 4, 8, 8, '#3b0764'); p(3, 6, 10, 4, '#3b0764');
+        p(5, 4, 6, 8, lo); p(4, 6, 8, 4, mid);
+        p(6, 3, 3, 5, hi); p(7, 3, 1, 2, '#f5d0fe');
+        p(9, 8, 2, 3, '#38bdf8');
+        break;
+      }
+      case 'ae_proc': {
+        // AE2 Logic / Calculation / Engineering Processor wafer
+        p(2, 2, 12, 12, '#0f172a'); p(3, 3, 10, 10, '#cbd5e1');
+        p(4, 4, 8, 8, '#334155'); p(5, 5, 6, 6, mid);
+        p(6, 6, 4, 4, hi); p(7, 7, 2, 2, '#0f172a');
+        p(2, 5, 1, 2, '#ef4444'); p(2, 9, 1, 2, '#ef4444');
+        p(13, 5, 1, 2, '#ef4444'); p(13, 9, 1, 2, '#ef4444');
+        break;
+      }
+      case 'ae_cell': {
+        // AE2 ME Storage Component module
+        p(2, 3, 12, 10, '#1e293b'); p(3, 4, 10, 8, '#cbd5e1');
+        p(4, 5, 8, 6, '#334155'); p(5, 6, 6, 4, mid);
+        p(6, 7, 4, 2, hi); p(7, 7, 2, 1, '#ffffff');
+        p(4, 2, 8, 1, '#64748b'); p(4, 13, 8, 1, '#64748b');
+        break;
+      }
       case 'cell': {
         p(4, 1, 8, 14, '#1e293b'); p(5, 2, 6, 12, '#94a3b8'); p(6, 2, 4, 2, '#e2e8f0');
         p(5, 5, 6, 8, lo); p(6, 5, 4, 7, mid); p(6, 6, 2, 5, hi);

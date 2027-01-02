@@ -5941,6 +5941,94 @@
       "procedural": true,
       "desc": "终局星门专用无限无线能源接口，零损耗吞吐无限 EU",
       "idx": 506
+    },
+    {
+      "id": "certus_quartz",
+      "name": "赛特斯石英",
+      "tier": 2,
+      "cat": "ore",
+      "shape": "quartz",
+      "color": "#a5f3fc",
+      "procedural": true,
+      "desc": "AE2 核心矿物，制造福鲁伊克斯水晶、运算处理器与 ME 存储组件",
+      "idx": 507
+    },
+    {
+      "id": "fluix",
+      "name": "福鲁伊克斯水晶",
+      "tier": 2,
+      "cat": "part",
+      "shape": "fluix",
+      "color": "#8b5cf6",
+      "procedural": true,
+      "desc": "AE2 灵魂材料：赛特斯石英与红石在水溶液中结晶而成",
+      "idx": 508
+    },
+    {
+      "id": "ae_fluix_cable",
+      "name": "福鲁伊克斯玻璃电缆",
+      "tier": 2,
+      "cat": "part",
+      "shape": "component",
+      "color": "#a78bfa",
+      "procedural": true,
+      "desc": "AE2 基础 ME 传输电缆，用于连接合成单元与 P2P 通道",
+      "idx": 509
+    },
+    {
+      "id": "ae_proc_logic",
+      "name": "ME 逻辑处理器",
+      "tier": 2,
+      "cat": "part",
+      "shape": "ae_proc",
+      "color": "#f59e0b",
+      "procedural": true,
+      "desc": "金板 + 硅 + 红石压印，用于 ME 存储组件与并行单元",
+      "idx": 510
+    },
+    {
+      "id": "ae_proc_calc",
+      "name": "ME 运算处理器",
+      "tier": 2,
+      "cat": "part",
+      "shape": "ae_proc",
+      "color": "#38bdf8",
+      "procedural": true,
+      "desc": "赛特斯石英 + 硅 + 红石压印，用于合成单元与 CPU 核心",
+      "idx": 511
+    },
+    {
+      "id": "ae_proc_eng",
+      "name": "ME 工程处理器",
+      "tier": 3,
+      "cat": "part",
+      "shape": "ae_proc",
+      "color": "#60a5fa",
+      "procedural": true,
+      "desc": "福鲁伊克斯/钻石 + 硅 + 红石压印，用于高阶 AE2 升级与 P2P",
+      "idx": 512
+    },
+    {
+      "id": "ae_crafting_unit",
+      "name": "合成单元 (Crafting Unit)",
+      "tier": 3,
+      "cat": "part",
+      "shape": "casing",
+      "color": "#94a3b8",
+      "procedural": true,
+      "desc": "AE2 合成 CPU / 并行协处理器 / 合成存储的基础框架方块",
+      "idx": 513
+    },
+    {
+      "id": "ae_storage_cell",
+      "name": "ME 存储组件核心",
+      "tier": 3,
+      "cat": "part",
+      "shape": "ae_cell",
+      "color": "#22d3ee",
+      "procedural": true,
+      "desc": "AE2 1k–16G 存储与合成缓存核心组件",
+      "idx": 514
     }
   ],
   "machines": [
@@ -12571,7 +12659,7 @@
       "dur": 2,
       "in": {
         "coal": 1,
-        "water": 100
+        "water": 3
       },
       "out": {
         "steam": 480
@@ -12586,14 +12674,14 @@
       ],
       "tier": 0,
       "eu": 0,
-      "steam": -420,
+      "steam": -480,
       "dur": 2,
       "in": {
         "coke": 1,
-        "water": 150
+        "water": 6
       },
       "out": {
-        "steam": 840
+        "steam": 960
       }
     },
     {
@@ -12605,13 +12693,13 @@
       ],
       "tier": 0,
       "eu": 0,
-      "steam": -600,
+      "steam": -640,
       "dur": 1,
       "in": {
-        "water": 200
+        "water": 4
       },
       "out": {
-        "steam": 600
+        "steam": 640
       }
     },
     {
@@ -12629,7 +12717,7 @@
         "steam": 96
       },
       "out": {
-        "water": 40
+        "water": 1
       }
     },
     {
@@ -12799,7 +12887,7 @@
       "dur": 1,
       "in": {},
       "out": {
-        "water": 600
+        "water": 1600
       }
     },
     {
@@ -12955,7 +13043,7 @@
       "dur": 1.5,
       "in": {},
       "out": {
-        "oil": 400
+        "oil": 1200
       }
     },
     {
@@ -12972,7 +13060,7 @@
       "dur": 1,
       "in": {},
       "out": {
-        "air": 600
+        "air": 2400
       }
     },
     {
@@ -13904,7 +13992,7 @@
         "hydrogen": 300
       },
       "out": {
-        "ammonia": 250
+        "ammonia": 100
       }
     },
     {
@@ -13927,10 +14015,11 @@
       "dur": 2,
       "in": {
         "ammonia": 150,
-        "oxygen": 200
+        "oxygen": 300
       },
       "out": {
-        "nitric_acid": 250
+        "nitric_acid": 150,
+        "water": 150
       }
     },
     {
@@ -13955,7 +14044,7 @@
         "hydrogen": 200
       },
       "out": {
-        "hf": 300,
+        "hf": 200,
         "fluoroantimonic": 150
       }
     },
@@ -19262,7 +19351,7 @@
       "steam": 0,
       "in": {},
       "out": {
-        "brine": 1000
+        "brine": 2400
       }
     },
     {
@@ -29701,13 +29790,13 @@
       ],
       "tier": 4,
       "eu": -128,
-      "steam": 200,
+      "steam": 256,
       "dur": 1,
       "in": {
-        "steam": 200
+        "steam": 256
       },
       "out": {
-        "water": 90
+        "water": 2
       }
     },
     {
@@ -30210,9 +30299,10 @@
       "dur": 3,
       "in": {
         "hull_ev": 1,
-        "circ_ev": 1,
-        "titanium_plate": 4,
-        "red_alloy": 4
+        "ae_proc_eng": 2,
+        "ae_fluix_cable": 4,
+        "fluix": 2,
+        "titanium_plate": 2
       },
       "out": {
         "p2p_eu": 2
@@ -30351,7 +30441,9 @@
         "field_gen_uev": 2,
         "emitter_uev": 2,
         "bat_uev": 1,
-        "hatch_laser_uhv": 1
+        "hatch_laser_uhv": 1,
+        "ae_crafting_unit": 2,
+        "ae_storage_cell": 2
       },
       "out": {
         "hatch_wireless_uev": 1
@@ -30467,6 +30559,239 @@
       },
       "out": {
         "hatch_wireless_max": 1
+      }
+    },
+    {
+      "id": "r_pump_water_lv",
+      "name": "LV 电动水泵抽水",
+      "line": "mine",
+      "machines": [
+        "ore_drill",
+        "oil_rig"
+      ],
+      "tier": 2,
+      "eu": 16,
+      "steam": 0,
+      "dur": 1,
+      "in": {},
+      "out": {
+        "water": 4000
+      }
+    },
+    {
+      "id": "r_pump_water_hv",
+      "name": "HV 工业水塔抽水",
+      "line": "mine",
+      "machines": [
+        "ore_drill",
+        "oil_rig",
+        "water_plant"
+      ],
+      "tier": 4,
+      "eu": 120,
+      "steam": 0,
+      "dur": 1,
+      "in": {},
+      "out": {
+        "water": 32000
+      }
+    },
+    {
+      "id": "r_pump_water_iv",
+      "name": "IV 无限水仓等效抽水",
+      "line": "mine",
+      "machines": [
+        "oil_rig",
+        "water_plant",
+        "space_elevator"
+      ],
+      "tier": 6,
+      "eu": 480,
+      "steam": 0,
+      "dur": 1,
+      "in": {},
+      "out": {
+        "water": 256000
+      }
+    },
+    {
+      "id": "r_mine_certus",
+      "name": "开采赛特斯石英矿脉",
+      "line": "mine",
+      "machines": [
+        "ore_drill",
+        "void_miner",
+        "gtnl_meteor_miner"
+      ],
+      "tier": 2,
+      "eu": 24,
+      "steam": 0,
+      "dur": 2,
+      "in": {},
+      "out": {
+        "certus_quartz": 4
+      }
+    },
+    {
+      "id": "r_ae_fluix",
+      "name": "合成福鲁伊克斯水晶",
+      "line": "chem",
+      "machines": [
+        "chem_reactor",
+        "lcr",
+        "industrial_mixer",
+        "gtnl_mega_chem"
+      ],
+      "tier": 2,
+      "eu": 24,
+      "steam": 0,
+      "dur": 2,
+      "in": {
+        "certus_quartz": 1,
+        "redstone": 1,
+        "water": 200
+      },
+      "out": {
+        "fluix": 2
+      }
+    },
+    {
+      "id": "r_ae_fluix_cable",
+      "name": "福鲁伊克斯玻璃电缆",
+      "line": "part",
+      "machines": [
+        "assembler",
+        "wiremill",
+        "gt292_21054"
+      ],
+      "tier": 2,
+      "eu": 16,
+      "steam": 0,
+      "dur": 1.5,
+      "in": {
+        "fluix": 1,
+        "certus_quartz": 1
+      },
+      "out": {
+        "ae_fluix_cable": 4
+      }
+    },
+    {
+      "id": "r_ae_proc_logic",
+      "name": "压印 ME 逻辑处理器",
+      "line": "circuit",
+      "machines": [
+        "circuit_assembler",
+        "assembler",
+        "pcb_factory",
+        "gtnl_circuit"
+      ],
+      "tier": 2,
+      "eu": 28,
+      "steam": 0,
+      "dur": 2,
+      "in": {
+        "gold_plate": 1,
+        "silicon": 1,
+        "redstone": 1
+      },
+      "out": {
+        "ae_proc_logic": 1
+      }
+    },
+    {
+      "id": "r_ae_proc_calc",
+      "name": "压印 ME 运算处理器",
+      "line": "circuit",
+      "machines": [
+        "circuit_assembler",
+        "assembler",
+        "pcb_factory",
+        "gtnl_circuit"
+      ],
+      "tier": 2,
+      "eu": 28,
+      "steam": 0,
+      "dur": 2,
+      "in": {
+        "certus_quartz": 1,
+        "silicon": 1,
+        "redstone": 1
+      },
+      "out": {
+        "ae_proc_calc": 1
+      }
+    },
+    {
+      "id": "r_ae_proc_eng",
+      "name": "压印 ME 工程处理器",
+      "line": "circuit",
+      "machines": [
+        "circuit_assembler",
+        "assembler",
+        "pcb_factory",
+        "gtnl_circuit"
+      ],
+      "tier": 3,
+      "eu": 96,
+      "steam": 0,
+      "dur": 2.5,
+      "in": {
+        "fluix": 1,
+        "silicon": 1,
+        "redstone": 1,
+        "aluminium_plate": 1
+      },
+      "out": {
+        "ae_proc_eng": 1
+      }
+    },
+    {
+      "id": "r_ae_crafting_unit",
+      "name": "组装合成单元 (Crafting Unit)",
+      "line": "part",
+      "machines": [
+        "assembler",
+        "assline",
+        "gtnl_grand_assline",
+        "gt292_21054"
+      ],
+      "tier": 3,
+      "eu": 96,
+      "steam": 0,
+      "dur": 2.5,
+      "in": {
+        "aluminium_plate": 4,
+        "ae_proc_calc": 1,
+        "ae_fluix_cable": 2,
+        "circ_lv": 2
+      },
+      "out": {
+        "ae_crafting_unit": 1
+      }
+    },
+    {
+      "id": "r_ae_storage_cell",
+      "name": "组装 ME 存储组件核心",
+      "line": "part",
+      "machines": [
+        "assembler",
+        "assline",
+        "gtnl_grand_assline",
+        "gt292_21054"
+      ],
+      "tier": 3,
+      "eu": 96,
+      "steam": 0,
+      "dur": 2.5,
+      "in": {
+        "certus_quartz": 4,
+        "ae_proc_logic": 2,
+        "redstone": 4,
+        "silicon": 2
+      },
+      "out": {
+        "ae_storage_cell": 1
       }
     }
   ],
@@ -31666,8 +31991,8 @@
       "ch": "ch_ev",
       "tier": 5,
       "title": "AE2 能源 P2P 节点：跨区传电！",
-      "desc": "EV 阶段正式开启 AE2 时代！除了自动合成和存储，原版玩家最爱用「AE2 能源 P2P 节点」把高压电力顺着 ME 光纤无距分发到全基地（注意原版有 5% 税损，常配合二极管/电池箱稳压）。",
-      "tip": "自 EV 起，多方块升压及大型 GTNL 建筑造价中正式加入 p2p_eu，告别拖几十格粗铜电缆的噩梦！",
+      "desc": "EV 阶段正式开启 AE2 时代！采集赛特斯石英、合成福鲁伊克斯水晶与 ME 三大处理器，用 AE2 能源 P2P 节点把高压电力顺着 ME 光纤无距分发到全基地（原版 5% 税损，建议配合电池箱稳压）。",
+      "tip": "所有 AE2 升级（CPU / 并行 / 合成缓存 / ME 驱动器）现已全面采用原版赛特斯石英、福鲁伊克斯电缆、合成单元与 ME 存储组件！",
       "deps": [
         "q_ev_ti"
       ],
