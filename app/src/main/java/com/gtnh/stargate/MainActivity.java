@@ -452,6 +452,13 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String unstackNode(int nodeId, int count) {
+            String res = MainActivity.this.engine.unstackNode(nodeId, count);
+            MainActivity.this.saveToDisk();
+            return res;
+        }
+
+        @JavascriptInterface
         public String replaceNode(int i, String str) {
             String strReplaceMachine = MainActivity.this.engine.replaceMachine(i, str);
             MainActivity.this.saveToDisk();

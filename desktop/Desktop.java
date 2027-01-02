@@ -58,6 +58,7 @@ public final class Desktop {
             case "addStackN" -> e.addStackCopy(a.n(0), a.n(1));
             case "craftMachine" -> e.craftMachine(a.s(0), a.n(1), a.n(2));
             case "salvageMachine" -> e.salvageMachine(a.s(0), a.n(1), a.n(2));
+            case "unstackNode" -> e.unstackNode(a.n(0), a.n(1));
             case "replaceNode" -> e.replaceMachine(a.n(0),a.s(1));
             case "toggleVoid" -> e.toggleVoid(a.s(0));
             case "expandZone" -> e.expandZone(a.n(0));

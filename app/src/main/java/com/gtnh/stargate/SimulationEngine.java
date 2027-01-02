@@ -1497,6 +1497,51 @@ public final class SimulationEngine {
         return addStackCopy(i, 1);
     }
 
+    public String unstackNode(int nodeId, int count) {
+        synchronized (this.lock) {
+            PlacedNode n = findNode(nodeId);
+            if (n == null) return err("机器不存在");
+            if (n.stackCount <= 1) return err("当前仅剩 1 台，如需回收整格请使用拆除回收");
+            int take = Math.max(1, Math.min(n.stackCount - 1, count));
+            MachineDef m = this.machines[n.machineIdx];
+            int normalAvail = Math.max(0, n.stackCount - n.legacyCount);
+            int takeNormal = Math.min(take, normalAvail);
+            int takeLegacy = take - takeNormal;
+            int returned = 0;
+
+            if (takeNormal > 0) {
+                if (n.voltageTier > m.minTier) {
+                    int paidAvail = Math.max(0, Math.min(normalAvail, n.paidVariants));
+                    int takePaid = Math.min(takeNormal, paidAvail);
+                    int takeUnpaid = takeNormal - takePaid;
+                    if (takePaid > 0) {
+                        addMachineStock(m.id, n.voltageTier, takePaid);
+                        n.paidVariants -= takePaid;
+                        returned += takePaid;
+                    }
+                    if (takeUnpaid > 0) {
+                        addMachineStock(m.id, m.minTier, takeUnpaid);
+                        returned += takeUnpaid;
+                    }
+                } else {
+                    addMachineStock(m.id, n.voltageTier, takeNormal);
+                    returned += takeNormal;
+                }
+            }
+            if (takeLegacy > 0) {
+                for (Map.Entry<Integer, Double> old : m.legacyCost.entrySet()) {
+                    stock[old.getKey()] += old.getValue() * takeLegacy;
+                }
+                n.legacyCount -= takeLegacy;
+            }
+            n.stackCount -= take;
+            String msg = returned > 0
+                ? "已拆出 " + m.name + " ×" + returned + " 至机器库存（当前堆叠 ×" + n.stackCount + "）"
+                : "已拆出旧版 " + m.name + " ×" + take + " 并返还建材（当前堆叠 ×" + n.stackCount + "）";
+            return ok(msg, n.stackCount);
+        }
+    }
+
     public String addStackCopy(int i, int count) {
         synchronized (this.lock) {
             PlacedNode placedNodeFindNode = findNode(i);

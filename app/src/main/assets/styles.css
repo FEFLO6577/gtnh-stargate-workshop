@@ -2889,3 +2889,23 @@ html.is-qt .hud-actions {
   font-weight: 800;
 }
 #bqPlaceNowBtn:hover { background: #1e8e4f; }
+.qty-unstack-card {
+  border-left: 3px solid var(--warn);
+  gap: 6px;
+  padding: 9px 11px;
+}
+.miss-chain-box {
+  border-left: 3px solid #22d3ee;
+  background: rgba(34, 211, 238, 0.08);
+  padding: 8px 10px;
+}
+.miss-row.chained {
+  border-left-color: #22d3ee;
+  background: linear-gradient(90deg, rgba(34, 211, 238, 0.08), transparent 40%), var(--surface);
+}
+.chain-tag {
+  background: #0e7490;
+  color: #ffffff;
+  border-color: #0e7490;
+  font-size: 9px;
+}
