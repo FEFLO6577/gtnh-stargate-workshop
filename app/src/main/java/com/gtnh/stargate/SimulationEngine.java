@@ -45,6 +45,7 @@ public final class SimulationEngine {
     public Map<String, Integer> questMap = new HashMap();
     public int[] zoneSize = {12, 12, 12, 12};
     public final List<PlacedNode> nodes = new ArrayList();
+    public boolean[] machinePlaced;
     public int nextNodeId = 1;
     public int currentTier = 0;
     public int coilTier = 0;
@@ -290,6 +291,7 @@ public final class SimulationEngine {
         String str5 = "machines";
         List<Object> listAsList3 = MiniJson.asList(mapAsMap.get("machines"));
         this.machines = new MachineDef[listAsList3.size()];
+        this.machinePlaced = new boolean[listAsList3.size()];
         int i4 = 0;
         while (true) {
             str2 = "cost";
@@ -520,6 +522,7 @@ public final class SimulationEngine {
             Arrays.fill(this.voidOverflow, false);
             processor.reset();
             this.nodes.clear();
+            if (this.machinePlaced != null) Arrays.fill(this.machinePlaced, false);
             this.nextNodeId = 1;
             this.zoneSize = new int[]{12, 12, 12, 12};
             this.currentTier = 0;
@@ -610,6 +613,9 @@ public final class SimulationEngine {
         placedNode.stackCount = 1;
         placedNode.enabled = true;
         this.nodes.add(placedNode);
+        if (this.machinePlaced != null && placedNode.machineIdx >= 0 && placedNode.machineIdx < this.machinePlaced.length) {
+            this.machinePlaced[placedNode.machineIdx] = true;
+        }
         return placedNode;
     }
 
@@ -2218,6 +2224,9 @@ public final class SimulationEngine {
             }
             refundNodeBattery(n);
             n.machineIdx = num;
+            if (this.machinePlaced != null && num >= 0 && num < this.machinePlaced.length) {
+                this.machinePlaced[num] = true;
+            }
             n.x = i3;
             n.y = i2;
             n.voltageTier = machineDef2.minTier;
@@ -2279,7 +2288,7 @@ public final class SimulationEngine {
                     CoilDef c = coils[coilTier+1];
                     if (!canAfford(c.costItems,c.costQtys,1.0)) return err("升级线圈材料不足");
                     spend(c.costItems,c.costQtys,1.0);
-                    return ok("电高炉线圈已升级",++coilTier);
+                    return ok("工业高炉线圈已升级",++coilTier);
                 }
                 case "water": {
                     if(index<0||index>=8) return err("无效水线级别");
@@ -2308,11 +2317,11 @@ public final class SimulationEngine {
                     return ok("CropsNH 基因培育至 "+cropGene+"/"+cropGene+"/"+cropGene,cropGene);
                 }
                 case "godforge": {
-                    if(godforgeLvl>=5) return err("神之锻炉升级树已全部点亮 (END)");
+                    if(godforgeLvl>=5) return err("诸神之锻炉升级树已全部点亮 (END)");
                     int shard=itemMap.get("graviton_shard");double cost=Math.pow(2.0,godforgeLvl)*16.0;
                     if(totalAvail(shard)+1e-6<cost) return err("需要 "+(int)cost+" 引力子碎片");
                     spendWithCache(shard, cost);++godforgeLvl;
-                    return ok("神之锻炉升级点亮 Lv."+godforgeLvl+(godforgeLvl==5?" [END 达成!]":""),godforgeLvl);
+                    return ok("诸神之锻炉升级点亮 Lv."+godforgeLvl+(godforgeLvl==5?" [END 达成!]":""),godforgeLvl);
                 }
                 case "eoh_comp": case "eoh_dil": case "eoh_stab": {
                     int level=key.equals("eoh_comp")?eohComp:key.equals("eoh_dil")?eohDil:eohStab;
@@ -2339,7 +2348,7 @@ public final class SimulationEngine {
                     double cableNeed = Math.min(128.0, step * 4.0);
                     double steelNeed = Math.min(256.0, step * 16.0);
                     if (totalAvail(cellIdx) + 1e-6 < cellNeed || totalAvail(cableIdx) + 1e-6 < cableNeed || totalAvail(steelIdx) + 1e-6 < steelNeed) {
-                        return err("扩容 ME 磁盘需要 " + (int) cellNeed + " 存储组件 + " + (int) cableNeed + " 福鲁伊克斯电缆 + " + (int) steelNeed + " 钢");
+                        return err("扩容 ME 磁盘需要 " + (int) cellNeed + " ME存储组件 + " + (int) cableNeed + " ME玻璃线缆 + " + (int) steelNeed + " 钢");
                     }
                     spendWithCache(cellIdx, cellNeed);
                     spendWithCache(cableIdx, cableNeed);
@@ -2398,15 +2407,24 @@ public final class SimulationEngine {
     }
 
     
+    private boolean matchesMachineOrUpgrade(int idx, int target) {
+        if (idx == target) return true;
+        for (int i = 0; i < 6 && idx >= 0 && idx < machines.length; i++) {
+            int previous = machines[idx].replacesIdx;
+            if (previous == target) return true;
+            if (previous < 0 || previous == idx) break;
+            idx = previous;
+        }
+        return false;
+    }
+
     private boolean hasMachineOrUpgrade(int target) {
         for (PlacedNode n : nodes) {
-            int idx=n.machineIdx;
-            if (idx==target) return true;
-            for (int i=0; i<6 && idx>=0 && idx<machines.length; i++) {
-                int previous=machines[idx].replacesIdx;
-                if (previous==target) return true;
-                if (previous<0 || previous==idx) break;
-                idx=previous;
+            if (matchesMachineOrUpgrade(n.machineIdx, target)) return true;
+        }
+        if (this.machinePlaced != null) {
+            for (int i = 0; i < this.machinePlaced.length; i++) {
+                if (this.machinePlaced[i] && matchesMachineOrUpgrade(i, target)) return true;
             }
         }
         return false;
@@ -2452,7 +2470,7 @@ public final class SimulationEngine {
             }
         }
         if (questDef.reqCoil > 0 && this.coilTier < questDef.reqCoil) {
-            return "电高炉线圈等级不足";
+            return "工业高炉线圈等级不足";
         }
         if (questDef.reqWater > 0 && countTunedWater() < questDef.reqWater) {
             return "超纯水线已调谐级数不足";
@@ -2464,7 +2482,7 @@ public final class SimulationEngine {
             return "CropsNH 作物基因不足";
         }
         if (questDef.reqGf > 0 && this.godforgeLvl < questDef.reqGf) {
-            return "神之锻炉等级不足";
+            return "诸神之锻炉等级不足";
         }
         if (questDef.reqEoh <= 0 || this.eohComp + this.eohDil + this.eohStab >= questDef.reqEoh) {
             return null;
@@ -2773,7 +2791,18 @@ public final class SimulationEngine {
                 sb.append('\"').append(ms.getKey()).append("\":").append(ms.getValue());
                 firstMs = false;
             }
-            sb.append("},\"pendingBuilds\":\"").append(MiniJson.escape(pendingBuilds)).append("\",\"requests\":").append(processor.rulesJson()).append(",\"jobs\":").append(processor.json(false)).append('}');
+            sb.append("},\"mBuilt\":[");
+            boolean firstMb = true;
+            if (this.machinePlaced != null) {
+                for (int mi = 0; mi < this.machinePlaced.length; mi++) {
+                    if (!this.machinePlaced[mi]) continue;
+                    if (!firstMb) sb.append(',');
+                    sb.append(mi);
+                    firstMb = false;
+                }
+            }
+            sb.append("],\"pendingBuilds\":\"");
+            sb.append(MiniJson.escape(pendingBuilds)).append("\",\"requests\":").append(processor.rulesJson()).append(",\"jobs\":").append(processor.json(false)).append('}');
             string = sb.toString();
         }
         return string;
@@ -2840,6 +2869,17 @@ public final class SimulationEngine {
                 firstMsSave = false;
             }
             sb.append('}');
+            sb.append(",\"mpIds\":[");
+            boolean firstMpSave = true;
+            if (this.machinePlaced != null) {
+                for (int mi = 0; mi < this.machinePlaced.length; mi++) {
+                    if (!this.machinePlaced[mi]) continue;
+                    if (!firstMpSave) sb.append(',');
+                    sb.append('\"').append(this.machines[mi].id).append('\"');
+                    firstMpSave = false;
+                }
+            }
+            sb.append(']');
             sb.append(",\"tut\":");
             sb.append(this.tutorialDone);
             sb.append(",\"nextId\":");
@@ -3011,6 +3051,7 @@ public final class SimulationEngine {
                     Arrays.fill(this.totalProduced, 0.0d);
                     Arrays.fill(this.voidOverflow, false);
                     Arrays.fill(this.questClaimed, false);
+                    if (this.machinePlaced != null) Arrays.fill(this.machinePlaced, false);
                     this.nodes.clear();
                     this.playSeconds = Math.max(0,MiniJson.asDouble(mapAsMap.get("play"), 0.0d));
                     this.currentTier = Math.max(0, Math.min(15,MiniJson.asInt(mapAsMap.get("tier"), 0)));
@@ -3152,6 +3193,7 @@ public final class SimulationEngine {
                             // Incompatible legacy recipes must never silently start another line.
                             placedNode.enabled = valid && MiniJson.asBool(mapAsMap2.get("en"), true);
                             this.nodes.add(placedNode);
+                            if (this.machinePlaced != null) this.machinePlaced[placedNode.machineIdx] = true;
                             if (valid && mapAsMap2.containsKey("order")) {
                                 Integer item = itemMap.get(mapAsMap2.get("order"));
                                 double target = MiniJson.asDouble(mapAsMap2.get("target"),-1);
@@ -3192,6 +3234,21 @@ public final class SimulationEngine {
                                 if(itemMap.containsKey(feed))placedNode.pullBlock.add(feed);
                             if (placedNode.id >= this.nextNodeId) {
                                 this.nextNodeId = placedNode.id + 1;
+                            }
+                        }
+                    }
+                    if (mapAsMap.get("mpIds") instanceof List && this.machinePlaced != null) {
+                        for (Object mpObj : MiniJson.asList(mapAsMap.get("mpIds"))) {
+                            Integer mi = this.machineMap.get(MiniJson.asStr(mpObj, ""));
+                            if (mi != null) this.machinePlaced[mi] = true;
+                        }
+                    }
+                    // 兼容旧存档：当前场上已放置机器与已领取任务的 reqMach 永久计入已放置记录
+                    if (this.machinePlaced != null) {
+                        for (int qi = 0; qi < this.questClaimed.length; qi++) {
+                            if (!this.questClaimed[qi] || this.quests[qi].reqMachIndices == null) continue;
+                            for (int rmi : this.quests[qi].reqMachIndices) {
+                                if (rmi >= 0 && rmi < this.machinePlaced.length) this.machinePlaced[rmi] = true;
                             }
                         }
                     }

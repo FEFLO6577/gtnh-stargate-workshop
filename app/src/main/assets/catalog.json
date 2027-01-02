@@ -466,7 +466,7 @@
     {
       "idx": 30,
       "id": "red_alloy",
-      "name": "红石合金",
+      "name": "红色合金",
       "cat": "metal",
       "tier": 0,
       "fluid": false,
@@ -499,7 +499,7 @@
     {
       "idx": 33,
       "id": "cupronickel",
-      "name": "铜镍合金",
+      "name": "白铜",
       "cat": "metal",
       "tier": 2,
       "fluid": false,
@@ -510,7 +510,7 @@
     {
       "idx": 34,
       "id": "silicon",
-      "name": "硅锭",
+      "name": "生硅",
       "cat": "metal",
       "tier": 2,
       "fluid": false,
@@ -543,7 +543,7 @@
     {
       "idx": 37,
       "id": "kanthal",
-      "name": "铁铬铝合金",
+      "name": "坎塔尔合金",
       "cat": "metal",
       "tier": 3,
       "fluid": false,
@@ -631,7 +631,7 @@
     {
       "idx": 45,
       "id": "osmiridium",
-      "name": "锇铱合金",
+      "name": "铱锇合金",
       "cat": "metal",
       "tier": 8,
       "fluid": false,
@@ -642,7 +642,7 @@
     {
       "idx": 46,
       "id": "trinium",
-      "name": "凯金锭",
+      "name": "三元金属",
       "cat": "metal",
       "tier": 8,
       "fluid": false,
@@ -664,7 +664,7 @@
     {
       "idx": 48,
       "id": "duranium",
-      "name": "杜兰合金",
+      "name": "铿铀",
       "cat": "metal",
       "tier": 8,
       "fluid": false,
@@ -675,7 +675,7 @@
     {
       "idx": 49,
       "id": "tritanium",
-      "name": "三钛合金",
+      "name": "三钛",
       "cat": "metal",
       "tier": 9,
       "fluid": false,
@@ -697,7 +697,7 @@
     {
       "idx": 51,
       "id": "neutronium",
-      "name": "中子素锭",
+      "name": "中子",
       "cat": "metal",
       "tier": 10,
       "fluid": false,
@@ -730,7 +730,7 @@
     {
       "idx": 54,
       "id": "hypogen",
-      "name": "海波金",
+      "name": "海珀珍",
       "cat": "metal",
       "tier": 11,
       "fluid": false,
@@ -752,7 +752,7 @@
     {
       "idx": 56,
       "id": "transcendent_metal",
-      "name": "超维度金属",
+      "name": "超时空金属",
       "cat": "metal",
       "tier": 12,
       "fluid": false,
@@ -774,7 +774,7 @@
     {
       "idx": 58,
       "id": "shirabon",
-      "name": "希拉本合金",
+      "name": "调律源金",
       "cat": "metal",
       "tier": 13,
       "fluid": false,
@@ -884,7 +884,7 @@
     {
       "idx": 68,
       "id": "oil",
-      "name": "原油",
+      "name": "石油",
       "cat": "chem",
       "tier": 2,
       "fluid": true,
@@ -2073,7 +2073,7 @@
     {
       "idx": 176,
       "id": "sg_chevron",
-      "name": "星门符文扣",
+      "name": "星门导标",
       "cat": "comp",
       "tier": 14,
       "fluid": false,
@@ -2084,7 +2084,7 @@
     {
       "idx": 177,
       "id": "sg_frame",
-      "name": "星门超维度框架",
+      "name": "星门框架部件",
       "cat": "comp",
       "tier": 14,
       "fluid": false,
@@ -2623,7 +2623,7 @@
     {
       "idx": 226,
       "id": "red_alloy_wire",
-      "name": "红石合金导线",
+      "name": "红色合金导线",
       "cat": "part",
       "tier": 0,
       "fluid": false,
@@ -2634,7 +2634,7 @@
     {
       "idx": 227,
       "id": "cupronickel_wire",
-      "name": "铜镍发热丝",
+      "name": "白铜发热丝",
       "cat": "part",
       "tier": 2,
       "fluid": false,
@@ -2645,7 +2645,7 @@
     {
       "idx": 228,
       "id": "kanthal_wire",
-      "name": "铁铬铝发热丝",
+      "name": "坎塔尔合金发热丝",
       "cat": "part",
       "tier": 3,
       "fluid": false,
@@ -3364,7 +3364,7 @@
     {
       "idx": 290,
       "id": "wood_gas",
-      "name": "木煤气",
+      "name": "木炭气",
       "cat": "chem",
       "tier": 3,
       "fluid": true,
@@ -3436,7 +3436,7 @@
     {
       "idx": 296,
       "id": "potash",
-      "name": "碳酸钾",
+      "name": "钾碱",
       "cat": "metal",
       "tier": 2,
       "fluid": false,
@@ -3460,7 +3460,7 @@
     {
       "idx": 298,
       "id": "brine",
-      "name": "浓盐卤",
+      "name": "卤水",
       "cat": "chem",
       "tier": 2,
       "fluid": true,
@@ -3472,7 +3472,7 @@
     {
       "idx": 299,
       "id": "fluorite",
-      "name": "萤石粉",
+      "name": "氟石",
       "cat": "metal",
       "tier": 2,
       "fluid": false,
@@ -3663,7 +3663,7 @@
     },
     {
       "id": "cupronickel_dense",
-      "name": "铜镍合金致密板",
+      "name": "白铜致密板",
       "cat": "part",
       "tier": 2,
       "fluid": false,
@@ -3675,7 +3675,7 @@
     },
     {
       "id": "cupronickel_double_plate",
-      "name": "铜镍合金双层板",
+      "name": "白铜双层板",
       "cat": "part",
       "tier": 2,
       "fluid": false,
@@ -3687,7 +3687,7 @@
     },
     {
       "id": "cupronickel_dust",
-      "name": "铜镍合金粉",
+      "name": "白铜粉",
       "cat": "part",
       "tier": 2,
       "fluid": false,
@@ -3699,7 +3699,7 @@
     },
     {
       "id": "cupronickel_frame",
-      "name": "铜镍合金框架",
+      "name": "白铜框架",
       "cat": "part",
       "tier": 2,
       "fluid": false,
@@ -3711,7 +3711,7 @@
     },
     {
       "id": "cupronickel_plate",
-      "name": "铜镍合金板",
+      "name": "白铜板",
       "cat": "part",
       "tier": 2,
       "fluid": false,
@@ -3723,7 +3723,7 @@
     },
     {
       "id": "cupronickel_rod",
-      "name": "铜镍合金杆",
+      "name": "白铜杆",
       "cat": "part",
       "tier": 2,
       "fluid": false,
@@ -3831,7 +3831,7 @@
     },
     {
       "id": "kanthal_rod",
-      "name": "铁铬铝合金杆",
+      "name": "坎塔尔合金杆",
       "cat": "part",
       "tier": 3,
       "fluid": false,
@@ -3915,7 +3915,7 @@
     },
     {
       "id": "red_alloy_rod",
-      "name": "红石合金杆",
+      "name": "红色合金杆",
       "cat": "part",
       "tier": 0,
       "fluid": false,
@@ -4179,7 +4179,7 @@
     },
     {
       "id": "coil_cupronickel",
-      "name": "铜镍合金线圈方块",
+      "name": "白铜线圈方块",
       "cat": "comp",
       "tier": 2,
       "fluid": false,
@@ -4191,7 +4191,7 @@
     },
     {
       "id": "coil_kanthal",
-      "name": "铁铬铝合金线圈方块",
+      "name": "坎塔尔合金线圈方块",
       "cat": "comp",
       "tier": 3,
       "fluid": false,
@@ -4503,7 +4503,7 @@
     },
     {
       "id": "coil_tpv",
-      "name": "TPV 线圈方块",
+      "name": "钛铂钒合金线圈方块",
       "formula": "",
       "unit": "个",
       "tier": 4,
@@ -4515,7 +4515,7 @@
     },
     {
       "id": "coil_hssg",
-      "name": "HSS-G 线圈方块",
+      "name": "高速钢-G线圈方块",
       "formula": "",
       "unit": "个",
       "tier": 5,
@@ -4527,7 +4527,7 @@
     },
     {
       "id": "coil_hsss",
-      "name": "HSS-S 线圈方块",
+      "name": "高速钢-S线圈方块",
       "formula": "",
       "unit": "个",
       "tier": 6,
@@ -4563,7 +4563,7 @@
     },
     {
       "id": "coil_trinium",
-      "name": "凯金线圈方块",
+      "name": "三元金属线圈方块",
       "formula": "",
       "unit": "个",
       "tier": 9,
@@ -4575,7 +4575,7 @@
     },
     {
       "id": "coil_electrumflux",
-      "name": "通量琥珀金线圈方块",
+      "name": "通流琥珀金线圈方块",
       "formula": "",
       "unit": "个",
       "tier": 10,
@@ -4587,7 +4587,7 @@
     },
     {
       "id": "coil_awakened",
-      "name": "觉醒龙线圈方块",
+      "name": "觉醒龙锭线圈方块",
       "formula": "",
       "unit": "个",
       "tier": 11,
@@ -4611,7 +4611,7 @@
     },
     {
       "id": "coil_hypogen",
-      "name": "海波金线圈方块",
+      "name": "海珀珍线圈方块",
       "formula": "",
       "unit": "个",
       "tier": 12,
@@ -5403,7 +5403,7 @@
     },
     {
       "id": "casing_neutronium",
-      "name": "中子素稳定机械方块",
+      "name": "中子稳定机械方块",
       "formula": "",
       "unit": "个",
       "tier": 10,
@@ -5608,7 +5608,7 @@
     },
     {
       "id": "bat_zpm",
-      "name": "能量球簇 (ZPM)",
+      "name": "兰波顿能量球簇 (ZPM)",
       "cat": "comp",
       "tier": 8,
       "fluid": false,
@@ -5834,7 +5834,7 @@
     },
     {
       "id": "p2p_eu",
-      "name": "AE2 能源 P2P 节点",
+      "name": "P2P通道 - EU",
       "tier": 5,
       "cat": "part",
       "shape": "p2p",
@@ -5906,7 +5906,7 @@
       "shape": "wireless_hatch",
       "color": "#67e8f9",
       "procedural": true,
-      "desc": "超然时空无线电网接口，支撑神之锻炉全阶运行",
+      "desc": "超然时空无线电网接口，支撑诸神之锻炉全阶运行",
       "idx": 503
     },
     {
@@ -5966,7 +5966,7 @@
     },
     {
       "id": "ae_fluix_cable",
-      "name": "福鲁伊克斯玻璃电缆",
+      "name": "ME玻璃线缆",
       "tier": 2,
       "cat": "part",
       "shape": "component",
@@ -5977,7 +5977,7 @@
     },
     {
       "id": "ae_proc_logic",
-      "name": "ME 逻辑处理器",
+      "name": "逻辑处理器",
       "tier": 2,
       "cat": "part",
       "shape": "ae_proc",
@@ -5988,7 +5988,7 @@
     },
     {
       "id": "ae_proc_calc",
-      "name": "ME 运算处理器",
+      "name": "运算处理器",
       "tier": 2,
       "cat": "part",
       "shape": "ae_proc",
@@ -5999,7 +5999,7 @@
     },
     {
       "id": "ae_proc_eng",
-      "name": "ME 工程处理器",
+      "name": "工程处理器",
       "tier": 3,
       "cat": "part",
       "shape": "ae_proc",
@@ -6010,7 +6010,7 @@
     },
     {
       "id": "ae_crafting_unit",
-      "name": "合成单元 (Crafting Unit)",
+      "name": "合成单元",
       "tier": 3,
       "cat": "part",
       "shape": "casing",
@@ -6021,7 +6021,7 @@
     },
     {
       "id": "ae_storage_cell",
-      "name": "ME 存储组件核心",
+      "name": "ME存储组件",
       "tier": 3,
       "cat": "part",
       "shape": "ae_cell",
@@ -6101,7 +6101,7 @@
     },
     {
       "id": "steam_furnace",
-      "name": "蒸汽合金熔炉",
+      "name": "蒸汽合金炉",
       "mod": "GTNH",
       "cat": "basic",
       "kind": "single",
@@ -6117,7 +6117,7 @@
       "cost": {
         "bronze": 8
       },
-      "desc": "蒸汽冶炼基础金属、青铜、橡胶与红石合金",
+      "desc": "蒸汽冶炼基础金属、青铜、橡胶与红色合金",
       "steamOnly": true
     },
     {
@@ -6686,7 +6686,7 @@
     },
     {
       "id": "ebf",
-      "name": "电力高炉 (EBF)",
+      "name": "工业高炉 (EBF)",
       "mod": "GTNH",
       "cat": "metal",
       "kind": "multi",
@@ -6710,7 +6710,7 @@
         "hatch_bus": 2,
         "steel_bolt": 16
       },
-      "desc": "LV 电力高炉 (EBF)。内置 2× LV 能源仓（4A = 1A MV），开局即可双仓升压熔炼 MV 铝锭！",
+      "desc": "LV 工业高炉 (EBF)。内置 2× LV 能源仓（4A = 1A MV），开局即可双仓升压熔炼 MV 铝锭！",
       "legacyCost": {
         "hull_lv": 1,
         "circ_lv": 6,
@@ -6999,7 +6999,7 @@
     },
     {
       "id": "tst_icd",
-      "name": "深度化学扭曲仪 (ICD)",
+      "name": "深度化学扭曲 (ICD)",
       "mod": "TST",
       "cat": "chem",
       "kind": "multi",
@@ -7032,7 +7032,7 @@
         "hatch_energy_uv": 1,
         "hatch_laser_uv": 2
       },
-      "desc": "[TST] 512并行深度化学扭曲仪，极速拉爆后期化工吞吐",
+      "desc": "[TST] 512并行深度化学扭曲，极速拉爆后期化工吞吐",
       "metaId": 19001,
       "registeredMaps": [
         "gt.recipe.fluidchemicaleactor",
@@ -7061,7 +7061,7 @@
     },
     {
       "id": "digester",
-      "name": "稀土蒸煮溶解线",
+      "name": "煮解池",
       "mod": "GTNH",
       "cat": "rare",
       "kind": "multi",
@@ -7086,7 +7086,7 @@
         "hatch_energy_iv": 2,
         "p2p_eu": 1
       },
-      "desc": "独居石稀土专机（集成蒸煮器+10:1溶解槽），稳定提炼钐/铕/钆/镥",
+      "desc": "独居石稀土专机（集成煮解池+10:1溶解槽），稳定提炼钐/铕/钆/镥",
       "legacyCost": {
         "hull_iv": 1,
         "circ_iv": 4,
@@ -7141,7 +7141,7 @@
     },
     {
       "id": "gtnl_grand_assline",
-      "name": "大型装配线 (GTNL)",
+      "name": "大型装配线",
       "mod": "GTNL",
       "cat": "circuit",
       "kind": "multi",
@@ -7353,7 +7353,7 @@
         "hatch_energy_luv": 2,
         "hatch_laser_luv": 1
       },
-      "desc": "硅岩三联产线核心：硅岩 → 富集硅岩(凯金) → 超能硅岩(铟)",
+      "desc": "硅岩三联产线核心：硅岩 → 富集硅岩(三元金属) → 超能硅岩(铟)",
       "legacyCost": {
         "hull_luv": 1,
         "circ_luv": 4,
@@ -7419,7 +7419,7 @@
     },
     {
       "id": "water_plant",
-      "name": "超纯水净化厂 (G1-G8)",
+      "name": "净水厂 (G1-G8)",
       "mod": "GTNH",
       "cat": "water",
       "kind": "multi",
@@ -7461,7 +7461,7 @@
     },
     {
       "id": "void_miner",
-      "name": "虚空采矿机",
+      "name": "虚空采矿场",
       "mod": "GTNH",
       "cat": "mine",
       "kind": "multi",
@@ -7672,7 +7672,7 @@
     },
     {
       "id": "plasma_turbine",
-      "name": "XL 等离子涡轮",
+      "name": "特大等离子涡轮",
       "mod": "GTNH",
       "cat": "power",
       "kind": "multi",
@@ -8022,7 +8022,7 @@
     },
     {
       "id": "godforge",
-      "name": "神之锻炉 (Godforge)",
+      "name": "诸神之锻炉 (Godforge)",
       "mod": "GTNH",
       "cat": "endgame",
       "kind": "multi",
@@ -8051,7 +8051,7 @@
         "conveyor_uev": 4,
         "robot_arm_uev": 4
       },
-      "desc": "UIV 神之锻炉 (Forge of the Gods)。恒星熔炉本体，配备 4× UIV 无线能源仓吞吐无限时空能量。",
+      "desc": "UIV 诸神之锻炉 (Forge of the Gods)。恒星熔炉本体，配备 4× UIV 无线能源仓吞吐无限时空能量。",
       "legacyCost": {
         "hull_uev": 1,
         "circ_uev": 8,
@@ -9170,7 +9170,7 @@
     },
     {
       "id": "gtnl_steam_bending",
-      "name": "大型蒸汽弯板机",
+      "name": "大型蒸汽卷板机",
       "mod": "GTNL",
       "cat": "basic",
       "kind": "multi",
@@ -9429,7 +9429,7 @@
         "steel_plate": 12,
         "steel_gear": 4
       },
-      "desc": "并行熔合青铜、红石合金与铜镍。",
+      "desc": "并行熔合青铜、红色合金与白铜。",
       "referenceClass": "com/Nxer/TwistSpaceTechnology/common/machine/TST_LargeSteamAlloySmelter",
       "recipeMap": "alloySmelterRecipes",
       "steamOnly": true,
@@ -9440,7 +9440,7 @@
     },
     {
       "id": "industrial_macerator",
-      "name": "工业研磨机",
+      "name": "工业粉碎机",
       "mod": "GTNH",
       "cat": "basic",
       "kind": "multi",
@@ -9494,7 +9494,7 @@
     },
     {
       "id": "industrial_thermal",
-      "name": "工业热离心机",
+      "name": "工业热力精炼厂",
       "mod": "GTNH",
       "cat": "basic",
       "kind": "multi",
@@ -9689,7 +9689,7 @@
     },
     {
       "id": "industrial_wire",
-      "name": "工业线材轧机",
+      "name": "工业线缆机",
       "mod": "GTNH",
       "cat": "basic",
       "kind": "multi",
@@ -9800,7 +9800,7 @@
     },
     {
       "id": "gtnl_circuit",
-      "name": "大型电路组装机",
+      "name": "大型电路组装设施",
       "mod": "GTNL",
       "cat": "circuit",
       "kind": "multi",
@@ -9918,7 +9918,7 @@
     },
     {
       "id": "gtnl_wire",
-      "name": "巨型线材轧机",
+      "name": "特大线材轧机",
       "mod": "GTNL",
       "cat": "basic",
       "kind": "multi",
@@ -9979,7 +9979,7 @@
     },
     {
       "id": "tst_macerator",
-      "name": "巨型研磨机",
+      "name": "\"小型\"家用破壁机",
       "mod": "TST",
       "cat": "basic",
       "kind": "multi",
@@ -10040,7 +10040,7 @@
     },
     {
       "id": "tst_digest",
-      "name": "巨型蒸煮器",
+      "name": "巨型煮解池",
       "mod": "TST",
       "cat": "rare",
       "kind": "multi",
@@ -10101,7 +10101,7 @@
     },
     {
       "id": "tst_cracker",
-      "name": "先进巨型石油裂化装置",
+      "name": "进阶巨型石油裂化机",
       "mod": "TST",
       "cat": "chem",
       "kind": "multi",
@@ -10222,7 +10222,7 @@
     },
     {
       "id": "gt292_15515",
-      "name": "巨型化学反应釜 · 扩展型",
+      "name": "巨型化学反应釜",
       "mod": "GTNH",
       "cat": "chem",
       "kind": "multi",
@@ -10280,7 +10280,7 @@
     },
     {
       "id": "gt292_21032",
-      "name": "大型化工厂",
+      "name": "化工厂",
       "mod": "GTNL",
       "cat": "chem",
       "kind": "multi",
@@ -10336,7 +10336,7 @@
     },
     {
       "id": "gt292_21206",
-      "name": "化工联合体",
+      "name": "化工复合体",
       "mod": "GTNL",
       "cat": "chem",
       "kind": "multi",
@@ -10396,7 +10396,7 @@
     },
     {
       "id": "gt292_31080",
-      "name": "蒸汽分离机",
+      "name": "大型蒸汽离心机",
       "mod": "GTNH",
       "cat": "basic",
       "kind": "multi",
@@ -10424,7 +10424,7 @@
     },
     {
       "id": "gt292_31083",
-      "name": "蒸汽锻造锤",
+      "name": "大型蒸汽锻造锤",
       "mod": "GTNH",
       "cat": "metal",
       "kind": "multi",
@@ -10480,7 +10480,7 @@
     },
     {
       "id": "gt292_21099",
-      "name": "大型蒸汽锤",
+      "name": "大型蒸汽锻造锤",
       "mod": "GTNL",
       "cat": "metal",
       "kind": "multi",
@@ -10627,7 +10627,7 @@
     },
     {
       "id": "gt292_21144",
-      "name": "场致锻压机",
+      "name": "力场锻压机",
       "mod": "GTNL",
       "cat": "metal",
       "kind": "multi",
@@ -10687,7 +10687,7 @@
     },
     {
       "id": "gt292_15549",
-      "name": "工业挤压机",
+      "name": "工业压模机",
       "mod": "GTNH",
       "cat": "metal",
       "kind": "multi",
@@ -10736,7 +10736,7 @@
     },
     {
       "id": "gt292_21048",
-      "name": "大型挤压机",
+      "name": "大型压模机",
       "mod": "GTNL",
       "cat": "metal",
       "kind": "multi",
@@ -10792,7 +10792,7 @@
     },
     {
       "id": "gt292_21086",
-      "name": "大型蒸汽挤压机",
+      "name": "大型蒸汽压模机",
       "mod": "GTNL",
       "cat": "metal",
       "kind": "multi",
@@ -10829,7 +10829,7 @@
     },
     {
       "id": "gt292_21154",
-      "name": "高能挤压机",
+      "name": "以太压铸机",
       "mod": "GTNL",
       "cat": "metal",
       "kind": "multi",
@@ -10942,7 +10942,7 @@
     },
     {
       "id": "gt292_19009",
-      "name": "神圣分离器",
+      "name": "神圣分离者",
       "mod": "TST",
       "cat": "basic",
       "kind": "multi",
@@ -11064,7 +11064,7 @@
     },
     {
       "id": "gt292_21046",
-      "name": "大型弯板机",
+      "name": "大型卷板机",
       "mod": "GTNL",
       "cat": "metal",
       "kind": "multi",
@@ -11119,7 +11119,7 @@
     },
     {
       "id": "gt292_21146",
-      "name": "重型轧机",
+      "name": "重型辊轧机",
       "mod": "GTNL",
       "cat": "metal",
       "kind": "multi",
@@ -11179,7 +11179,7 @@
     },
     {
       "id": "gt292_19008",
-      "name": "丝线之歌",
+      "name": "丝之歌",
       "mod": "TST",
       "cat": "basic",
       "kind": "multi",
@@ -11239,7 +11239,7 @@
     },
     {
       "id": "gt292_21045",
-      "name": "大型线材轧机",
+      "name": "大型线材工厂",
       "mod": "GTNL",
       "cat": "basic",
       "kind": "multi",
@@ -11295,7 +11295,7 @@
     },
     {
       "id": "gt292_21054",
-      "name": "大型组装机",
+      "name": "大型组装厂",
       "mod": "GTNL",
       "cat": "circuit",
       "kind": "multi",
@@ -11351,7 +11351,7 @@
     },
     {
       "id": "gt292_21120",
-      "name": "蒸汽制造厂",
+      "name": "蒸汽制造商",
       "mod": "GTNL",
       "cat": "circuit",
       "kind": "multi",
@@ -11451,7 +11451,7 @@
     },
     {
       "id": "gt292_31041",
-      "name": "蒸汽研磨厂",
+      "name": "大型蒸汽研磨机",
       "mod": "GTNH",
       "cat": "basic",
       "kind": "multi",
@@ -11535,7 +11535,7 @@
     },
     {
       "id": "gt292_19037",
-      "name": "赫菲斯托斯工坊",
+      "name": "赫菲斯托斯的工坊",
       "mod": "TST",
       "cat": "metal",
       "kind": "multi",
@@ -11596,7 +11596,7 @@
     },
     {
       "id": "gt292_21015",
-      "name": "大型蒸汽合金冶炼炉",
+      "name": "大型蒸汽合金炉",
       "mod": "GTNL",
       "cat": "metal",
       "kind": "multi",
@@ -11748,7 +11748,7 @@
     },
     {
       "id": "gt292_19031",
-      "name": "真空过滤提取器",
+      "name": "真空抽滤器",
       "mod": "TST",
       "cat": "chem",
       "kind": "multi",
@@ -11809,7 +11809,7 @@
     },
     {
       "id": "gt292_21073",
-      "name": "大型蒸馏厂",
+      "name": "大型分馏蒸馏厂",
       "mod": "GTNL",
       "cat": "chem",
       "kind": "multi",
@@ -11921,7 +11921,7 @@
     },
     {
       "id": "gt292_21152",
-      "name": "纳米电路装配工厂",
+      "name": "纳米蜂群电路组装厂",
       "mod": "GTNL",
       "cat": "circuit",
       "kind": "multi",
@@ -11981,7 +11981,7 @@
     },
     {
       "id": "gt292_15517",
-      "name": "放热高炉",
+      "name": "放热壁炉",
       "mod": "GTNH",
       "cat": "metal",
       "kind": "multi",
@@ -12041,7 +12041,7 @@
     },
     {
       "id": "gt292_19068",
-      "name": "炽焰高炉",
+      "name": "熯焱高炉",
       "mod": "TST",
       "cat": "metal",
       "kind": "multi",
@@ -12157,7 +12157,7 @@
     },
     {
       "id": "gt292_15540",
-      "name": "工业切割厂",
+      "name": "工业切割机",
       "mod": "GTNH",
       "cat": "metal",
       "kind": "multi",
@@ -12394,7 +12394,7 @@
     },
     {
       "id": "large_combustion_engine",
-      "name": "大型内燃机 (LCE)",
+      "name": "大型内燃引擎 (LCE)",
       "mod": "GTNH",
       "cat": "power",
       "kind": "multi",
@@ -12421,7 +12421,7 @@
         "piston_ev": 2,
         "bat_ev": 2
       },
-      "desc": "EV 大型内燃机 (LCE)，稳定钛外壳 + 钢齿轮箱 + 钛管道",
+      "desc": "EV 大型内燃引擎 (LCE)，稳定钛外壳 + 钢齿轮箱 + 钛管道",
       "legacyCost": {
         "casing_stable_titanium": 4,
         "titanium_plate": 20,
@@ -12575,7 +12575,7 @@
     },
     {
       "id": "steam_oven",
-      "name": "蒸汽烘炉 (Steam Hearth)",
+      "name": "蒸汽壁炉",
       "mod": "GTNH",
       "cat": "basic",
       "kind": "multi",
@@ -12599,7 +12599,7 @@
     },
     {
       "id": "steam_squasher",
-      "name": "蒸汽压缩机 (Steam Squasher)",
+      "name": "大型蒸汽压缩机",
       "mod": "GTNH",
       "cat": "basic",
       "kind": "multi",
@@ -12623,7 +12623,7 @@
     },
     {
       "id": "steam_purifier",
-      "name": "蒸汽洗矿机 (Steam Purifier)",
+      "name": "大型蒸汽洗矿厂",
       "mod": "GTNH",
       "cat": "basic",
       "kind": "multi",
@@ -13194,7 +13194,7 @@
     },
     {
       "id": "r_alloy_red",
-      "name": "冶炼红石合金",
+      "name": "冶炼红色合金",
       "line": "steam",
       "machines": [
         "steam_furnace",
@@ -13221,7 +13221,7 @@
     },
     {
       "id": "r_alloy_cuproni",
-      "name": "铜镍线圈合金",
+      "name": "白铜线圈合金",
       "line": "metal",
       "machines": [
         "steam_furnace",
@@ -13365,7 +13365,7 @@
     },
     {
       "id": "r_steel_ebf",
-      "name": "电高炉富氧炼钢",
+      "name": "工业高炉富氧炼钢",
       "line": "metal",
       "machines": [
         "ebf",
@@ -13537,7 +13537,7 @@
     },
     {
       "id": "r_kanthal_ebf",
-      "name": "铁铬铝线圈合金",
+      "name": "坎塔尔合金线圈合金",
       "line": "metal",
       "machines": [
         "ebf",
@@ -13562,7 +13562,7 @@
     },
     {
       "id": "r_stainless_ebf",
-      "name": "电高炉冶炼不锈钢",
+      "name": "工业高炉冶炼不锈钢",
       "line": "metal",
       "machines": [
         "ebf",
@@ -13667,7 +13667,7 @@
     },
     {
       "id": "r_mg_init",
-      "name": "浓盐卤电解分离镁与氯",
+      "name": "卤水电解分离镁与氯",
       "line": "chem",
       "machines": [
         "electrolyzer",
@@ -14591,7 +14591,7 @@
     },
     {
       "id": "r_alloy_osmiridium",
-      "name": "熔炼锇铱合金",
+      "name": "熔炼铱锇合金",
       "line": "plat",
       "machines": [
         "ebf",
@@ -15046,7 +15046,7 @@
     },
     {
       "id": "r_fus_neutronium",
-      "name": "[聚变Mk3] 合成中子素与硅岩燃料 Mk3",
+      "name": "[聚变Mk3] 合成中子与硅岩燃料 Mk3",
       "line": "fusion",
       "machines": [
         "fusion_reactor",
@@ -15616,7 +15616,7 @@
     },
     {
       "id": "r_dtpf_hypo_inf",
-      "name": "[DTPF] 锻造海波金/无尽/超维度金属",
+      "name": "[DTPF] 锻造海珀珍/无尽/超时空金属",
       "line": "endgame",
       "machines": [
         "dtpf",
@@ -15663,7 +15663,7 @@
     },
     {
       "id": "r_dtpf_spacetime",
-      "name": "[DTPF] 催发时空流体与希拉本",
+      "name": "[DTPF] 催发时空流体与调律源金",
       "line": "endgame",
       "machines": [
         "dtpf",
@@ -15705,7 +15705,7 @@
     },
     {
       "id": "r_godforge_shard",
-      "name": "[神之锻炉] 充能/转化产出引力子碎片与QGP",
+      "name": "[诸神之锻炉] 充能/转化产出引力子碎片与QGP",
       "line": "endgame",
       "machines": [
         "godforge"
@@ -15726,7 +15726,7 @@
     },
     {
       "id": "r_godforge_mag",
-      "name": "[神之锻炉 END] 异物质化器：磁物质 (Magmatter)",
+      "name": "[诸神之锻炉 END] 异物质化器：磁物质 (Magmatter)",
       "line": "endgame",
       "machines": [
         "godforge"
@@ -15877,7 +15877,7 @@
     },
     {
       "id": "r_sg_parts",
-      "name": "总装星门符文扣与超维度框架",
+      "name": "总装星门导标与超维度框架",
       "line": "stargate",
       "machines": [
         "stargate_bay",
@@ -16932,7 +16932,7 @@
     },
     {
       "id": "r_wire_red_alloy",
-      "name": "拉制红石合金导线",
+      "name": "拉制红色合金导线",
       "line": "metal",
       "machines": [
         "steam_compressor",
@@ -16962,7 +16962,7 @@
     },
     {
       "id": "r_wire_cuproni",
-      "name": "拉制铜镍发热丝",
+      "name": "拉制白铜发热丝",
       "line": "metal",
       "machines": [
         "wiremill",
@@ -16989,7 +16989,7 @@
     },
     {
       "id": "r_wire_kanthal",
-      "name": "拉制铁铬铝发热丝",
+      "name": "拉制坎塔尔合金发热丝",
       "line": "metal",
       "machines": [
         "wiremill",
@@ -18992,7 +18992,7 @@
     },
     {
       "id": "r_pyro_gas",
-      "name": "原木热解 · 木煤气",
+      "name": "原木热解 · 木炭气",
       "line": "petro",
       "machines": [
         "pyro_oven"
@@ -19056,7 +19056,7 @@
     },
     {
       "id": "r_wood_gas_sep",
-      "name": "木煤气分离",
+      "name": "木炭气分离",
       "line": "petro",
       "machines": [
         "centrifuge",
@@ -19683,7 +19683,7 @@
         "red_alloy_rod": 2
       },
       "die": "Extruder Shape (Rod)",
-      "name": "红石合金 → 红石合金杆"
+      "name": "红色合金 → 红色合金杆"
     },
     {
       "id": "pack_0916e9752623ff",
@@ -19881,7 +19881,7 @@
         "cupronickel_dense": 1
       },
       "circuit": 9,
-      "name": "铜镍合金板 → 铜镍合金致密板"
+      "name": "白铜板 → 白铜致密板"
     },
     {
       "id": "pack_1011e4e358a66e",
@@ -19981,7 +19981,7 @@
         "dust_copper": 1,
         "dust_nickel": 1
       },
-      "name": "铜镍合金粉 → 铜粉 / 镍粉"
+      "name": "白铜粉 → 铜粉 / 镍粉"
     },
     {
       "id": "pack_180c163c934548",
@@ -20175,7 +20175,7 @@
         "cupronickel_double_plate": 1
       },
       "circuit": 2,
-      "name": "铜镍合金 → 铜镍合金双层板"
+      "name": "白铜 → 白铜双层板"
     },
     {
       "id": "pack_20404f662b25dd",
@@ -20198,7 +20198,7 @@
         "red_alloy_wire": 2
       },
       "die": "Extruder Shape (Wire)",
-      "name": "红石合金 → 红石合金导线"
+      "name": "红色合金 → 红色合金导线"
     },
     {
       "id": "pack_205b0a97ceb741",
@@ -20224,7 +20224,7 @@
         "cupronickel_wire": 2
       },
       "circuit": 1,
-      "name": "铜镍合金 → 铜镍发热丝"
+      "name": "白铜 → 白铜发热丝"
     },
     {
       "id": "pack_2264fdbfc2cd04",
@@ -20247,7 +20247,7 @@
         "kanthal_wire": 2
       },
       "die": "Extruder Shape (Wire)",
-      "name": "铁铬铝合金 → 铁铬铝发热丝"
+      "name": "坎塔尔合金 → 坎塔尔合金发热丝"
     },
     {
       "id": "pack_2345f703831871",
@@ -20317,7 +20317,7 @@
         "ethylene": 60
       },
       "circuit": 2,
-      "name": "木煤气 → 乙烯"
+      "name": "木炭气 → 乙烯"
     },
     {
       "id": "pack_27f87ce4512940",
@@ -20363,7 +20363,7 @@
         "cupronickel_dense": 1
       },
       "circuit": 9,
-      "name": "铜镍合金 → 铜镍合金致密板"
+      "name": "白铜 → 白铜致密板"
     },
     {
       "id": "pack_2cb6f91c7ea8ec",
@@ -21094,7 +21094,7 @@
         "kanthal_wire": 2
       },
       "circuit": 1,
-      "name": "铁铬铝合金 → 铁铬铝发热丝"
+      "name": "坎塔尔合金 → 坎塔尔合金发热丝"
     },
     {
       "id": "pack_518dc9d68658fd",
@@ -21166,7 +21166,7 @@
         "cupronickel_frame": 1
       },
       "circuit": 4,
-      "name": "铜镍合金杆 → 铜镍合金框架"
+      "name": "白铜杆 → 白铜框架"
     },
     {
       "id": "pack_52f3c8a4934714",
@@ -21236,7 +21236,7 @@
         "cupronickel_double_plate": 1
       },
       "circuit": 2,
-      "name": "铜镍合金板 → 铜镍合金双层板"
+      "name": "白铜板 → 白铜双层板"
     },
     {
       "id": "pack_5581aba870f4c5",
@@ -21458,7 +21458,7 @@
         "cupronickel_wire": 2
       },
       "die": "Extruder Shape (Wire)",
-      "name": "铜镍合金 → 铜镍发热丝"
+      "name": "白铜 → 白铜发热丝"
     },
     {
       "id": "pack_5f2a1d199e60b8",
@@ -21508,7 +21508,7 @@
         "red_alloy_wire": 1
       },
       "circuit": 1,
-      "name": "红石合金杆 → 红石合金导线"
+      "name": "红色合金杆 → 红色合金导线"
     },
     {
       "id": "pack_61042fb41cfd64",
@@ -21608,7 +21608,7 @@
         "cupronickel_rod": 2
       },
       "die": "Extruder Shape (Rod)",
-      "name": "铜镍合金 → 铜镍合金杆"
+      "name": "白铜 → 白铜杆"
     },
     {
       "id": "pack_66e85309986303",
@@ -22122,7 +22122,7 @@
         "kanthal_rod": 2
       },
       "die": "Extruder Shape (Rod)",
-      "name": "铁铬铝合金 → 铁铬铝合金杆"
+      "name": "坎塔尔合金 → 坎塔尔合金杆"
     },
     {
       "id": "pack_7a7ef687ab5cca",
@@ -22217,7 +22217,7 @@
         "cupronickel_plate": 1
       },
       "die": "Extruder Shape (Plate)",
-      "name": "铜镍合金 → 铜镍合金板"
+      "name": "白铜 → 白铜板"
     },
     {
       "id": "pack_7f5419926e3a1b",
@@ -22290,7 +22290,7 @@
         "red_alloy_wire": 2
       },
       "circuit": 1,
-      "name": "红石合金 → 红石合金导线"
+      "name": "红色合金 → 红色合金导线"
     },
     {
       "id": "pack_81bc65d4084a3a",
@@ -22433,7 +22433,7 @@
         "hydrogen": 60
       },
       "circuit": 5,
-      "name": "木煤气 → 氢气"
+      "name": "木炭气 → 氢气"
     },
     {
       "id": "pack_908e61c818da82",
@@ -22681,7 +22681,7 @@
       "out": {
         "cupronickel_dust": 9
       },
-      "name": "铜镍合金致密板 → 铜镍合金粉"
+      "name": "白铜致密板 → 白铜粉"
     },
     {
       "id": "pack_9c87dd8f43535b",
@@ -22707,7 +22707,7 @@
         "kanthal_wire": 1
       },
       "circuit": 1,
-      "name": "铁铬铝合金杆 → 铁铬铝发热丝"
+      "name": "坎塔尔合金杆 → 坎塔尔合金发热丝"
     },
     {
       "id": "pack_9cd62d21242814",
@@ -22831,7 +22831,7 @@
       "out": {
         "cupronickel_dust": 1
       },
-      "name": "铜镍合金 → 铜镍合金粉"
+      "name": "白铜 → 白铜粉"
     },
     {
       "id": "pack_a27a148ce53da3",
@@ -23119,7 +23119,7 @@
       "out": {
         "cupronickel_dust": 2
       },
-      "name": "铜镍合金双层板 → 铜镍合金粉"
+      "name": "白铜双层板 → 白铜粉"
     },
     {
       "id": "pack_adcbddd1fe25b2",
@@ -23436,7 +23436,7 @@
       "out": {
         "cupronickel_dust": 1
       },
-      "name": "铜镍合金板 → 铜镍合金粉"
+      "name": "白铜板 → 白铜粉"
     },
     {
       "id": "pack_b9dbe6be976417",
@@ -24120,7 +24120,7 @@
       "out": {
         "cupronickel_plate": 2
       },
-      "name": "铜镍合金 → 铜镍合金板"
+      "name": "白铜 → 白铜板"
     },
     {
       "id": "pack_d57ad3573700ec",
@@ -24244,7 +24244,7 @@
       "out": {
         "cupronickel_dust": 2
       },
-      "name": "铜镍合金框架 → 铜镍合金粉"
+      "name": "白铜框架 → 白铜粉"
     },
     {
       "id": "pack_e2294f1989f3ae",
@@ -24754,7 +24754,7 @@
         "cupronickel_wire": 1
       },
       "circuit": 1,
-      "name": "铜镍合金杆 → 铜镍发热丝"
+      "name": "白铜杆 → 白铜发热丝"
     },
     {
       "id": "pack_f7b92e6d457e0f",
@@ -24850,7 +24850,7 @@
         "cupronickel_plate": 1
       },
       "circuit": 1,
-      "name": "铜镍合金 → 铜镍合金板"
+      "name": "白铜 → 白铜板"
     },
     {
       "id": "pack_fdb535d3d0e185",
@@ -24976,7 +24976,7 @@
     },
     {
       "id": "p16_b66cabf241931e",
-      "name": "铜粉 / 镍粉 → 铜镍合金粉",
+      "name": "铜粉 / 镍粉 → 白铜粉",
       "line": "chem",
       "machines": [
         "industrial_mixer",
@@ -25116,7 +25116,7 @@
     },
     {
       "id": "p16_7532a056b581be",
-      "name": "原木 → 木炭 / 木煤气",
+      "name": "原木 → 木炭 / 木炭气",
       "line": "petro",
       "machines": [
         "pyro_oven"
@@ -25138,7 +25138,7 @@
     },
     {
       "id": "p16_1db1270c7de55a",
-      "name": "原木 / 氮气 → 木炭 / 木煤气",
+      "name": "原木 / 氮气 → 木炭 / 木炭气",
       "line": "petro",
       "machines": [
         "pyro_oven"
@@ -26175,7 +26175,7 @@
     },
     {
       "id": "p18_stellar_catalyst",
-      "name": "星辰锻造 · 等离子凝聚星体催化剂",
+      "name": "恒星锻炉 · 等离子凝聚星体催化剂",
       "line": "endgame",
       "machines": [
         "dtpf",
@@ -26273,7 +26273,7 @@
     },
     {
       "id": "p19_coil_cupronickel",
-      "name": "组装铜镍合金线圈方块 (1800K)",
+      "name": "组装白铜线圈方块 (1800K)",
       "line": "metal",
       "machines": [
         "assembler",
@@ -26297,7 +26297,7 @@
     },
     {
       "id": "p19_coil_kanthal",
-      "name": "组装铁铬铝合金线圈方块 (2700K)",
+      "name": "组装坎塔尔合金线圈方块 (2700K)",
       "line": "metal",
       "machines": [
         "assembler",
@@ -27298,7 +27298,7 @@
     },
     {
       "id": "p21_coil_hssg",
-      "name": "HSS-G 线圈装配",
+      "name": "高速钢-G 线圈装配",
       "machines": [
         "assembler",
         "gt292_21054",
@@ -27321,7 +27321,7 @@
     },
     {
       "id": "p21_coil_hsss",
-      "name": "HSS-S 线圈装配",
+      "name": "高速钢-S 线圈装配",
       "machines": [
         "assembler",
         "gt292_21054",
@@ -27392,7 +27392,7 @@
     },
     {
       "id": "p21_coil_trinium",
-      "name": "凯金线圈装配",
+      "name": "三元金属线圈装配",
       "machines": [
         "assline",
         "gtnl_grand_assline",
@@ -27416,7 +27416,7 @@
     },
     {
       "id": "p21_coil_electrumflux",
-      "name": "通量琥珀金线圈装配",
+      "name": "通流琥珀金线圈装配",
       "machines": [
         "assline",
         "gtnl_grand_assline",
@@ -27440,7 +27440,7 @@
     },
     {
       "id": "p21_coil_awakened",
-      "name": "觉醒龙线圈装配",
+      "name": "觉醒龙锭线圈装配",
       "machines": [
         "assline",
         "gtnl_grand_assline",
@@ -27488,7 +27488,7 @@
     },
     {
       "id": "p21_coil_hypogen",
-      "name": "海波金线圈装配",
+      "name": "海珀珍线圈装配",
       "machines": [
         "assline",
         "gtnl_grand_assline",
@@ -29015,7 +29015,7 @@
     },
     {
       "id": "p21_casing_neutronium",
-      "name": "中子素稳定机械方块装配",
+      "name": "中子稳定机械方块装配",
       "machines": [
         "assline",
         "gtnl_grand_assline",
@@ -29735,7 +29735,7 @@
     },
     {
       "id": "r_gen_gas_wood",
-      "name": "木煤气燃气发电",
+      "name": "木炭气燃气发电",
       "line": "power",
       "machines": [
         "gas_turbine"
@@ -30283,7 +30283,7 @@
     },
     {
       "id": "r_p2p_eu",
-      "name": "AE2 能源 P2P 节点",
+      "name": "P2P通道 - EU",
       "line": "power",
       "machines": [
         "assembler",
@@ -30657,7 +30657,7 @@
     },
     {
       "id": "r_ae_fluix_cable",
-      "name": "福鲁伊克斯玻璃电缆",
+      "name": "ME玻璃线缆",
       "line": "part",
       "machines": [
         "assembler",
@@ -30678,7 +30678,7 @@
     },
     {
       "id": "r_ae_proc_logic",
-      "name": "压印 ME 逻辑处理器",
+      "name": "压印 逻辑处理器",
       "line": "circuit",
       "machines": [
         "circuit_assembler",
@@ -30701,7 +30701,7 @@
     },
     {
       "id": "r_ae_proc_calc",
-      "name": "压印 ME 运算处理器",
+      "name": "压印 运算处理器",
       "line": "circuit",
       "machines": [
         "circuit_assembler",
@@ -30724,7 +30724,7 @@
     },
     {
       "id": "r_ae_proc_eng",
-      "name": "压印 ME 工程处理器",
+      "name": "压印 工程处理器",
       "line": "circuit",
       "machines": [
         "circuit_assembler",
@@ -30748,7 +30748,7 @@
     },
     {
       "id": "r_ae_crafting_unit",
-      "name": "组装合成单元 (Crafting Unit)",
+      "name": "组装合成单元",
       "line": "part",
       "machines": [
         "assembler",
@@ -30772,7 +30772,7 @@
     },
     {
       "id": "r_ae_storage_cell",
-      "name": "组装 ME 存储组件核心",
+      "name": "组装 ME存储组件",
       "line": "part",
       "machines": [
         "assembler",
@@ -30798,13 +30798,13 @@
   "coils": [
     {
       "tier": 0,
-      "name": "铜镍线圈 (1800K)",
+      "name": "白铜线圈 (1800K)",
       "bonusSpeed": 1,
       "cost": {}
     },
     {
       "tier": 1,
-      "name": "铁铬铝线圈 (2700K)",
+      "name": "坎塔尔合金线圈 (2700K)",
       "bonusSpeed": 1.15,
       "cost": {
         "coil_kanthal": 16,
@@ -30813,7 +30813,7 @@
     },
     {
       "tier": 2,
-      "name": "镍铬线圈 (3600K)",
+      "name": "镍铬合金线圈 (3600K)",
       "bonusSpeed": 1.3,
       "cost": {
         "coil_nichrome": 16,
@@ -30822,7 +30822,7 @@
     },
     {
       "tier": 3,
-      "name": "TPV 线圈 (4500K)",
+      "name": "钛铂钒合金线圈 (4500K)",
       "bonusSpeed": 1.45,
       "cost": {
         "coil_tpv": 16,
@@ -30831,7 +30831,7 @@
     },
     {
       "tier": 4,
-      "name": "HSS-G 线圈 (5400K)",
+      "name": "高速钢-G线圈 (5400K)",
       "bonusSpeed": 1.65,
       "cost": {
         "coil_hssg": 16,
@@ -30840,7 +30840,7 @@
     },
     {
       "tier": 5,
-      "name": "HSS-S 线圈 (6300K)",
+      "name": "高速钢-S线圈 (6300K)",
       "bonusSpeed": 1.85,
       "cost": {
         "coil_hsss": 16,
@@ -30867,7 +30867,7 @@
     },
     {
       "tier": 8,
-      "name": "凯金线圈 (9901K)",
+      "name": "三元金属线圈 (9901K)",
       "bonusSpeed": 2.6,
       "cost": {
         "coil_trinium": 16,
@@ -30876,7 +30876,7 @@
     },
     {
       "tier": 9,
-      "name": "通量琥珀金线圈 (10800K)",
+      "name": "通流琥珀金线圈 (10800K)",
       "bonusSpeed": 2.9,
       "cost": {
         "coil_electrumflux": 16,
@@ -30885,7 +30885,7 @@
     },
     {
       "tier": 10,
-      "name": "觉醒龙线圈 (11700K)",
+      "name": "觉醒龙锭线圈 (11700K)",
       "bonusSpeed": 3.2,
       "cost": {
         "coil_awakened": 16,
@@ -30903,7 +30903,7 @@
     },
     {
       "tier": 12,
-      "name": "海波金线圈 (13500K)",
+      "name": "海珀珍线圈 (13500K)",
       "bonusSpeed": 4,
       "cost": {
         "coil_hypogen": 16,
@@ -30933,14 +30933,14 @@
       "code": "LV",
       "tier": 2,
       "name": "LV 电气化黎明",
-      "subtitle": "蒸汽涡轮、电池箱缓存、LV 电路、电力高炉与双仓升压秘技"
+      "subtitle": "蒸汽涡轮、电池箱缓存、LV 电路、工业高炉与双仓升压秘技"
     },
     {
       "id": "ch_mv",
       "code": "MV",
       "tier": 3,
       "name": "MV 铝业与线圈",
-      "subtitle": "双 LV 仓炼铝、铁铬铝线圈(2700K)、真空冷冻机与内燃发电"
+      "subtitle": "双 LV 仓炼铝、坎塔尔合金线圈(2700K)、真空冷冻机与内燃发电"
     },
     {
       "id": "ch_hv",
@@ -30954,7 +30954,7 @@
       "code": "EV",
       "tier": 5,
       "name": "EV 提钛闭环与铂起点",
-      "subtitle": "氯化法提钛、大型内燃机、AE2 能源 P2P 跨区传电与并行核心"
+      "subtitle": "氯化法提钛、大型内燃引擎、AE2 能源 P2P 跨区传电与并行核心"
     },
     {
       "id": "ch_iv",
@@ -30975,14 +30975,14 @@
       "code": "UV-UHV",
       "tier": 9,
       "name": "UV-UHV 太空电梯与纳米",
-      "subtitle": "太空电梯、纳米锻炉、16384A–65536A 极限激光仓、中子素与拉多克斯"
+      "subtitle": "太空电梯、纳米锻炉、16384A–65536A 极限激光仓、中子与拉多克斯"
     },
     {
       "id": "ch_uev_uiv",
       "code": "UEV-UIV",
       "tier": 11,
       "name": "UEV-UIV 超维度与神炉",
-      "subtitle": "DTPF、无线能源仓全面解锁、人造恒星、戴森球与神之锻炉"
+      "subtitle": "DTPF、无线能源仓全面解锁、人造恒星、戴森球与诸神之锻炉"
     },
     {
       "id": "ch_endgame",
@@ -31034,8 +31034,8 @@
       "ch": "ch_steam",
       "tier": 0,
       "title": "青铜机械时代",
-      "desc": "3 铜 + 1 锡 = 4 青铜。欢迎来到充满锻锤声与蒸汽嘶鸣的青铜时代！现在把手搓的蒸汽合金熔炉立起来，准备迎接成吨的青铜板与齿轮。",
-      "tip": "点击蒸汽合金熔炉详情页可随时切换「冶炼青铜 / 精炼锻铁 / 硫化橡胶 / 红石合金」等配方。",
+      "desc": "3 铜 + 1 锡 = 4 青铜。欢迎来到充满锻锤声与蒸汽嘶鸣的青铜时代！现在把手搓的蒸汽合金炉立起来，准备迎接成吨的青铜板与齿轮。",
+      "tip": "点击蒸汽合金炉详情页可随时切换「冶炼青铜 / 精炼锻铁 / 硫化橡胶 / 红色合金」等配方。",
       "deps": [
         "q_st_coke"
       ],
@@ -31058,7 +31058,7 @@
       "ch": "ch_steam",
       "tier": 0,
       "title": "锻铁与硫化橡胶",
-      "desc": "想迈向电力时代？绝缘橡胶和锻铁是第一道门槛。从杂交农田收获粘菌，磨成生橡胶粉后再与硫磺在蒸汽合金熔炉中硫化。",
+      "desc": "想迈向电力时代？绝缘橡胶和锻铁是第一道门槛。从杂交农田收获粘菌，磨成生橡胶粉后再与硫磺在蒸汽合金炉中硫化。",
       "tip": "锻铁用铁锭回炉精炼获得；它能让砖高炉 (BBF) 的炼钢速度大幅提升。",
       "deps": [
         "q_st_bronze"
@@ -31082,8 +31082,8 @@
       "ch": "ch_steam",
       "tier": 0,
       "title": "GTNH 蒸汽多方块 (8x 并行)",
-      "desc": "还在摆一排单方块蒸汽机？GTNH 原版自带的蒸汽多方块（蒸汽研磨厂 / 蒸汽烘炉 / 蒸汽压缩机 / 蒸汽洗矿机 / 蒸汽分离机 / 蒸汽锻造锤）造价非常便宜，直接提供 8 并行、125% 速与 62.5% 耗汽！",
-      "tip": "先立起蒸汽研磨厂与蒸汽烘炉，就能用极低的青铜/钢成本轻松告别手动慢吞吞处理矿石。",
+      "desc": "还在摆一排单方块蒸汽机？GTNH 原版自带的蒸汽多方块（大型蒸汽研磨机 / 蒸汽壁炉 / 大型蒸汽压缩机 / 大型蒸汽洗矿厂 / 大型蒸汽离心机 / 大型蒸汽锻造锤）造价非常便宜，直接提供 8 并行、125% 速与 62.5% 耗汽！",
+      "tip": "先立起大型蒸汽研磨机与蒸汽壁炉，就能用极低的青铜/钢成本轻松告别手动慢吞吞处理矿石。",
       "deps": [
         "q_st_rubber"
       ],
@@ -31321,7 +31321,7 @@
       "ch": "ch_lv",
       "tier": 2,
       "title": "LV 电子电路量产",
-      "desc": "电路组装机是整个 GTNH 中陪你最久的台面之一。把真空管、红石合金线与钢板源源不断送进去，让 LV 基础电路实现流水线自由！",
+      "desc": "电路组装机是整个 GTNH 中陪你最久的台面之一。把真空管、红色合金线与钢板源源不断送进去，让 LV 基础电路实现流水线自由！",
       "tip": "记得在机器设置页打开「接入 ME」开关，以后 AE2 缺电路时就能自动调度这些机器补料。",
       "deps": [
         "q_lv_machines"
@@ -31345,7 +31345,7 @@
       "tier": 2,
       "title": "精密组装机与基础仓室",
       "desc": "多方块时代的灵魂机器——精密组装机！它不仅能用更省料的方式制造马达/活塞，更是合成 LV 能源仓、维护仓、输入/输出总线仓与耐热机械方块的前提。",
-      "tip": "做多方块能源仓时记得多预留 1 个：待会搭电力高炉 (EBF) 就要靠「双 LV 能源仓」上演经典跨级炼铝！",
+      "tip": "做多方块能源仓时记得多预留 1 个：待会搭工业高炉 (EBF) 就要靠「双 LV 能源仓」上演经典跨级炼铝！",
       "deps": [
         "q_lv_circ"
       ],
@@ -31368,7 +31368,7 @@
       "ch": "ch_lv",
       "tier": 2,
       "title": "电解水与工业气体储备",
-      "desc": "电力高炉烧铝需要氧气？化工合成需要氢气？一台 LV 工业电解机把水劈成氢氧，这就是 GTNH 浩瀚化学工业线的第一滴水。",
+      "desc": "工业高炉烧铝需要氧气？化工合成需要氢气？一台 LV 工业电解机把水劈成氢氧，这就是 GTNH 浩瀚化学工业线的第一滴水。",
       "tip": "给流体设好库存上限或适当开启溢出销毁，避免氧气爆仓卡住氢气产线！",
       "deps": [
         "q_lv_circ"
@@ -31414,8 +31414,8 @@
       "id": "q_lv_ebf",
       "ch": "ch_lv",
       "tier": 2,
-      "title": "矗立吧。电力高炉 (EBF)",
-      "desc": "GTNH 最具仪式感的里程碑！用耐热机械方块、16 块铜镍线圈以及 2 个 LV 能源仓立起第一座电力高炉。注意维护仓状态，低维护度会影响速度与能耗。",
+      "title": "矗立吧。工业高炉 (EBF)",
+      "desc": "GTNH 最具仪式感的里程碑！用耐热机械方块、16 块白铜线圈以及 2 个 LV 能源仓立起第一座工业高炉。注意维护仓状态，低维护度会影响速度与能耗。",
       "tip": "为什么 EBF 造价默认带 2× LV 能源仓？往下看——这就是大名鼎鼎的「双仓升压」机制！",
       "deps": [
         "q_lv_pe",
@@ -31439,7 +31439,7 @@
       "ch": "ch_lv",
       "tier": 2,
       "title": "双仓升压秘技：2× LV = 1A MV！",
-      "desc": "每个标准能源仓最多接入 2A 电流；当你为多方块安装 2 个同电压能源仓 (2×2A = 4A)，总功率正好等于高一级电压的 1A (4×32 = 128 EU/t)！因此 LV 电力高炉装双 LV 能源仓即可直接熔炼 MV 铝锭！",
+      "desc": "每个标准能源仓最多接入 2A 电流；当你为多方块安装 2 个同电压能源仓 (2×2A = 4A)，总功率正好等于高一级电压的 1A (4×32 = 128 EU/t)！因此 LV 工业高炉装双 LV 能源仓即可直接熔炼 MV 铝锭！",
       "tip": "打开任意用电多方块详情页，点击「加装双能源仓 (4A)」即可体验；UEV+ 接入无线能源仓后无需双仓。",
       "deps": [
         "q_lv_ebf"
@@ -31487,7 +31487,7 @@
       "ch": "ch_mv",
       "tier": 3,
       "title": "MV 门槛：铝与硅的诞生",
-      "desc": "用双 LV 能源仓的电力高炉（120 EU/t）烧出第一批铝锭与硅锭！记得把热气腾腾的铝锭和基础硅片准备好，MV 机器外壳和集成电路都在等着你。",
+      "desc": "用双 LV 能源仓的工业高炉（120 EU/t）烧出第一批铝锭与硅锭！记得把热气腾腾的铝锭和基础硅片准备好，MV 机器外壳和集成电路都在等着你。",
       "tip": "如果 EBF 提示供电不足，检查蒸汽涡轮/燃气轮机发电量，或给 EBF 升级本地电池箱撑过启动峰值。",
       "deps": [
         "q_lv_ebf",
@@ -31533,9 +31533,9 @@
       "id": "q_mv_coil",
       "ch": "ch_mv",
       "tier": 3,
-      "title": "升温至 2700K：铁铬铝线圈",
-      "desc": "1800K 的铜镍线圈很快就要力不从心了。将电力高炉的 16 块线圈升级为铁铬铝 (Kanthal) 2700K，不仅解锁更多高熔点金属，还能白拿 +15% 高炉速度加成！",
-      "tip": "在顶部或机器面板的线圈升级栏即可全局一键更换线圈，别忘了先备齐 16 块铁铬铝线圈。",
+      "title": "升温至 2700K：坎塔尔合金线圈",
+      "desc": "1800K 的白铜线圈很快就要力不从心了。将工业高炉的 16 块线圈升级为坎塔尔合金 (Kanthal) 2700K，不仅解锁更多高熔点金属，还能白拿 +15% 高炉速度加成！",
+      "tip": "在顶部或机器面板的线圈升级栏即可全局一键更换线圈，别忘了先备齐 16 块坎塔尔合金线圈。",
       "deps": [
         "q_mv_circ"
       ],
@@ -31832,7 +31832,7 @@
       "ch": "ch_hv",
       "tier": 4,
       "title": "HV 工业多方块群 (8x–12x)",
-      "desc": "工业研磨、工业洗矿、工业离心、工业电解、工业合金炉、工业线材轧机、工业锻造锤、工业切割厂……HV 是彻底淘汰单方块的爽快大扩建时期！",
+      "desc": "工业研磨、工业洗矿、工业离心、工业电解、工业合金炉、工业线缆机、工业锻造锤、工业切割厂……HV 是彻底淘汰单方块的爽快大扩建时期！",
       "tip": "这些工业多方块均配备 HV 能源仓，且支持升级「仓口 Lv.1/Lv.2」获得额外并行与速度加成。",
       "deps": [
         "q_hv_circ"
@@ -31902,7 +31902,7 @@
       "ch": "ch_hv",
       "tier": 4,
       "title": "迈向钛合金与 AE2：EV 能源仓",
-      "desc": "HV 圆满收官！下一站 EV 是 GTNH 最令人振奋的质变点：氯化法提钛、大型内燃机，以及彻底改变后半生游戏的 Applied Energistics 2 能源 P2P 网络！",
+      "desc": "HV 圆满收官！下一站 EV 是 GTNH 最令人振奋的质变点：氯化法提钛、大型内燃引擎，以及彻底改变后半生游戏的 Applied Energistics 2 能源 P2P 网络！",
       "tip": "准备一两套 3600K 镍铬线圈以防高炉卡温，再多攒些金线与钛粉。",
       "deps": [
         "q_hv_ind_hv",
@@ -31945,8 +31945,8 @@
       "id": "q_ev_lce",
       "ch": "ch_ev",
       "tier": 5,
-      "title": "大型内燃机 (LCE) 轰鸣上线",
-      "desc": "HV 的涡轮已经不够看了？24 块稳定钛外壳打造的大型内燃机 (LCE) 烧柴油/高辛烷汽油轰出汹涌澎湃的 EV 电力！",
+      "title": "大型内燃引擎 (LCE) 轰鸣上线",
+      "desc": "HV 的涡轮已经不够看了？24 块稳定钛外壳打造的大型内燃引擎 (LCE) 烧柴油/高辛烷汽油轰出汹涌澎湃的 EV 电力！",
       "tip": "给它配个本地电池箱再连上你的公共电池箱/未来 LSC，峰值功耗完全不用慌。",
       "deps": [
         "q_ev_ti"
@@ -31990,9 +31990,9 @@
       "id": "q_ev_p2p",
       "ch": "ch_ev",
       "tier": 5,
-      "title": "AE2 能源 P2P 节点：跨区传电！",
-      "desc": "EV 阶段正式开启 AE2 时代！采集赛特斯石英、合成福鲁伊克斯水晶与 ME 三大处理器，用 AE2 能源 P2P 节点把高压电力顺着 ME 光纤无距分发到全基地（原版 5% 税损，建议配合电池箱稳压）。",
-      "tip": "所有 AE2 升级（CPU / 并行 / 合成缓存 / ME 驱动器）现已全面采用原版赛特斯石英、福鲁伊克斯电缆、合成单元与 ME 存储组件！",
+      "title": "P2P通道 - EU：跨区传电！",
+      "desc": "EV 阶段正式开启 AE2 时代！采集赛特斯石英、合成福鲁伊克斯水晶与 ME 三大处理器，用 P2P通道 - EU把高压电力顺着 ME 光纤无距分发到全基地（原版 5% 税损，建议配合电池箱稳压）。",
+      "tip": "所有 AE2 升级（CPU / 并行 / 合成缓存 / ME 驱动器）现已全面采用原版赛特斯石英、ME玻璃线缆、合成单元与 ME 存储组件！",
       "deps": [
         "q_ev_ti"
       ],
@@ -32104,7 +32104,7 @@
       "tier": 5,
       "title": "向疯狂电压 IV 进发",
       "desc": "备好钨钢粉、IV 能源仓与足够的高阶 P2P 节点！在 IV 等待着你的是 GTNH 史上最著名的三大考验：钨钢冶金、铂系六金属与大装配线！",
-      "tip": "先在电高炉检查你的线圈是否足以熔炼钨钢，别让热钨钢卡在冷库外面。",
+      "tip": "先在工业高炉检查你的线圈是否足以熔炼钨钢，别让热钨钢卡在冷库外面。",
       "deps": [
         "q_ev_gtnl_ev"
       ],
@@ -32198,7 +32198,7 @@
       "ch": "ch_iv",
       "tier": 6,
       "title": "独居石稀土提炼 (Monazite)",
-      "desc": "搭建稀土蒸煮溶解线，啃下独居石矿泥这一硬骨头！最终产出的钐 (Samarium) 和强力钐磁铁是制造高级电机、聚变组件与激光仓的核心原料。",
+      "desc": "搭建煮解池，啃下独居石矿泥这一硬骨头！最终产出的钐 (Samarium) 和强力钐磁铁是制造高级电机、聚变组件与激光仓的核心原料。",
       "tip": "蒸煮线需要大量钨钢管道外壳与 IV 双能源仓，建议先预留两份 P2P 供电。",
       "deps": [
         "q_iv_wsteel"
@@ -32245,7 +32245,7 @@
       "tier": 6,
       "title": "大型燃气涡轮 (LGT) 高阶发电",
       "desc": "告别柴油时代，迈向钨钢涡轮壳体驱动的大型燃气涡轮 (LGT)！它与 LSC 组成 IV 期最可靠的储能发电黄金搭档。",
-      "tip": "若你偏爱核能/硅岩路线，再坚持一章就能开启聚变反应堆与 XL 等离子涡轮！",
+      "tip": "若你偏爱核能/硅岩路线，再坚持一章就能开启聚变反应堆与 特大等离子涡轮！",
       "deps": [
         "q_iv_lsc"
       ],
@@ -32267,8 +32267,8 @@
       "ch": "ch_iv",
       "tier": 6,
       "title": "升温至 7200K：硅岩线圈",
-      "desc": "经过 HSS-G / HSS-S 的铺垫，终于抵达 7200K 硅岩线圈！高炉速度直翻 2.1 倍，为核聚变和硅岩合金冶炼敞开大门。",
-      "tip": "别忘记中途在面板检查 HSS-G (5400K) 和 HSS-S (6300K) 的材料储备。",
+      "desc": "经过 高速钢-G / 高速钢-S 的铺垫，终于抵达 7200K 硅岩线圈！高炉速度直翻 2.1 倍，为核聚变和硅岩合金冶炼敞开大门。",
+      "tip": "别忘记中途在面板检查 高速钢-G (5400K) 和 高速钢-S (6300K) 的材料储备。",
       "deps": [
         "q_iv_platline"
       ],
@@ -32289,7 +32289,7 @@
       "ch": "ch_iv",
       "tier": 6,
       "title": "[GTNL] 巨型工业多方块结构替换",
-      "desc": "受够了 2 并行的老电高炉？使用「巨型工业高炉 / 寒冰冷冻机 / 复合蒸馏塔 / 化工复合体」一口气把主力工位升级成 64–128 并行的工业怪兽！",
+      "desc": "受够了 2 并行的老工业高炉？使用「巨型工业高炉 / 寒冰冷冻机 / 复合蒸馏塔 / 化工复合体」一口气把主力工位升级成 64–128 并行的工业怪兽！",
       "tip": "巨型替换结构均内置双 IV 能源仓与双 AE2 能源 P2P，可在机器面板点击「结构替换」原地无痛升级。",
       "deps": [
         "q_iv_coil"
@@ -32425,8 +32425,8 @@
       "id": "q_luv_fusion",
       "ch": "ch_luv_zpm",
       "tier": 7,
-      "title": "核聚变 Mk1 与 XL 等离子涡轮",
-      "desc": "点燃人类第一座可控核聚变反应堆！用 64 块聚变外壳、24 块聚变线圈和 1024A 激光靶仓合成氦等离子体与铕锭，再送进 XL 等离子涡轮爆发出惊人电力！",
+      "title": "核聚变 Mk1 与 特大等离子涡轮",
+      "desc": "点燃人类第一座可控核聚变反应堆！用 64 块聚变外壳、24 块聚变线圈和 1024A 激光靶仓合成氦等离子体与铕锭，再送进 特大等离子涡轮爆发出惊人电力！",
       "tip": "聚变堆非常渴电，启动前务必保证你的 LSC 存量充足且多条激光线就绪。",
       "deps": [
         "q_luv_naq",
@@ -32476,7 +32476,7 @@
       "ch": "ch_luv_zpm",
       "tier": 7,
       "title": "[GTNL/TST] 64x 搅拌/线材与分离",
-      "desc": "LuV 期解锁了 GTNL 巨型搅拌机、巨型线材轧机、精密组装机，以及 TST 的神圣分离器与丝线之歌！把它们全部纳入你的 ME 自动合成阵营吧。",
+      "desc": "LuV 期解锁了 GTNL 巨型搅拌机、特大线材轧机、精密组装机，以及 TST 的神圣分离器与丝线之歌！把它们全部纳入你的 ME 自动合成阵营吧。",
       "tip": "多台相同配方的机器同时开启 ME 接入时，AE2 会自动负载均衡协同并行！",
       "deps": [
         "q_luv_circ"
@@ -32572,7 +32572,7 @@
       "ch": "ch_luv_zpm",
       "tier": 8,
       "title": "升温至 9000K：硅岩合金线圈",
-      "desc": "从 7200K 硅岩迈向 9000K 硅岩合金线圈，为凯金 (9901K) 和终局超高温冶炼铺平道路。",
+      "desc": "从 7200K 硅岩迈向 9000K 硅岩合金线圈，为三元金属 (9901K) 和终局超高温冶炼铺平道路。",
       "tip": "顺便多攒一些钨钢/硅岩合金板材，UV 太空电梯胃口可不小。",
       "deps": [
         "q_zpm_pcb"
@@ -32616,7 +32616,7 @@
       "ch": "ch_uv_uhv",
       "tier": 9,
       "title": "轨道太空电梯：告别火箭！",
-      "desc": "终于不用再忍受一趟趟发火箭运矿的痛苦了！建起巍峨的轨道太空电梯，搭配 16384A UV 激光靶仓，256 并行直接把深空凯金矿与宇宙粉尘送进 ME！",
+      "desc": "终于不用再忍受一趟趟发火箭运矿的痛苦了！建起巍峨的轨道太空电梯，搭配 16384A UV 激光靶仓，256 并行直接把深空三元金属矿与宇宙粉尘送进 ME！",
       "tip": "太空电梯是进入 UV/UHV 终局资源的绝对动脉，请务必给予最高供电优先级。",
       "deps": [
         "q_zpm_pcb"
@@ -32639,7 +32639,7 @@
       "ch": "ch_uv_uhv",
       "tier": 9,
       "title": "纳米锻炉与金纳米虫",
-      "desc": "欢迎进入微观奇迹领域！用聚变外壳与中子素稳固外壳搭建纳米锻炉，孵化金纳米虫与三钛 (Tritanium) 合金。",
+      "desc": "欢迎进入微观奇迹领域！用聚变外壳与中子稳固外壳搭建纳米锻炉，孵化金纳米虫与三钛 (Tritanium) 合金。",
       "tip": "金纳米虫在后续纳米电路和时空锻炉里都是高频硬通货，提前多备点总没错。",
       "deps": [
         "q_uv_elev"
@@ -32685,8 +32685,8 @@
       "ch": "ch_uv_uhv",
       "tier": 9,
       "title": "UV 湿件超算与 16384A 激光仓",
-      "desc": "将镅与金纳米虫投入湿件超算流水线，量产 UV 电路与 16384A UV 激光靶仓。离全宇宙最令人震撼的中子素只有一步之遥！",
-      "tip": "顺便留意 [TST] 深度化学扭曲仪 (ICD 512x) 与 GTNL 坠星采矿场 (128x)，化工与采矿彻底解放。",
+      "desc": "将镅与金纳米虫投入湿件超算流水线，量产 UV 电路与 16384A UV 激光靶仓。离全宇宙最令人震撼的中子只有一步之遥！",
+      "tip": "顺便留意 [TST] 深度化学扭曲 (ICD 512x) 与 GTNL 坠星采矿场 (128x)，化工与采矿彻底解放。",
       "deps": [
         "q_uv_cfusion"
       ],
@@ -32706,7 +32706,7 @@
       "ch": "ch_uv_uhv",
       "tier": 9,
       "title": "[GTNL/TST] 坠星采矿场与巨型裂化",
-      "desc": "把小行星拽下来砸碎炼矿！GTNL 坠星采矿场与 TST 先进巨型石油裂化、巨型蒸煮器将所有中前期基础产能拉升至百倍以上。",
+      "desc": "把小行星拽下来砸碎炼矿！GTNL 坠星采矿场与 TST 进阶巨型石油裂化、巨型煮解池将所有中前期基础产能拉升至百倍以上。",
       "tip": "这些 128 并行巨构已配置 2× UV 激光靶仓，足以无缝过渡到 UHV 阶段。",
       "deps": [
         "q_uv_circ"
@@ -32728,8 +32728,8 @@
       "id": "q_uhv_neut",
       "ch": "ch_uv_uhv",
       "tier": 10,
-      "title": "UHV 中子素与拉多克斯 (Radox)",
-      "desc": "密度堪比中子星的中子素 (Neutronium) 与奇异有机流体拉多克斯 (Radox)！这是构建超维度机器和零点能电容库的绝对核心材料。",
+      "title": "UHV 中子与拉多克斯 (Radox)",
+      "desc": "密度堪比中子星的中子 (Neutronium) 与奇异有机流体拉多克斯 (Radox)！这是构建超维度机器和零点能电容库的绝对核心材料。",
       "tip": "UHV 是物理输电的最后辉煌时代，下一步我们就会迈入真正的无线能源纪元！",
       "deps": [
         "q_uv_circ"
@@ -32752,7 +32752,7 @@
       "ch": "ch_uv_uhv",
       "tier": 10,
       "title": "[GTNL] 超维硅岩发电阵列 (UHV)",
-      "desc": "硅岩发电的终极形态！使用中子素外壳、UHV 电池与 65536A UHV 激光靶仓组装超维硅岩发电阵列，填补 UHV 电压档位的发电空白。",
+      "desc": "硅岩发电的终极形态！使用中子外壳、UHV 电池与 65536A UHV 激光靶仓组装超维硅岩发电阵列，填补 UHV 电压档位的发电空白。",
       "tip": "发电量飙升的同时，别忘了在电网总览中检查蓄电量是否撑得住后续 DTPF 启动峰值。",
       "deps": [
         "q_uhv_neut"
@@ -32775,7 +32775,7 @@
       "ch": "ch_uv_uhv",
       "tier": 10,
       "title": "[GTNL] 超维零点能电容库",
-      "desc": "LSC 在亿级 EU/t 面前终于开始喘气？建造超维零点能电容库，用 6 枚 UHV 零点能电容核心与 32 块中子素外壳构筑足以吞吐恒星能量的超级蓄水池！",
+      "desc": "LSC 在亿级 EU/t 面前终于开始喘气？建造超维零点能电容库，用 6 枚 UHV 零点能电容核心与 32 块中子外壳构筑足以吞吐恒星能量的超级蓄水池！",
       "tip": "它同样支持继续升级槽位倍率，拆机时返还全部高级电池核心。",
       "deps": [
         "q_uhv_naq_arr"
@@ -32798,7 +32798,7 @@
       "ch": "ch_uv_uhv",
       "tier": 10,
       "title": "迈向 11700K–13500K：觉醒龙与无尽",
-      "desc": "连续跨越凯金 (9901K)、通量琥珀金 (10800K)、觉醒龙 (11700K)，直到逼近无尽与超维度永恒线圈！高炉速度此时已突破 3–4 倍。",
+      "desc": "连续跨越三元金属 (9901K)、通流琥珀金 (10800K)、觉醒龙 (11700K)，直到逼近无尽与超维度永恒线圈！高炉速度此时已突破 3–4 倍。",
       "tip": "如果觉得某些高阶金属冶炼慢，不妨顺手核查一下线圈是否停留在老版本。",
       "deps": [
         "q_uhv_neut"
@@ -32863,8 +32863,8 @@
       "ch": "ch_uev_uiv",
       "tier": 11,
       "title": "超维度等离子锻炉 (DTPF)",
-      "desc": "基岩锭、海波金、无尽锭……普通电高炉早已融化不了这些神级金属！用觉醒龙线圈、中子素外壳与 2× UEV 无线能源仓立起 DTPF，开启真正的超维度时代！",
-      "tip": "建议第一时间给 DTPF 插满并行控制核心，它是通往无尽与神之锻炉的必经之路。",
+      "desc": "基岩锭、海珀珍、无尽锭……普通工业高炉早已融化不了这些神级金属！用觉醒龙锭线圈、中子外壳与 2× UEV 无线能源仓立起 DTPF，开启真正的超维度时代！",
+      "tip": "建议第一时间给 DTPF 插满并行控制核心，它是通往无尽与诸神之锻炉的必经之路。",
       "deps": [
         "q_uhv_coil",
         "q_uev_wireless"
@@ -32958,7 +32958,7 @@
       "ch": "ch_uev_uiv",
       "tier": 12,
       "title": "[TST] 极限时空转换仪 (256x)",
-      "desc": "DTPF 的强化版孪生巨构！借助 UIV 无线能源仓与 256 并行，瞬间吞吐大量黑钚、海波金与无尽合金。",
+      "desc": "DTPF 的强化版孪生巨构！借助 UIV 无线能源仓与 256 并行，瞬间吞吐大量黑钚、海珀珍与无尽合金。",
       "tip": "此时你可以把普通旧版 DTPF 移入备用车间或原地进行结构替换升级。",
       "deps": [
         "q_uev_tst_mega"
@@ -32979,9 +32979,9 @@
       "id": "q_uiv_godforge",
       "ch": "ch_uev_uiv",
       "tier": 12,
-      "title": "点燃神之锻炉 (Forge of the Gods)",
-      "desc": "在虚空中铸造一颗微型恒星作为熔炉！96 块中子素外壳、16 块无尽线圈、超然金属与 4× UIV 无线能源仓，这就是 GTNH 工程学巅峰——神之锻炉！",
-      "tip": "别忘记神之锻炉拥有独立等级进度 (END)，每进一步都在接近宇宙的终极法则。",
+      "title": "点燃诸神之锻炉 (Forge of the Gods)",
+      "desc": "在虚空中铸造一颗微型恒星作为熔炉！96 块中子外壳、16 块无尽线圈、超然金属与 4× UIV 无线能源仓，这就是 GTNH 工程学巅峰——诸神之锻炉！",
+      "tip": "别忘记诸神之锻炉拥有独立等级进度 (END)，每进一步都在接近宇宙的终极法则。",
       "deps": [
         "q_uev_tst_mega"
       ],
@@ -33026,7 +33026,7 @@
       "ch": "ch_uev_uiv",
       "tier": 12,
       "title": "UIV 无线超算网络升级",
-      "desc": "把你的核心电路与神之锻炉全面切换至 UIV 无线能源仓！同时别忘记升级 AE2 的 64 核 CPU、16384x 并行与 16G 合成缓存，让终局自动下单丝滑如水。",
+      "desc": "把你的核心电路与诸神之锻炉全面切换至 UIV 无线能源仓！同时别忘记升级 AE2 的 64 核 CPU、16384x 并行与 16G 合成缓存，让终局自动下单丝滑如水。",
       "tip": "AE2 终端右上角实时显示下单进度与缺料提示，再也不用担心几万个组件手工排产。",
       "deps": [
         "q_uiv_spacetime"
@@ -33047,7 +33047,7 @@
       "ch": "ch_uev_uiv",
       "tier": 12,
       "title": "凝望宇宙：筹备鸿蒙之眼 (EoH)",
-      "desc": "跨越 UIV 的终极门槛！筹集白矮星物质 (WDM)、黑洞物质 (BDM)、128 块中子素稳定外壳与永恒线圈，准备迎接那座吞噬并模拟整个宇宙的奇观——鸿蒙之眼！",
+      "desc": "跨越 UIV 的终极门槛！筹集白矮星物质 (WDM)、黑矮星物质 (BDM)、128 块中子稳定外壳与永恒线圈，准备迎接那座吞噬并模拟整个宇宙的奇观——鸿蒙之眼！",
       "tip": "永恒线圈需要 14400K 终极规格，顺便把全局线圈等级升至满级吧。",
       "deps": [
         "q_uiv_wireless"
@@ -33072,8 +33072,8 @@
       "ch": "ch_endgame",
       "tier": 13,
       "title": "宇宙奇观：鸿蒙之眼 (EoH)",
-      "desc": "在你的工厂中心悬浮起一颗微缩宇宙！128 块中子素外壳、永恒线圈与 4× UMV 无线能源仓驱动的鸿蒙之眼 (EoH)，每一次运行都在模拟星系生灭，吐出宇宙素 (Universium)！",
-      "tip": "记得保持 EoH 持续运转，白矮星、黑洞物质与宇宙素是合成星门核心的唯一途径。",
+      "desc": "在你的工厂中心悬浮起一颗微缩宇宙！128 块中子外壳、永恒线圈与 4× UMV 无线能源仓驱动的鸿蒙之眼 (EoH)，每一次运行都在模拟星系生灭，吐出宇宙素 (Universium)！",
+      "tip": "记得保持 EoH 持续运转，白矮星、黑矮星物质与宇宙素是合成星门核心的唯一途径。",
       "deps": [
         "q_uiv_spacetime"
       ],
@@ -33097,7 +33097,7 @@
       "ch": "ch_endgame",
       "tier": 13,
       "title": "[GTNL] 鸿蒙之眼注入器",
-      "desc": "GTNL 专为鸿蒙之眼量身打造的星系加速搭档！大幅提升白矮星/黑洞/希拉邦的批量注入效率，为最终的星门冲刺扫平一切障碍。",
+      "desc": "GTNL 专为鸿蒙之眼量身打造的星系加速搭档！大幅提升白矮星/黑洞/调律源金的批量注入效率，为最终的星门冲刺扫平一切障碍。",
       "tip": "搭配 AE2 自动补货，彻底实现终局物质无限滚雪球。",
       "deps": [
         "q_umv_eoh"
@@ -33118,9 +33118,9 @@
       "id": "q_umv_eoh_up",
       "ch": "ch_endgame",
       "tier": 13,
-      "title": "鸿蒙调谐与希拉邦 (Shirabon)",
-      "desc": "将 EoH 调谐至理想轨道并批量铸造传说中的希拉邦与 UMV 奇点超算/主机！至此你已站在绝大多数玩家一辈子仰望不到的高度。",
-      "tip": "留意 UMV 无线能源仓配方消耗时空流体与希拉邦，顺手多备几组。",
+      "title": "鸿蒙调谐与调律源金 (Shirabon)",
+      "desc": "将 EoH 调谐至理想轨道并批量铸造传说中的调律源金与 UMV 奇点超算/主机！至此你已站在绝大多数玩家一辈子仰望不到的高度。",
+      "tip": "留意 UMV 无线能源仓配方消耗时空流体与调律源金，顺手多备几组。",
       "deps": [
         "q_umv_eoh",
         "q_umv_eoh_inj"
@@ -33140,8 +33140,8 @@
       "id": "q_uxv_gf_end",
       "ch": "ch_endgame",
       "tier": 14,
-      "title": "神之锻炉 END：磁物质与 QGP",
-      "desc": "超越物质四态——将神之锻炉推向极限 END 阶段，捕获磁物质 (Magmatter) 与夸克-胶子等离子体 (QGP)！宇宙间最苛刻的物理规则都在为你让路。",
+      "title": "诸神之锻炉 END：磁物质与 QGP",
+      "desc": "超越物质四态——将诸神之锻炉推向极限 END 阶段，捕获磁物质 (Magmatter) 与夸克-胶子等离子体 (QGP)！宇宙间最苛刻的物理规则都在为你让路。",
       "tip": "建议配合超维零点能电容库稳住瞬时超级负载。",
       "deps": [
         "q_umv_eoh_up"
@@ -33230,7 +33230,7 @@
       "ch": "ch_endgame",
       "tier": 15,
       "title": "MAX 普朗克星门电路与三大构件",
-      "desc": "胜利就在眼前！在 MAX 级星门总装台中集齐 8 张普朗克星门电路、9 枚星门人字纹 (Chevron)、16 块星门框架与 2 颗星门核心！",
+      "desc": "胜利就在眼前！在 MAX 级星门总装台中集齐 8 张普朗克星门电路、9 枚星门导标 (Chevron)、16 块星门框架与 2 颗星门核心！",
       "tip": "如果还差零星材料，直接点击「AE 补料」让 64 核 16384x 的 AE2 集群替你完成最后的交响曲。",
       "deps": [
         "q_uxv_qft",

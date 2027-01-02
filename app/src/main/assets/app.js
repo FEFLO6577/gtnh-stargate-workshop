@@ -13,7 +13,7 @@
     2: '缺料停滞',
     3: '副产满仓堵线',
     4: '电网/蒸汽不足降频',
-    5: '电高炉线圈温度不足',
+    5: '工业高炉线圈温度不足',
     6: '机器电压等级不足',
     7: '已手动暂停',
   };
@@ -495,6 +495,13 @@
       playSec: 120, tickUs: 18.4, sg: false, tut: false, paused: false, offSec: 0, offGain: 0,
       zSz: [12,12,12,12], wTuned: [0,0,0,0,0,0,0,0], qDone: new Array(catalog.quests.length).fill(0),
       machStock: {},
+      mBuilt: [
+        catalog.machineById['ore_drill'].idx,
+        catalog.machineById['coal_boiler'].idx,
+        catalog.machineById['steam_furnace'].idx,
+        catalog.machineById['coke_oven'].idx,
+        catalog.machineById['crop_field'].idx,
+      ],
       items,
       nodes: [
         mkNode(1, 0, 1, 1, 'ore_drill', 'r_pump_water', 0),
@@ -623,6 +630,8 @@
       const r = rId ? catalog.recipeById[rId] : catalog.recipes.find(x => x.machines.includes(mId));
       const nid = Math.max(10, ...mockState.nodes.map(a => a[0])) + 1;
       mockState.nodes.push([nid, z, x, y, m.idx, r ? r.idx : -1, t, 0, 1, 1, 1, -1, 0.5, 0, 0, 0, -1, 0, 0, 0, 0, 0, 0, 1, 1000, 0, 0]);
+      mockState.mBuilt = mockState.mBuilt || [];
+      if (!mockState.mBuilt.includes(m.idx)) mockState.mBuilt.push(m.idx);
       return { ok: true, msg: fromStock ? `已从机器库存部署 ${m.name}${held > 1 ? `，剩余 ×${held - 1}` : ''}` : `已部署 ${m.name}`, id: nid };
     }
     if (fn === 'craft') {
@@ -1581,15 +1590,25 @@
     document.getElementById('dot-quests').classList.toggle('hidden', !claimable);
   }
 
+  function matchesMachChain(startIdx, targetId) {
+    let cur = catalog.machines[startIdx];
+    let hops = 0;
+    while (cur && hops++ < 6) {
+      if (cur.id === targetId) return true;
+      cur = cur.replaces ? catalog.machineById[cur.replaces] : null;
+    }
+    return false;
+  }
+
   function hasMachineOrUpgrade(mId) {
     const target = catalog.machineById[mId];
     if (!target) return false;
     for (const n of nodesById.values()) {
-      let cur = catalog.machines[n.mIdx];
-      let hops = 0;
-      while (cur && hops++ < 6) {
-        if (cur.id === mId) return true;
-        cur = cur.replaces ? catalog.machineById[cur.replaces] : null;
+      if (matchesMachChain(n.mIdx, mId)) return true;
+    }
+    if (Array.isArray(snap?.mBuilt)) {
+      for (const mi of snap.mBuilt) {
+        if (matchesMachChain(mi, mId)) return true;
       }
     }
     return false;
@@ -2735,7 +2754,7 @@
     } else if (n.status === 5) {
       alertHtml = `<div class="card alert-err">
         <div class="card-row">
-          <span style="color:var(--err);font-size:11.5px;font-weight:700;display:inline-flex;align-items:center;gap:5px;">${ic('warn', 12)} 电高炉线圈温度不足</span>
+          <span style="color:var(--err);font-size:11.5px;font-weight:700;display:inline-flex;align-items:center;gap:5px;">${ic('warn', 12)} 工业高炉线圈温度不足</span>
           <button id="goCoilBtn" class="btn sm danger">升级线圈</button>
         </div>
       </div>`;
@@ -4299,7 +4318,7 @@
         <div class="card-row">
           <div style="min-width:0;">
             <div class="micro-code mono" style="display:flex;align-items:center;gap:4px;">${ic('flame', 10)} SYS-01 // COIL TIER</div>
-            <div class="card-title">电高炉线圈体系</div>
+            <div class="card-title">工业高炉线圈体系</div>
             <div class="sub">当前: ${esc(curCoil.name)} · EBF 速度 x${curCoil.bonusSpeed}</div>
           </div>
           ${nextCoil ? `<button data-spec="coil|0" class="btn primary">升至 ${esc(nextCoil.name.split(' ')[0])}</button>` : '<span class="tag ok mono">MAX</span>'}
@@ -4340,7 +4359,7 @@
         <div class="card-row">
           <div style="min-width:0;">
             <div class="micro-code mono" style="display:flex;align-items:center;gap:4px;">${ic('sun', 10)} SYS-05 // GODFORGE</div>
-            <div class="card-title tnum">神之锻炉 Lv.${snap.gf}/5</div>
+            <div class="card-title tnum">诸神之锻炉 Lv.${snap.gf}/5</div>
             <div class="sub">引力子碎片推进 充能→转化→催化→构成→END，神炉产出 x${(1 + snap.gf * 0.85).toFixed(2)}</div>
           </div>
           <button data-spec="godforge|0" class="btn primary" ${snap.gf >= 5 ? 'disabled' : ''}>${snap.gf >= 5 ? 'END' : '升级'}</button>
@@ -4480,7 +4499,7 @@
       if (ev.ready) totalReady++;
       return ev;
     });
-    const qKey = [questChapterId, showSavePanel ? 1 : 0, window.__selQuestId || '', pinnedQuestIds.join(','), evals.map(e => (e.done ? 2 : e.ready ? 1 : 0)).join(''), snap.tier].join('|');
+    const qKey = [questChapterId, showSavePanel ? 1 : 0, window.__selQuestId || '', pinnedQuestIds.join(','), evals.map(e => (e.done ? 2 : e.ready ? 1 : 0)).join(''), (snap.mBuilt || []).length, snap.tier].join('|');
     if (!force && qKey === __lastQuestKey && box.querySelector('.bqt-canvas')) {
       // Refresh counters without rebuilding the task tree or losing touch focus.
       box.querySelectorAll('[data-quest-progress]').forEach(el=>{
@@ -4673,11 +4692,11 @@
     }).join('');
 
     const SPEC_LABELS = {
-      coil: v => `电高炉线圈 >= Lv.${v} (${snap.coil}/${v})`,
+      coil: v => `工业高炉线圈 >= Lv.${v} (${snap.coil}/${v})`,
       water: v => `超纯水调谐 >= ${v} 级 (${snap.wTuned.filter(Boolean).length}/${v})`,
       bee: v => `养蜂基因 >= Lv.${v} (${snap.bee}/${v})`,
       crop: v => `杂交基因 >= ${v}/${v}/${v} (${snap.crop}/${v})`,
-      gf: v => `神之锻炉 >= Lv.${v} (${snap.gf}/${v})`,
+      gf: v => `诸神之锻炉 >= Lv.${v} (${snap.gf}/${v})`,
       eoh: v => `鸿蒙力场总和 >= ${v} (${snap.eoh[0]+snap.eoh[1]+snap.eoh[2]}/${v})`,
     };
 
@@ -4715,7 +4734,7 @@
       const machPills = reqMach.map(mid => {
         const m = catalog.machineById[mid];
         const ok = hasMachineOrUpgrade(mid);
-        return `<span class="io-pill ${ok ? 'ok' : ''}"><span>${ok ? '✓ ' : '建造 '}${esc(m ? m.name : mid)}</span>${!ok && ev.unlocked && !ev.done ? `<button data-jump-build="${mid}" class="tag link-btn" style="margin-left:2px;">去建造</button>` : ''}</span>`;
+        return `<span class="io-pill ${ok ? 'ok' : ''}" title="${ok ? '已曾放置达成（拆除不回退）' : '放置一次即可永久达成，拆除不回退'}"><span>${ok ? '✓ ' : '建造 '}${esc(m ? m.name : mid)}</span>${!ok && ev.unlocked && !ev.done ? `<button data-jump-build="${mid}" class="tag link-btn" style="margin-left:2px;">去建造</button>` : ''}</span>`;
       }).join('');
       const specPills = reqSpec.map(([sk, sv]) => {
         const ok = (sk === 'coil' && snap.coil >= sv) || (sk === 'water' && ev.tunedW >= sv) || (sk === 'bee' && snap.bee >= sv)
@@ -4961,7 +4980,7 @@
         <div class="manual-card">
           <h4>AE2 64 核并发与防抢料合成缓存</h4>
           <ul>
-            <li><strong>三大终局升级</strong>（专项升级 SYS-00，全量采用 GTNH 原版 AE2 赛特斯石英 / 福鲁伊克斯 / 处理器 / 合成单元 / 存储组件）：
+            <li><strong>三大终局升级</strong>（专项升级 SYS-00，全量采用 GTNH 原版 AE2 赛特斯石英水晶 / 福鲁伊克斯水晶 / 处理器 / 合成单元 / ME存储组件）：
               <ul>
                 <li>合成 CPU：初始 <strong>4 核</strong>，最高 <strong>64 核 (UEV)</strong>，每核可排 16 单。</li>
                 <li>AE2 并行：初始 <strong>8x</strong>，最高 <strong>16384x (UEV)</strong>；多台同配方机器自动协作分担。</li>
@@ -5029,7 +5048,7 @@
       content = `
         <div class="manual-card">
           <h4>14 阶加热线圈（16 块/阶）</h4>
-          <p>电高炉线圈覆盖完整 GTNH 14 阶（<strong>1800K 铜镍 → 14400K 永恒线圈</strong>，最高 ×4.5 速度），每阶需 16 个对应线圈方块 + 电路。建电高炉、裂化与热解炉同样需要 16 个线圈方块。</p>
+          <p>工业高炉线圈覆盖完整 GTNH 14 阶（<strong>1800K 白铜 → 14400K 永恒线圈</strong>，最高 ×4.5 速度），每阶需 16 个对应线圈方块 + 电路。建工业高炉、裂化与热解炉同样需要 16 个线圈方块。</p>
         </div>
         <div class="manual-card">
           <h4>水泵与流体比例对齐</h4>
@@ -5043,7 +5062,7 @@
           <ul>
             <li><strong>超纯水 (G1–G8)</strong>：每级产出 <strong>400 mB</strong> 后可调谐，产出 ×3。</li>
             <li><strong>养蜂与杂交</strong>：养蜂基因 Lv.5，CropsNH 杂交基因 31/31/31。</li>
-            <li><strong>神之锻炉 / 鸿蒙之眼</strong>：提升神炉速度与终局宇宙物质产量。</li>
+            <li><strong>诸神之锻炉 / 鸿蒙之眼</strong>：提升神炉速度与终局宇宙物质产量。</li>
             <li><strong>任务书</strong>：共 12 章节 <strong>112 项任务</strong>，结合原版 BetterQuesting 扩写，绿点代表有可领补给。</li>
             <li><strong>星门总装提示</strong>：满配 <code>stargate_bay</code> 含 10 颗 <code>bat_max</code>（硬核 262,144× 电池递推），终局全链路自动合成建议先升级至 <strong>1G–16G</strong> AE2 合成缓存。</li>
           </ul>
@@ -5072,8 +5091,8 @@
       body:'保留原有供水和采矿。另建一台<b>自动原料供应站</b>，教程已预选「红石/硫/金/镍矿脉」。点空地后还需确认放置。'},
     {title:'把红石矿加工成红石', build:'steam_macerator', recipe:'r_smelt_extra', action:'放置研磨机',
       body:'建造<b>蒸汽研磨机</b>，已预选「红石/金/镍精炼」。每轮消耗红石矿、金矿和镍矿各 2，产出 6 红石。'},
-    {title:'生产 8 份红石合金', build:'steam_furnace', recipe:'r_alloy_red', action:'放置合金熔炉',
-      body:'新建一台<b>蒸汽合金熔炉</b>，已预选「冶炼红石合金」。共需 4 铜和 16 红石。初始青铜已够任务使用。'},
+    {title:'生产 8 份红色合金', build:'steam_furnace', recipe:'r_alloy_red', action:'放置合金炉',
+      body:'新建一台<b>蒸汽合金炉</b>，已预选「冶炼红色合金」。共需 4 铜和 16 红石。初始青铜已够任务使用。'},
     {title:'领取补给，继续下一条产线', quest:'q_st_bronze', action:'打开任务',
       body:'在任务书点 ☆ 追踪查看进度。缺原料时到 NEI 查配方，机器停工时到「产线 → 仅看瓶颈」排查。右上角 ? 可重看教程。'},
   ];
